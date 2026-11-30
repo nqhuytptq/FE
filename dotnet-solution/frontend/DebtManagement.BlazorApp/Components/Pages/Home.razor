@@ -2,15 +2,15 @@
 @using DebtManagement.Shared.DTOs
 @using DebtManagement.Application.Interfaces
 @using DebtManagement.BlazorApp.Components.Features.Auth
-@using DebtManagement.BlazorApp.Components.Features.Admin
 @using DebtManagement.BlazorApp.Components.Features.Documents
-@using DebtManagement.BlazorApp.Components.Features.Reports
 @using DebtManagement.BlazorApp.Components.Layout
+@using static DebtManagement.Shared.Constants.WorkflowConstants
 @using static DebtManagement.BlazorApp.Models.DebtUiHelpers
 @inject BlazorSession Session
 @inject IDebtDocumentService DocService
+@inject NavigationManager Nav
 
-<PageTitle>VCB Debt Management — Quản lý hồ sơ văn bản nợ</PageTitle>
+<PageTitle>VCB Debt Management — Hồ sơ văn bản nợ</PageTitle>
 
 @if (!Session.IsInitialized)
 {
@@ -24,32 +24,19 @@ else if (!Session.IsAuthenticated)
 }
 else
 {
-    <TopBar ShowUsers="showUsers"
-            ShowSupReport="showSupReport"
+    <TopBar PageTitleText="Hồ sơ văn bản nợ"
+            IsDocumentDashboard="true"
             MyActionCount="MyActionCount"
             OnToggleCreateModal="() => showCreateModal = !showCreateModal"
-            OnToggleUsers="() => { showUsers = !showUsers; if (showUsers) showSupReport = false; }"
-            OnToggleSupReport="() => { showSupReport = !showSupReport; if (showSupReport) showUsers = false; }"
-            OnSelectMyActions='() => { showUsers = false; showSupReport = false; quickTab = "mine"; filterStatus = ""; }'
+            OnSelectMyActions='() => { quickTab = "mine"; filterStatus = ""; }'
             OnLogout="LogoutAsync" />
 
-    @if (showUsers)
-    {
-        <UserManagementView />
-    }
-    else if (showSupReport)
-    {
-        <SupReportView OnSelectDocument="id => selectedDocId = id" />
-    }
-    else
-    {
-        <DocumentDashboard Docs="docs"
-                           @bind-ShowCreateModal="showCreateModal"
-                           @bind-QuickTab="quickTab"
-                           @bind-FilterStatus="filterStatus"
-                           OnReloadRequested="LoadAsync"
-                           OnSelectDocument="id => selectedDocId = id" />
-    }
+    <DocumentDashboard Docs="docs"
+                       @bind-ShowCreateModal="showCreateModal"
+                       @bind-QuickTab="quickTab"
+                       @bind-FilterStatus="filterStatus"
+                       OnReloadRequested="LoadAsync"
+                       OnSelectDocument="id => selectedDocId = id" />
 }
 
 <DocumentDetailDrawer DocumentId="selectedDocId"
@@ -58,8 +45,6 @@ else
 
 @code {
     bool showCreateModal;
-    bool showUsers;
-    bool showSupReport;
     string filterStatus = "";
     string quickTab = "mine";
     List<DebtDocumentDto> docs = new();
@@ -79,7 +64,7 @@ else
     {
         if (Session.CurrentUser != null)
         {
-            if (Session.CurrentUser.Role == "admin")
+            if (Session.CurrentUser.Role == RoleAdmin)
                 quickTab = "all";
             docs = (await DocService.GetAllAsync(null, null, null, Session.CurrentUser.Id)).ToList();
         }
@@ -90,7 +75,6 @@ else
         await Session.LogoutAsync();
         docs.Clear();
         selectedDocId = null;
-        showUsers = false;
-        showSupReport = false;
+        Nav.NavigateTo("/", replace: true);
     }
 }

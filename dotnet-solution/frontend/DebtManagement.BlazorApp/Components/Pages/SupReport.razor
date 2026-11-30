@@ -1,0 +1,57 @@
+@page "/sup-report"
+@using static DebtManagement.Shared.Constants.WorkflowConstants
+@using DebtManagement.BlazorApp.Components.Features.Reports
+@using DebtManagement.BlazorApp.Components.Features.Documents
+@using DebtManagement.BlazorApp.Components.Features.Auth
+@using DebtManagement.BlazorApp.Components.Layout
+@inject BlazorSession Session
+@inject NavigationManager Nav
+
+<PageTitle>VCB Debt Management — Báo cáo SUP</PageTitle>
+
+@if (!Session.IsInitialized)
+{
+    <div class="d-flex justify-content-center align-items-center" style="min-height: 70vh;">
+        <span class="spinner-border text-success"></span>
+    </div>
+}
+else if (!Session.IsAuthenticated)
+{
+    <LoginView OnLoginSuccess="StateHasChanged" />
+}
+else if (!CanViewSupReport)
+{
+    <div class="alert alert-danger">Bạn không có quyền truy cập Báo cáo SUP.</div>
+}
+else
+{
+    <TopBar PageTitleText="Báo cáo SUP"
+            IsDocumentDashboard="false"
+            OnLogout="LogoutAsync" />
+
+    <SupReportView OnSelectDocument="id => selectedDocId = id" />
+
+    <DocumentDetailDrawer DocumentId="selectedDocId"
+                          OnClose="() => selectedDocId = null" />
+}
+
+@code {
+    Guid? selectedDocId;
+
+    bool CanViewSupReport =>
+        Session.CurrentUser?.Role == RoleAdmin
+        || (Session.CurrentUser?.Role == RoleManager
+            && (IsSalesDept(Session.CurrentUser?.DepartmentCode)
+                || Session.CurrentUser?.DepartmentCode is DeptPqln or DeptPdv));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Session.InitializeAsync();
+    }
+
+    async Task LogoutAsync()
+    {
+        await Session.LogoutAsync();
+        Nav.NavigateTo("/", replace: true);
+    }
+}

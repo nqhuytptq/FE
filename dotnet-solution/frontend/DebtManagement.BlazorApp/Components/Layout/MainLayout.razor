@@ -1,8 +1,33 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject BlazorSession Session
 
-<div class="d-flex">
-    <NavMenu />
+<div class="d-flex @(_isSidebarCollapsed ? "vcb-shell-collapsed" : "") @(!Session.IsAuthenticated ? "vcb-shell-guest" : "")">
+    @if (Session.IsAuthenticated)
+    {
+        <NavMenu IsCollapsed="_isSidebarCollapsed"
+                 OnToggleCollapse="() => _isSidebarCollapsed = !_isSidebarCollapsed" />
+    }
     <main class="vcb-main flex-grow-1">
         @Body
     </main>
 </div>
+
+@code {
+    private bool _isSidebarCollapsed;
+
+    protected override void OnInitialized()
+    {
+        Session.OnChange += HandleSessionChanged;
+    }
+
+    private void HandleSessionChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        Session.OnChange -= HandleSessionChanged;
+    }
+}

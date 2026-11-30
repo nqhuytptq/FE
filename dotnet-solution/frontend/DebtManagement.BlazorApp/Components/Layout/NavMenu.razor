@@ -1,47 +1,118 @@
-﻿@using DebtManagement.Shared.Constants
+﻿@using static DebtManagement.Shared.Constants.WorkflowConstants
 @implements IDisposable
 @inject BlazorSession Session
 
-<aside class="vcb-sidebar">
+<aside class="vcb-sidebar @(IsCollapsed ? "collapsed" : "")">
     <div class="vcb-brand">
         <div class="vcb-logo-badge">VCB</div>
-        <div>
-            <div class="fw-bold text-white" style="font-size: 14.5px; line-height: 1.2;">Debt Management</div>
-            <div style="font-size: 11.5px; color: rgba(255,255,255,0.62);">Quản lý hồ sơ nợ</div>
-        </div>
+        @if (!IsCollapsed)
+        {
+            <div class="vcb-brand-text">
+                <div class="fw-bold text-white" style="font-size: 14.5px; line-height: 1.2;">Debt Management</div>
+                <div style="font-size: 11.5px; color: rgba(255,255,255,0.62);">Quản lý hồ sơ nợ</div>
+            </div>
+        }
     </div>
 
-    <nav>
-        <NavLink class="vcb-nav-item" href="" Match="NavLinkMatch.All">
-            <span>📁</span>
-            <span>Hồ sơ văn bản nợ</span>
-        </NavLink>
-        @if (string.Equals(Session.CurrentUser?.Role, WorkflowConstants.RoleAdmin, StringComparison.OrdinalIgnoreCase))
+    <nav class="vcb-nav">
+        @if (!IsCollapsed && (CanViewSupReport || IsAdmin))
         {
-            <NavLink class="vcb-nav-item" href="kpi-admin">
-                <span>📊</span>
-                <span>Chấm điểm KPI</span>
+            <div class="vcb-nav-label">NGHIỆP VỤ</div>
+        }
+        <NavLink class="vcb-nav-item" href="" Match="NavLinkMatch.All" title="Hồ sơ văn bản nợ">
+            <span class="vcb-nav-icon">📁</span>
+            @if (!IsCollapsed)
+            {
+                <span class="vcb-nav-text">Hồ sơ văn bản nợ</span>
+            }
+        </NavLink>
+
+        @if (CanViewSupReport)
+        {
+            @if (!IsCollapsed)
+            {
+                <div class="vcb-nav-label">QUẢN LÝ</div>
+            }
+            else
+            {
+                <div class="vcb-nav-divider"></div>
+            }
+
+            <NavLink class="vcb-nav-item" href="sup-report" title="Báo cáo SUP">
+                <span class="vcb-nav-icon">📈</span>
+                @if (!IsCollapsed)
+                {
+                    <span class="vcb-nav-text">Báo cáo SUP</span>
+                }
+            </NavLink>
+
+            @if (IsAdmin)
+            {
+                <NavLink class="vcb-nav-item" href="kpi-admin" title="Chấm điểm KPI">
+                    <span class="vcb-nav-icon">📊</span>
+                    @if (!IsCollapsed)
+                    {
+                        <span class="vcb-nav-text">Chấm điểm KPI</span>
+                    }
+                </NavLink>
+            }
+        }
+
+        @if (IsAdmin)
+        {
+            @if (!IsCollapsed)
+            {
+                <div class="vcb-nav-label">QUẢN TRỊ</div>
+            }
+            else
+            {
+                <div class="vcb-nav-divider"></div>
+            }
+
+            <NavLink class="vcb-nav-item" href="users" title="Quản lý người dùng">
+                <span class="vcb-nav-icon">👥</span>
+                @if (!IsCollapsed)
+                {
+                    <span class="vcb-nav-text">Quản lý người dùng</span>
+                }
             </NavLink>
         }
-        else
-        {
-            <a class="vcb-nav-item" href="javascript:void(0)" title="Đang phát triển">
-                <span>📊</span>
-                <span>Báo cáo</span>
-            </a>
-        }
-        <a class="vcb-nav-item" href="javascript:void(0)" title="Đang phát triển">
-            <span>⚙️</span>
-            <span>Cài đặt</span>
-        </a>
     </nav>
 
     <div class="vcb-sidebar-footer">
-        Vietcombank · Nội bộ
+        <button type="button"
+                class="vcb-collapse-btn"
+                @onclick="() => OnToggleCollapse.InvokeAsync()"
+                title="@(IsCollapsed ? "Mở rộng menu" : "Thu gọn menu")">
+            <span>@(IsCollapsed ? "»" : "«")</span>
+            @if (!IsCollapsed)
+            {
+                <span>Thu gọn menu</span>
+            }
+        </button>
+
+        @if (!IsCollapsed)
+        {
+            <div class="vcb-copyright">Vietcombank Tây Hồ · HCNSNQ</div>
+        }
     </div>
 </aside>
 
 @code {
+    [Parameter] public bool IsCollapsed { get; set; }
+    [Parameter] public EventCallback OnToggleCollapse { get; set; }
+
+    private string CurrentRole => Session.CurrentUser?.Role ?? string.Empty;
+    private string CurrentDept => Session.CurrentUser?.DepartmentCode ?? string.Empty;
+
+    private bool IsAdmin =>
+        string.Equals(CurrentRole, RoleAdmin, StringComparison.OrdinalIgnoreCase);
+
+    private bool CanViewSupReport =>
+        IsAdmin
+        || (string.Equals(CurrentRole, RoleManager, StringComparison.OrdinalIgnoreCase)
+            && (IsSalesDept(CurrentDept) || CurrentDept is DeptPqln or DeptPdv));
+
     protected override void OnInitialized()
     {
         Session.OnChange += HandleSessionChanged;

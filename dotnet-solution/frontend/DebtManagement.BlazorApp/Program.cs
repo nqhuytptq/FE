@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
+using DebtManagement.BlazorApp.Testing; // Thêm dòng này ở đầu file Program.cs
 
-﻿using DebtManagement.Application.Interfaces;
+
+using DebtManagement.Application.Interfaces;
 using DebtManagement.Application.Services;
 using DebtManagement.BlazorApp;
 using DebtManagement.BlazorApp.Components;
@@ -32,6 +34,15 @@ builder.Services.AddScoped<IKpiCalculationService, KpiCalculationService>();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 var app = builder.Build();
+
+if (args.Contains("--run-tests"))
+{
+    using var scope = app.Services.CreateScope();
+    await WorkflowTestRunner.RunAllAsync(scope.ServiceProvider);
+    return;
+}
+
+
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

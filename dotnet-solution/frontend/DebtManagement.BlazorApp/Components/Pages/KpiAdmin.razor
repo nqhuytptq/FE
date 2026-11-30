@@ -2,14 +2,22 @@
 @using DebtManagement.Shared.DTOs
 @using DebtManagement.Shared.Constants
 @using DebtManagement.Application.Interfaces
+@using DebtManagement.BlazorApp.Components.Layout
 @inject BlazorSession Session
 @inject IKpiCalculationService KpiService
 @inject IWorkingCalendarService CalendarService
+@inject NavigationManager Nav
 @inject IJSRuntime JS
 
 <PageTitle>Chấm điểm KPI Chứng từ nợ</PageTitle>
 
-@if (Session.CurrentUser == null)
+@if (!Session.IsInitialized)
+{
+    <div class="d-flex justify-content-center align-items-center" style="min-height: 70vh;">
+        <span class="spinner-border text-success"></span>
+    </div>
+}
+else if (Session.CurrentUser == null)
 {
     <div class="alert alert-warning">Vui lòng đăng nhập để tiếp tục.</div>
 }
@@ -19,6 +27,10 @@ else if (Session.CurrentUser.Role != WorkflowConstants.RoleAdmin)
 }
 else
 {
+    <TopBar PageTitleText="Chấm điểm KPI"
+            IsDocumentDashboard="false"
+            OnLogout="LogoutAsync" />
+
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
             <h4 class="fw-bold mb-1" style="letter-spacing: -0.3px;">Chấm điểm KPI Chứng từ nợ (Phần II)</h4>
@@ -543,9 +555,16 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        await Session.InitializeAsync();
         if (Session.CurrentUser?.Role != WorkflowConstants.RoleAdmin) return;
         await LoadConfigAndHolidaysAsync();
         await LoadReportAsync();
+    }
+
+    async Task LogoutAsync()
+    {
+        await Session.LogoutAsync();
+        Nav.NavigateTo("/", replace: true);
     }
 
     async Task LoadConfigAndHolidaysAsync()

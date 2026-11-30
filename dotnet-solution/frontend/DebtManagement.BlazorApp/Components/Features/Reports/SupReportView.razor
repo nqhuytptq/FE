@@ -11,9 +11,9 @@
         <h4 class="fw-bold mb-1" style="letter-spacing: -0.3px;">
             Báo cáo giám sát chứng từ nợ — @(ActiveReportDept switch
             {
-                DeptPkh => "Phòng Khách hàng (PKH)",
                 DeptPqln => "Phòng Quản lý nợ (PQLN)",
                 DeptPdv => "Phòng Dịch vụ khách hàng (PDV)",
+                _ when IsSalesDept(ActiveReportDept) => $"{GetDepartmentDisplayName(ActiveReportDept)} ({ActiveReportDept})",
                 _ => "Phòng ban"
             })
         </h4>
@@ -25,22 +25,15 @@
     <div class="d-flex flex-wrap align-items-center gap-2">
         @if (Session.CurrentUser?.Role == RoleAdmin)
         {
-            <div class="btn-group btn-group-sm" role="group">
-                <button type="button"
-                        class="btn @(adminPreviewDept == DeptPkh ? "btn-success" : "btn-outline-success")"
-                        @onclick="() => SwitchAdminDeptAsync(DeptPkh)">
-                    Góc nhìn PKH
-                </button>
-                <button type="button"
-                        class="btn @(adminPreviewDept == DeptPqln ? "btn-success" : "btn-outline-success")"
-                        @onclick="() => SwitchAdminDeptAsync(DeptPqln)">
-                    Góc nhìn PQLN
-                </button>
-                <button type="button"
-                        class="btn @(adminPreviewDept == DeptPdv ? "btn-success" : "btn-outline-success")"
-                        @onclick="() => SwitchAdminDeptAsync(DeptPdv)">
-                    Góc nhìn PDV
-                </button>
+            <div class="btn-group btn-group-sm flex-wrap" role="group">
+                @foreach (var deptCode in AdminPreviewDepartments)
+                {
+                    <button type="button"
+                            class="btn @(adminPreviewDept == deptCode ? "btn-success" : "btn-outline-success")"
+                            @onclick="() => SwitchAdminDeptAsync(deptCode)">
+                        @deptCode
+                    </button>
+                }
             </div>
         }
 
@@ -64,18 +57,18 @@ else if (!string.IsNullOrEmpty(errorMessage))
 {
     <div class="alert alert-danger py-2 small rounded-3">@errorMessage</div>
 }
-else if (ActiveReportDept == DeptPkh && pkhReport != null)
+else if (CanViewSupReport && IsSalesDept(ActiveReportDept) && pkhReport != null)
 {
     @RenderOriginatedReport(pkhReport, pkhOnTimePager, pkhOverduePager, isPqlnOriginated: false)
 }
-else if (ActiveReportDept == DeptPqln && pqlnReport != null)
+else if (CanViewSupReport && ActiveReportDept == DeptPqln && pqlnReport != null)
 {
     <div class="vcb-surface p-2 px-3 mb-3">
         <div class="vcb-tabs">
             <button type="button"
                     class="vcb-tab-btn @(pqlnTab == "received" ? "active" : "")"
                     @onclick='() => { pqlnTab = "received"; ResetFilters(); }'>
-                <span>1. Tiếp nhận từ PKH</span>
+                <span>1. Tiếp nhận từ Khối Bán hàng</span>
                 <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">
                     @pqlnReport.ReceivedFromPkh.TotalDocuments VB
                 </span>
@@ -113,7 +106,7 @@ else if (ActiveReportDept == DeptPqln && pqlnReport != null)
         @RenderOriginatedReport(pqlnReport.OriginatedToPdv, pqlnOnTimePager, pqlnOverduePager, isPqlnOriginated: true)
     }
 }
-else if (ActiveReportDept == DeptPdv && pdvReport != null)
+else if (CanViewSupReport && ActiveReportDept == DeptPdv && pdvReport != null)
 {
     <div class="vcb-surface p-2 px-3 mb-3">
         <div class="vcb-tabs">
@@ -135,7 +128,7 @@ else if (ActiveReportDept == DeptPdv && pdvReport != null)
             <button type="button"
                     class="vcb-tab-btn @(pdvTab == "pkh_debt" ? "active" : "")"
                     @onclick='() => { pdvTab = "pkh_debt"; ResetFilters(); }'>
-                <span>2. Nợ của PKH</span>
+                <span>2. Nợ của Khối Bán hàng</span>
                 <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">
                     @pdvReport.PkhTotalItems CT
                 </span>
@@ -170,7 +163,7 @@ else if (ActiveReportDept == DeptPdv && pdvReport != null)
     }
     else if (pdvTab == "pkh_debt")
     {
-        @RenderPdvDeptDebtList(pdvReport.PkhDebtItems, pdvPkhDebtPager, "PKH", isPkhSource: true)
+        @RenderPdvDeptDebtList(pdvReport.PkhDebtItems, pdvPkhDebtPager, "Khối Bán hàng", isPkhSource: true)
     }
     else
     {
@@ -180,12 +173,22 @@ else if (ActiveReportDept == DeptPdv && pdvReport != null)
 else
 {
     <div class="vcb-surface p-5 text-center text-muted">
-        Phân hệ báo cáo SUP chỉ áp dụng cho Lãnh đạo phòng (PKH, PQLN, PDV).
+        Phân hệ báo cáo SUP chỉ áp dụng cho Lãnh đạo phòng (KHDN, KHBL, PGD_LLQ, PGD_CD, PQLN, PDV).
     </div>
 }
 
 @code {
     [Parameter] public EventCallback<Guid> OnSelectDocument { get; set; }
+
+    static readonly string[] AdminPreviewDepartments =
+    [
+        "KHDN",
+        "KHBL",
+        "PGD_LLQ",
+        "PGD_CD",
+        DeptPqln,
+        DeptPdv
+    ];
 
     sealed class TablePager
     {
@@ -217,7 +220,7 @@ else
         }
     }
 
-sealed class GroupedDebtDocument
+    sealed class GroupedDebtDocument
     {
         public Guid DocumentId { get; init; }
         public string DocumentNumber { get; init; } = "";
@@ -226,6 +229,7 @@ sealed class GroupedDebtDocument
         public string? CustomerCif { get; init; }
         public string DocumentStatus { get; init; } = "";
         public string CreatedByName { get; init; } = "";
+        public string SourceDepartmentCode { get; init; } = "";
         public string OwedToDepartment { get; init; } = "";
         public string OwedToHandlerName { get; init; } = "";
         public string DueDate { get; init; } = "";
@@ -237,22 +241,20 @@ sealed class GroupedDebtDocument
     }
 
     bool isLoading = true;
-    bool groupByDocument = true; // Mặc định gom các chứng từ theo từng Hồ sơ / Văn bản
+    bool groupByDocument = true;
     string? errorMessage;
-    string adminPreviewDept = DeptPkh;
+    string adminPreviewDept = "KHDN";
     string pqlnTab = "received";
     string pdvTab = "summary";
 
-    // Bộ lọc chung & riêng từng tab
     string searchText = "";
     string creatorFilter = "";
-    string overdueSubFilter = "all";       // all | unpaid | paid
-    string receivedStatusFilter = "all";   // all | unpaid | paid
-    string pdvDocDebtFilter = "all";       // all | any_unpaid | pkh_unpaid | pqln_unpaid | fully_paid
-    string pdvWorkflowFilter = "";         // "" | pkh_pqln_pdv | pkh_pdv
-    string pdvDebtStatusFilter = "all";    // all | unpaid | paid | overdue_unpaid
+    string overdueSubFilter = "all";
+    string receivedStatusFilter = "all";
+    string pdvDocDebtFilter = "all";
+    string pdvWorkflowFilter = "";
+    string pdvDebtStatusFilter = "all";
 
-    // 8 bộ phân trang độc lập cho toàn bộ các mục báo cáo của 3 phòng
     readonly TablePager pkhOnTimePager = new();
     readonly TablePager pkhOverduePager = new();
     readonly TablePager pqlnReceivedPager = new();
@@ -269,6 +271,10 @@ sealed class GroupedDebtDocument
     string ActiveReportDept => Session.CurrentUser?.Role == RoleAdmin
         ? adminPreviewDept
         : (Session.CurrentUser?.DepartmentCode ?? "");
+
+    bool CanViewSupReport => Session.CurrentUser?.Role == RoleAdmin
+        || (Session.CurrentUser?.Role == "manager"
+            && (IsSalesDept(ActiveReportDept) || ActiveReportDept is DeptPqln or DeptPdv));
 
     protected override async Task OnInitializedAsync()
     {
@@ -313,9 +319,32 @@ sealed class GroupedDebtDocument
         errorMessage = null;
         try
         {
-            if (ActiveReportDept == DeptPkh)
+            if (!CanViewSupReport)
+                return;
+
+            if (IsSalesDept(ActiveReportDept))
             {
-                pkhReport = await ReportService.GetPkhSupReportAsync(Session.CurrentUser.Id);
+                var raw = await ReportService.GetPkhSupReportAsync(Session.CurrentUser.Id);
+                if (Session.CurrentUser.Role == RoleAdmin)
+                {
+                    var onTime = raw.OnTimeItems.Where(x => string.Equals(x.SourceDepartmentCode, ActiveReportDept, StringComparison.OrdinalIgnoreCase)).ToList();
+                    var overdueUnpaid = raw.OverdueUnpaidItems.Where(x => string.Equals(x.SourceDepartmentCode, ActiveReportDept, StringComparison.OrdinalIgnoreCase)).ToList();
+                    var overduePaid = raw.OverduePaidItems.Where(x => string.Equals(x.SourceDepartmentCode, ActiveReportDept, StringComparison.OrdinalIgnoreCase)).ToList();
+                    pkhReport = new SupOriginatedDebtReportDto(
+                        ActiveReportDept,
+                        onTime.Count + overdueUnpaid.Count + overduePaid.Count,
+                        onTime.Count,
+                        overdueUnpaid.Count + overduePaid.Count,
+                        overdueUnpaid.Count,
+                        overduePaid.Count,
+                        onTime,
+                        overdueUnpaid,
+                        overduePaid);
+                }
+                else
+                {
+                    pkhReport = raw;
+                }
             }
             else if (ActiveReportDept == DeptPqln)
             {
@@ -349,7 +378,8 @@ sealed class GroupedDebtDocument
                    || (r.CustomerCif?.ToLower().Contains(q) ?? false)
                    || r.ItemName.ToLower().Contains(q)
                    || r.CreatedByName.ToLower().Contains(q)
-                   || r.OwedToHandlerName.ToLower().Contains(q);
+                   || r.OwedToHandlerName.ToLower().Contains(q)
+                   || r.SourceDepartmentCode.ToLower().Contains(q);
             if (!hit) return false;
         }
         return true;
@@ -372,6 +402,7 @@ sealed class GroupedDebtDocument
                     CustomerCif = first.CustomerCif,
                     DocumentStatus = first.DocumentStatus,
                     CreatedByName = first.CreatedByName,
+                    SourceDepartmentCode = first.SourceDepartmentCode,
                     OwedToDepartment = first.OwedToDepartment,
                     OwedToHandlerName = first.OwedToHandlerName,
                     DueDate = first.DueDate ?? "",
@@ -703,7 +734,11 @@ sealed class GroupedDebtDocument
                                 </td>
 
                                 <td>
-                                    <span class="fw-semibold text-dark" style="font-size: 13px;">@g.CreatedByName</span>
+                                    <div class="fw-semibold text-dark" style="font-size: 13px;">@g.CreatedByName</div>
+                                    @if (!string.IsNullOrWhiteSpace(g.SourceDepartmentCode))
+                                    {
+                                        <span class="badge bg-light text-secondary border mt-1" style="font-size: 10.5px;">@g.SourceDepartmentCode</span>
+                                    }
                                 </td>
 
                                 <td>
@@ -794,7 +829,11 @@ sealed class GroupedDebtDocument
                                 </td>
 
                                 <td>
-                                    <span class="fw-semibold text-dark" style="font-size: 13px;">@r.CreatedByName</span>
+                                    <div class="fw-semibold text-dark" style="font-size: 13px;">@r.CreatedByName</div>
+                                    @if (!string.IsNullOrWhiteSpace(r.SourceDepartmentCode))
+                                    {
+                                        <span class="badge bg-light text-secondary border mt-1" style="font-size: 10.5px;">@r.SourceDepartmentCode</span>
+                                    }
                                 </td>
 
                                 <td>
@@ -862,7 +901,7 @@ sealed class GroupedDebtDocument
                            || (d.CustomerCif?.ToLower().Contains(q) ?? false)
                            || d.PkhCreatorName.ToLower().Contains(q)
                            || d.PqlnReceiverName.ToLower().Contains(q)
-                           || d.Items.Any(i => i.ItemName.ToLower().Contains(q));
+                           || d.Items.Any(i => i.ItemName.ToLower().Contains(q) || i.SourceDepartmentCode.ToLower().Contains(q));
                     if (!hit) return false;
                 }
                 return true;
@@ -880,7 +919,7 @@ sealed class GroupedDebtDocument
             <div class="vcb-kpi-btn">
                 <div>
                     <div class="kpi-num">@rec.TotalDocuments</div>
-                    <div class="kpi-lbl">Tổng văn bản nhận PKH</div>
+                    <div class="kpi-lbl">Tổng văn bản nhận ĐVKD</div>
                 </div>
                 <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;">📁</div>
             </div>
@@ -888,7 +927,7 @@ sealed class GroupedDebtDocument
             <div class="vcb-kpi-btn">
                 <div>
                     <div class="kpi-num">@rec.TotalPkhDebtItems</div>
-                    <div class="kpi-lbl">Tổng chứng từ nợ PKH</div>
+                    <div class="kpi-lbl">Tổng chứng từ nợ ĐVKD</div>
                 </div>
                 <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;">📄</div>
             </div>
@@ -918,7 +957,7 @@ sealed class GroupedDebtDocument
                         <input class="vcb-input" style="height: 36px; font-size: 13px;"
                                value="@searchText"
                                @oninput="e => { searchText = e.Value?.ToString() ?? string.Empty; pqlnReceivedPager.Page = 1; }"
-                               placeholder="Tìm số VB, CIF, cán bộ PKH/PQLN..." />
+                               placeholder="Tìm số VB, CIF, cán bộ ĐVKD/PQLN..." />
                     </div>
 
                     <select class="form-select form-select-sm rounded-3" style="width: 210px; height: 36px;"
@@ -945,7 +984,7 @@ sealed class GroupedDebtDocument
         <div class="vcb-surface">
             @if (filteredDocs.Count == 0)
             {
-                <div class="p-4 text-center text-muted small">Không có văn bản tiếp nhận từ PKH phù hợp bộ lọc.</div>
+                <div class="p-4 text-center text-muted small">Không có văn bản tiếp nhận từ Khối Bán hàng phù hợp bộ lọc.</div>
             }
             else
             {
@@ -956,7 +995,7 @@ sealed class GroupedDebtDocument
                         <thead>
                             <tr>
                                 <th>VĂN BẢN / KHÁCH HÀNG</th>
-                                <th>CỦA AI (PKH NỢ)</th>
+                                <th>CỦA AI (ĐVKD NỢ)</th>
                                 <th>CB PQLN TIẾP NHẬN</th>
                                 <th>CHI TIẾT CHỨNG TỪ NỢ (ĐÃ TRẢ / CHƯA TRẢ)</th>
                                 <th>TIẾN ĐỘ</th>
@@ -965,6 +1004,7 @@ sealed class GroupedDebtDocument
                         <tbody>
                             @foreach (var d in pagedDocs)
                             {
+                                var originDept = d.Items.FirstOrDefault()?.SourceDepartmentCode ?? DeptPkh;
                                 <tr style="cursor: pointer;" @onclick="() => OnSelectDocument.InvokeAsync(d.DocumentId)">
                                     <td>
                                         <div class="fw-semibold text-muted" style="font-family: monospace; font-size: 12px;">
@@ -983,8 +1023,8 @@ sealed class GroupedDebtDocument
                                     </td>
 
                                     <td>
-                                        <span class="fw-semibold text-dark" style="font-size: 13px;">@d.PkhCreatorName</span>
-                                        <div class="text-muted" style="font-size: 11.5px;">Phòng Khách hàng</div>
+                                        <div class="fw-semibold text-dark" style="font-size: 13px;">@d.PkhCreatorName</div>
+                                        <span class="badge bg-light text-secondary border mt-1" style="font-size: 10.5px;">@originDept</span>
                                     </td>
 
                                     <td>
@@ -1094,7 +1134,7 @@ sealed class GroupedDebtDocument
             <div class="vcb-kpi-btn">
                 <div>
                     <div class="kpi-num text-primary">@pdv.PkhPaidItems / @pdv.PkhTotalItems</div>
-                    <div class="kpi-lbl">Nợ của PKH (Đã trả)</div>
+                    <div class="kpi-lbl">Nợ của Khối Bán hàng (Đã trả)</div>
                 </div>
                 <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;">🏢</div>
             </div>
@@ -1129,12 +1169,12 @@ sealed class GroupedDebtDocument
                         }
                     </select>
 
-                    <select class="form-select form-select-sm rounded-3" style="width: 190px; height: 36px;"
+                    <select class="form-select form-select-sm rounded-3" style="width: 205px; height: 36px;"
                             value="@pdvDocDebtFilter"
                             @onchange="e => { pdvDocDebtFilter = e.Value?.ToString() ?? string.Empty; pdvSummaryPager.Page = 1; }">
                         <option value="all">Tất cả văn bản (@pdv.Documents.Count)</option>
                         <option value="any_unpaid">Còn nợ CT (@pdv.DocumentsWithUnpaidDebt)</option>
-                        <option value="pkh_unpaid">Còn nợ PKH (@pdv.Documents.Count(x => x.PkhUnpaidItems > 0))</option>
+                        <option value="pkh_unpaid">Còn nợ Khối Bán hàng (@pdv.Documents.Count(x => x.PkhUnpaidItems > 0))</option>
                         <option value="pqln_unpaid">Còn nợ PQLN (@pdv.Documents.Count(x => x.PqlnUnpaidItems > 0))</option>
                         <option value="fully_paid">Đã trả đủ / Không nợ (@pdv.DocumentsFullyPaidOrNoDebt)</option>
                     </select>
@@ -1143,8 +1183,8 @@ sealed class GroupedDebtDocument
                             value="@pdvWorkflowFilter"
                             @onchange="e => { pdvWorkflowFilter = e.Value?.ToString() ?? string.Empty; pdvSummaryPager.Page = 1; }">
                         <option value="">Mọi luồng xử lý</option>
-                        <option value="pkh_pqln_pdv">Tiêu chuẩn (PKH→PQLN→PDV)</option>
-                        <option value="pkh_pdv">Chuyển thẳng (PKH→PDV)</option>
+                        <option value="pkh_pqln_pdv">Tiêu chuẩn (ĐVKD→PQLN→PDV)</option>
+                        <option value="pkh_pdv">Chuyển thẳng (ĐVKD→PDV)</option>
                     </select>
                 </div>
 
@@ -1172,7 +1212,7 @@ sealed class GroupedDebtDocument
                             <tr>
                                 <th>VĂN BẢN / KHÁCH HÀNG</th>
                                 <th>CÁN BỘ PHỤ TRÁCH</th>
-                                <th>NỢ CỦA PKH</th>
+                                <th>NỢ CỦA KHỐI BÁN HÀNG</th>
                                 <th>NỢ CỦA PQLN</th>
                                 <th>HẠN & TRẠNG THÁI HS</th>
                             </tr>
@@ -1203,7 +1243,7 @@ sealed class GroupedDebtDocument
                                     </td>
 
                                     <td style="font-size: 12.5px;">
-                                        <div><span class="text-muted">PKH tạo:</span> <b>@d.PkhCreatorName</b></div>
+                                        <div><span class="text-muted">ĐVKD tạo:</span> <b>@d.PkhCreatorName</b></div>
                                         <div><span class="text-muted">PQLN:</span> <b>@d.PqlnHandlerName</b></div>
                                         <div><span class="text-muted">PDV nhận:</span> <b class="text-success">@d.PdvReceiverName</b></div>
                                     </td>
@@ -1341,7 +1381,7 @@ sealed class GroupedDebtDocument
                     <select class="form-select form-select-sm rounded-3" style="width: 210px; height: 36px;"
                             value="@creatorFilter"
                             @onchange="e => { creatorFilter = e.Value?.ToString() ?? string.Empty; pager.Page = 1; }">
-                        <option value="">Tất cả CB @sourceDeptLabel tạo (@creators.Count)</option>
+                        <option value="">Tất cả CB tạo (@creators.Count)</option>
                         @foreach (var c in creators)
                         {
                             <option value="@c">@c</option>
@@ -1364,7 +1404,7 @@ sealed class GroupedDebtDocument
                     <button type="button"
                             class="btn btn-sm bg-white border rounded-3 px-3 fw-medium"
                             style="height: 36px;"
-                            @onclick="() => ExportPdvDeptDebtCsv(filteredItems, sourceDeptLabel)">
+                            @onclick="() => ExportPdvDeptDebtCsv(filteredItems, isPkhSource ? DeptPkh : DeptPqln)">
                         ⬇ Xuất CSV nợ @sourceDeptLabel
                     </button>
                 </div>
@@ -1391,14 +1431,14 @@ sealed class GroupedDebtDocument
     async Task ExportOriginatedCsv(SupOriginatedDebtReportDto report, bool isPqlnOriginated)
     {
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine("Phân loại hạn,Tình trạng trả,Số văn bản,Khách hàng,Mã CIF,Tên chứng từ nợ,Cán bộ tạo,Đơn vị nhận nợ,Cán bộ nhận nợ,Hạn thanh toán,Số ngày trễ");
+        sb.AppendLine("Phân loại hạn,Tình trạng trả,Số văn bản,Khách hàng,Mã CIF,Tên chứng từ nợ,Đơn vị tạo,Cán bộ tạo,Đơn vị nhận nợ,Cán bộ nhận nợ,Hạn thanh toán,Số ngày trễ");
 
         void AppendRows(string groupLabel, IEnumerable<SupDebtItemReportRow> list)
         {
             foreach (var r in list.Where(MatchRow))
             {
                 var paidText = r.IsPaid ? "Đã trả" : "Chưa trả";
-                sb.AppendLine($"\"{groupLabel}\",\"{paidText}\",\"{r.DocumentNumber}\",\"{r.CustomerName}\",\"{r.CustomerCif ?? ""}\",\"{r.ItemName}\",\"{r.CreatedByName}\",\"{r.OwedToDepartment}\",\"{r.OwedToHandlerName}\",\"{FormatDate(r.DueDate)}\",{r.OverdueDays}");
+                sb.AppendLine($"\"{groupLabel}\",\"{paidText}\",\"{r.DocumentNumber}\",\"{r.CustomerName}\",\"{r.CustomerCif ?? ""}\",\"{r.ItemName}\",\"{r.SourceDepartmentCode}\",\"{r.CreatedByName}\",\"{r.OwedToDepartment}\",\"{r.OwedToHandlerName}\",\"{FormatDate(r.DueDate)}\",{r.OverdueDays}");
             }
         }
 
@@ -1406,14 +1446,14 @@ sealed class GroupedDebtDocument
         AppendRows("Quá hạn", report.OverdueUnpaidItems);
         AppendRows("Quá hạn", report.OverduePaidItems);
 
-        var prefix = isPqlnOriginated ? "Bao_cao_SUP_PQLN_KhoiTao" : "Bao_cao_SUP_PKH";
+        var prefix = isPqlnOriginated ? "Bao_cao_SUP_PQLN_KhoiTao" : $"Bao_cao_SUP_{ActiveReportDept}";
         await DownloadCsvAsync(sb.ToString(), $"{prefix}_{DateTime.UtcNow.AddHours(7):yyyyMMdd_HHmm}.csv");
     }
 
     async Task ExportPdvSummaryCsv(List<PdvDocumentSummaryRow> rows)
     {
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine("Số văn bản,Khách hàng,Mã CIF,Luồng xử lý,CB PKH tạo,CB PQLN xử lý,CB PDV nhận,Nợ PKH đã trả,Tổng nợ PKH,Nợ PQLN đã trả,Tổng nợ PQLN,Hạn thanh toán,Trạng thái HS");
+        sb.AppendLine("Số văn bản,Khách hàng,Mã CIF,Luồng xử lý,CB ĐVKD tạo,CB PQLN xử lý,CB PDV nhận,Nợ ĐVKD đã trả,Tổng nợ ĐVKD,Nợ PQLN đã trả,Tổng nợ PQLN,Hạn thanh toán,Trạng thái HS");
         foreach (var d in rows)
         {
             var wfLabel = d.WorkflowType == WorkflowDirectPdv ? "Chuyển thẳng PDV" : "Tiêu chuẩn";
@@ -1429,7 +1469,7 @@ sealed class GroupedDebtDocument
         foreach (var r in rows)
         {
             var paidText = r.IsPaid ? "Đã trả" : "Chưa trả";
-            sb.AppendLine($"\"{sourceDeptLabel}\",\"{paidText}\",\"{r.DocumentNumber}\",\"{r.CustomerName}\",\"{r.CustomerCif ?? ""}\",\"{r.ItemName}\",\"{r.CreatedByName}\",\"{r.OwedToDepartment}\",\"{r.OwedToHandlerName}\",\"{FormatDate(r.DueDate)}\",{r.OverdueDays}");
+            sb.AppendLine($"\"{r.SourceDepartmentCode}\",\"{paidText}\",\"{r.DocumentNumber}\",\"{r.CustomerName}\",\"{r.CustomerCif ?? ""}\",\"{r.ItemName}\",\"{r.CreatedByName}\",\"{r.OwedToDepartment}\",\"{r.OwedToHandlerName}\",\"{FormatDate(r.DueDate)}\",{r.OverdueDays}");
         }
         await DownloadCsvAsync(sb.ToString(), $"Bao_cao_SUP_PDV_No_{sourceDeptLabel}_{DateTime.UtcNow.AddHours(7):yyyyMMdd_HHmm}.csv");
     }
