@@ -3,7 +3,6 @@ using DebtManagement.Shared.DTOs;
 using DebtManagement.Application.Interfaces;
 using DebtManagement.Domain.Entities;
 
-
 namespace DebtManagement.Application.Services;
 
 public class UserService(IUserRepository userRepo) : IUserService
@@ -27,11 +26,15 @@ public class UserService(IUserRepository userRepo) : IUserService
         var existing = await userRepo.GetByEmailAsync(request.Email.Trim().ToLower());
         if (existing != null) throw new InvalidOperationException("Email đã tồn tại");
 
+        var passwordHash = string.IsNullOrWhiteSpace(request.Password)
+            ? "AD_AUTH_ONLY"
+            : BCrypt.Net.BCrypt.HashPassword(request.Password);
+
         var user = new AppUser
         {
             Name = request.Name.Trim(),
             Email = request.Email.Trim().ToLower(),
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
+            PasswordHash = passwordHash,
             Role = request.Role,
             DepartmentId = request.DepartmentId,
             IsActive = true,
@@ -54,4 +57,3 @@ public class UserService(IUserRepository userRepo) : IUserService
         return Map((await userRepo.GetByIdAsync(user.Id))!);
     }
 }
-

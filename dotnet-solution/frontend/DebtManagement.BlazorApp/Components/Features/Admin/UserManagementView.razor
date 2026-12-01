@@ -307,11 +307,11 @@
             </div>
 
             <div class="mb-3">
-                <label class="form-label fw-semibold mb-1" style="font-size: 13.5px; color: #1f2937;">Email</label>
+                <label class="form-label fw-semibold mb-1" style="font-size: 13.5px; color: #1f2937;">Email (khớp tài khoản ADUC)</label>
                 <input class="vcb-um-input"
                        @bind="userFormEmail"
                        disabled="@(editingUserId != null)"
-                       placeholder="ten@vietcombank.com.vn" />
+                       placeholder="hungnt.tah@vietcombank.com.vn" />
             </div>
 
             <div class="row g-3 mb-3">
@@ -336,13 +336,33 @@
             </div>
 
             <div class="mb-3">
-                <label class="form-label fw-semibold mb-1" style="font-size: 13.5px; color: #1f2937;">
-                    @(editingUserId == null ? "Mật khẩu khởi tạo" : "Đổi mật khẩu mới (tùy chọn)")
-                </label>
-                <input type="password"
-                       class="vcb-um-input"
-                       @bind="userFormPassword"
-                       placeholder="@(editingUserId == null ? "Nhập mật khẩu..." : "Để trống nếu giữ nguyên mật khẩu cũ")" />
+                <div class="form-check mb-2">
+                    <input class="form-check-input"
+                           type="checkbox"
+                           id="uIsAdAccountChk"
+                           style="width: 17px; height: 17px; accent-color: #0b6e41; cursor: pointer;"
+                           @bind="userFormIsAdAccount" />
+                    <label class="form-check-label fw-semibold ms-1" for="uIsAdAccountChk" style="font-size: 13.5px; color: #1f2937; cursor: pointer;">
+                        Đăng nhập bằng tài khoản Domain (ADUC)
+                    </label>
+                </div>
+
+                @if (userFormIsAdAccount)
+                {
+                    <div class="p-2 px-3 rounded-3 small" style="background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534;">
+                        Cán bộ sẽ sử dụng trực tiếp <b>tài khoản</b> và <b>mật khẩu ADUC</b> của mình trên màn hình đăng nhập.
+                    </div>
+                }
+                else
+                {
+                    <label class="form-label fw-semibold mb-1" style="font-size: 13.5px; color: #1f2937;">
+                        @(editingUserId == null ? "Mật khẩu tài khoản nội bộ" : "Đổi mật khẩu nội bộ mới (tùy chọn)")
+                    </label>
+                    <input type="password"
+                           class="vcb-um-input"
+                           @bind="userFormPassword"
+                           placeholder="@(editingUserId == null ? "Nhập mật khẩu cho tài khoản nội bộ..." : "Để trống nếu giữ nguyên mật khẩu cũ")" />
+                }
             </div>
 
             @if (editingUserId != null)
@@ -394,6 +414,7 @@
     string userFormName = "";
     string userFormEmail = "";
     string userFormPassword = "";
+    bool userFormIsAdAccount = true;
     Guid userFormDeptId;
     string userFormRole = "staff";
     bool userFormIsActive = true;
@@ -471,6 +492,7 @@
         userFormName = "";
         userFormEmail = "";
         userFormPassword = "";
+        userFormIsAdAccount = true;
         userFormDeptId = AssignableDepartments.FirstOrDefault()?.Id ?? Guid.Empty;
         userFormRole = "staff";
         userFormIsActive = true;
@@ -486,6 +508,7 @@
         userFormName = u.Name;
         userFormEmail = u.Email;
         userFormPassword = "";
+        userFormIsAdAccount = true;
         userFormDeptId = u.DepartmentId ?? AssignableDepartments.FirstOrDefault()?.Id ?? Guid.Empty;
         userFormRole = u.Role;
         userFormIsActive = u.IsActive;
@@ -523,16 +546,21 @@
         {
             if (editingUserId == null)
             {
-                if (string.IsNullOrWhiteSpace(userFormEmail) || string.IsNullOrWhiteSpace(userFormPassword))
+                if (string.IsNullOrWhiteSpace(userFormEmail))
                 {
-                    userError = "Vui lòng nhập đầy đủ email và mật khẩu.";
+                    userError = "Vui lòng nhập email / tài khoản AD.";
+                    return;
+                }
+                if (!userFormIsAdAccount && string.IsNullOrWhiteSpace(userFormPassword))
+                {
+                    userError = "Vui lòng nhập mật khẩu cho tài khoản nội bộ.";
                     return;
                 }
 
                 await UserService.CreateAsync(new CreateUserRequest(
                     userFormName.Trim(),
                     userFormEmail.Trim(),
-                    userFormPassword,
+                    userFormIsAdAccount ? string.Empty : userFormPassword,
                     userFormDeptId,
                     userFormRole));
 
@@ -546,12 +574,16 @@
                     return;
                 }
 
+                var updatedPassword = userFormIsAdAccount
+                    ? null
+                    : (string.IsNullOrWhiteSpace(userFormPassword) ? null : userFormPassword);
+
                 await UserService.UpdateAsync(editingUserId.Value, new UpdateUserRequest(
                     userFormName.Trim(),
                     userFormDeptId,
                     userFormRole,
                     userFormIsActive,
-                    string.IsNullOrWhiteSpace(userFormPassword) ? null : userFormPassword));
+                    updatedPassword));
 
                 userSuccess = $"Đã cập nhật thông tin cho '{userFormName.Trim()}'.";
             }
