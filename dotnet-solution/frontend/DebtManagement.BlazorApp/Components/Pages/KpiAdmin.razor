@@ -50,13 +50,13 @@ else
     <div class="vcb-surface mb-3 p-2 px-3">
         <div class="vcb-tabs">
             <button type="button" class="vcb-tab-btn @(activeTab == "report" ? "active" : "")" @onclick='() => activeTab = "report"'>
-                📊 Bảng điểm & Cộng dồn
+                <i class="fa-solid fa-chart-column"></i> Bảng điểm & Cộng dồn
             </button>
             <button type="button" class="vcb-tab-btn @(activeTab == "reconcile" ? "active" : "")" @onclick='() => SwitchToReconcileAsync()'>
-                ⚖️ Đối soát & Chốt kỳ tháng
+                <i class="fa-solid fa-balance-scale"></i> Đối soát & Chốt kỳ tháng
             </button>
             <button type="button" class="vcb-tab-btn @(activeTab == "config" ? "active" : "")" @onclick='() => activeTab = "config"'>
-                ⚙️ Cấu hình & Lịch nghỉ lễ
+                <i class="fa-solid fa-gear"></i> Cấu hình & Lịch nghỉ lễ
             </button>
         </div>
     </div>
@@ -91,10 +91,10 @@ else
                     </div>
                 </div>
                 <button type="button" class="vcb-btn-primary px-3" style="height: 33px;" disabled="@isBusy" @onclick="LoadReportAsync">
-                    🔍 Xem báo cáo
+                    <i class="fa-solid fa-magnifying-glass"></i> Xem báo cáo
                 </button>
                 <button type="button" class="btn btn-sm btn-outline-success fw-semibold px-3" style="height: 33px;" disabled="@(isBusy || cumulativeReport == null)" @onclick="ExportExcelAsync">
-                    📥 Xuất Excel (.xlsx)
+                    <i class="fa-solid fa-file-excel me-1"></i> Xuất Excel (.xlsx)
                 </button>
             </div>
         </div>
@@ -231,14 +231,14 @@ else
                         {
                             <input class="form-control form-control-sm" style="width: 220px;" @bind="finalizeNote" placeholder="Ghi chú chốt kỳ (nếu có)..." />
                             <button type="button" class="btn btn-sm btn-success fw-semibold px-3" disabled="@isBusy" @onclick="FinalizePeriodAsync">
-                                🔒 Chốt kỳ KPI
+                                <i class="fa-solid fa-lock"></i> Chốt kỳ KPI
                             </button>
                         }
                         else
                         {
-                            <span class="badge bg-success px-3 py-2">✓ Đã chốt lúc @(periodDetail.FinalizedAt?.AddHours(7).ToString("dd/MM/yyyy HH:mm"))</span>
+                            <span class="badge bg-success px-3 py-2"><i class="fa-solid fa-check"></i> Đã chốt lúc @(periodDetail.FinalizedAt?.AddHours(7).ToString("dd/MM/yyyy HH:mm"))</span>
                             <button type="button" class="btn btn-sm btn-outline-warning fw-semibold" disabled="@isBusy" @onclick="ReopenPeriodAsync">
-                                🔓 Mở lại đối soát
+                                <i class="fa-solid fa-unlock"></i> Mở lại đối soát
                             </button>
                         }
                     </div>
@@ -282,7 +282,7 @@ else
                 @if (periodDetail.Violations.Count == 0)
                 {
                     <div class="p-4 text-center text-success small fw-semibold">
-                        🎉 Không có chứng từ nào bị chậm hoặc nợ quá hạn trong kỳ này.
+                        <i class="fa-solid fa-circle-check me-1"></i> Không có chứng từ nào bị chậm hoặc nợ quá hạn trong kỳ này.
                     </div>
                 }
                 else
@@ -309,7 +309,7 @@ else
                                         <td>
                                             <div class="fw-bold">@v.DocumentNumber</div>
                                             <div>@v.CustomerName</div>
-                                            <div class="text-muted">📄 @v.ItemName</div>
+                                            <div class="text-muted"><i class="fa-solid fa-file-lines me-1"></i> @v.ItemName</div>
                                             @if (v.IsCarriedOver)
                                             {
                                                 <span class="badge bg-info-subtle text-info-emphasis mt-1">Chuyển tiếp kỳ trước</span>
@@ -436,7 +436,7 @@ else
                             </div>
                         </div>
                         <button type="button" class="vcb-btn-primary px-3 mt-3" style="height: 36px;" disabled="@isBusy" @onclick="SaveConfigAsync">
-                            💾 Lưu cấu hình KPI
+                            <i class="fa-solid fa-floppy-disk me-1"></i> Lưu cấu hình KPI
                         </button>
                     }
                 </div>

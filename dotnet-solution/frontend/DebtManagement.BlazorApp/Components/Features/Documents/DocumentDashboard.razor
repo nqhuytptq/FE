@@ -23,7 +23,7 @@
             <div class="kpi-num">@Docs.Count</div>
             <div class="kpi-lbl">Tổng hồ sơ</div>
         </div>
-        <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;">📁</div>
+        <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;"><i class="fa-solid fa-folder-open"></i></div>
     </button>
 
     <button type="button"
@@ -43,7 +43,7 @@
             <div class="kpi-num">@Docs.Count(d => d.Status == "Completed")</div>
             <div class="kpi-lbl">Hoàn tất</div>
         </div>
-        <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;">✓</div>
+        <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-check"></i></div>
     </button>
 
     <button type="button"
@@ -68,7 +68,7 @@
 
             <div class="d-flex flex-wrap align-items-center gap-2">
                 <div class="vcb-input-wrap" style="width: 245px;">
-                    <span class="vcb-input-icon" style="font-size: 13px;">🔍</span>
+                    <span class="vcb-input-icon" style="font-size: 13px;"><i class="fa-solid fa-magnifying-glass"></i></span>
                     <input class="vcb-input" style="height: 35px; font-size: 13px;"
                            @bind="searchText" @bind:event="oninput"
                            placeholder="Tìm số VB, CIF, khách hàng..." />
@@ -144,7 +144,7 @@
         @if (QuickTab == "mine" && string.IsNullOrWhiteSpace(searchText) && string.IsNullOrEmpty(filterDept))
         {
             <div class="fw-semibold text-success mb-1" style="font-size: 15px;">
-                🎉 Bạn đã hoàn thành tất cả hồ sơ cần xử lý!
+                <i class="fa-solid fa-circle-check me-1"></i> Bạn đã hoàn thành tất cả hồ sơ cần xử lý!
             </div>
             <div class="text-muted small mb-3">Hiện không có hồ sơ hay chứng từ nào đang chờ thao tác của bạn.</div>
             <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3"
@@ -175,7 +175,7 @@ else
     <div class="vcb-surface mb-4">
         <div class="p-3 px-4 border-bottom d-flex justify-content-between align-items-center" style="background: #f8fbf9;">
             <div class="d-flex align-items-center gap-2">
-                <span style="font-size: 16px;">🏢</span>
+                <span style="font-size: 16px;"><i class="fa-solid fa-building"></i></span>
                 <span class="fw-bold text-dark" style="font-size: 14.5px;">Khách hàng Công ty</span>
                 <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle">@companyDocs.Count</span>
             </div>
@@ -253,7 +253,7 @@ else
     <div class="vcb-surface">
         <div class="p-3 px-4 border-bottom d-flex justify-content-between align-items-center" style="background: #f8fafc;">
             <div class="d-flex align-items-center gap-2">
-                <span style="font-size: 16px;">👤</span>
+                <span style="font-size: 16px;"><i class="fa-solid fa-user"></i></span>
                 <span class="fw-bold text-dark" style="font-size: 14.5px;">Khách hàng Cá nhân</span>
                 <span class="badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle">@individualDocs.Count</span>
             </div>

@@ -20,7 +20,7 @@
             <div class="vcb-nav-label">NGHIỆP VỤ</div>
         }
         <NavLink class="vcb-nav-item" href="" Match="NavLinkMatch.All" title="Hồ sơ văn bản nợ">
-            <span class="vcb-nav-icon">📁</span>
+            <span class="vcb-nav-icon"><i class="fa-solid fa-folder-open"></i></span>
             @if (!IsCollapsed)
             {
                 <span class="vcb-nav-text">Hồ sơ văn bản nợ</span>
@@ -39,7 +39,7 @@
             }
 
             <NavLink class="vcb-nav-item" href="sup-report" title="Báo cáo SUP">
-                <span class="vcb-nav-icon">📈</span>
+                <span class="vcb-nav-icon"><i class="fa-solid fa-chart-line"></i></span>
                 @if (!IsCollapsed)
                 {
                     <span class="vcb-nav-text">Báo cáo SUP</span>
@@ -49,7 +49,7 @@
             @if (IsAdmin)
             {
                 <NavLink class="vcb-nav-item" href="kpi-admin" title="Chấm điểm KPI">
-                    <span class="vcb-nav-icon">📊</span>
+                    <span class="vcb-nav-icon"><i class="fa-solid fa-chart-column"></i></span>
                     @if (!IsCollapsed)
                     {
                         <span class="vcb-nav-text">Chấm điểm KPI</span>
@@ -70,7 +70,7 @@
             }
 
             <NavLink class="vcb-nav-item" href="users" title="Quản lý người dùng">
-                <span class="vcb-nav-icon">👥</span>
+                <span class="vcb-nav-icon"><i class="fa-solid fa-users me-1"></i></span>
                 @if (!IsCollapsed)
                 {
                     <span class="vcb-nav-text">Quản lý người dùng</span>

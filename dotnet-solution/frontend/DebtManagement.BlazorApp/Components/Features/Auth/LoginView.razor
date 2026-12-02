@@ -37,19 +37,19 @@
                 <div class="mb-3">
                     <label class="form-label small fw-semibold mb-1">Tài khoản AD (hoặc Email)</label>
                     <div class="vcb-input-wrap">
-                        <span class="vcb-input-icon">✉</span>
+                        <span class="vcb-input-icon"><i class="fa-solid fa-envelope"></i></span>
                         <input class="vcb-input"
                                required
                                @bind="email"
                                @bind:event="oninput"
-                               placeholder="hungnt.tah hoặc hungnt.tah@vietcombank.com.vn" />
+                               placeholder="huynq.tah hoặc huynq.tah@vietcombank.com.vn" />
                     </div>
                 </div>
 
                 <div class="mb-4">
                     <label class="form-label small fw-semibold mb-1">Mật khẩu AD</label>
                     <div class="vcb-input-wrap">
-                        <span class="vcb-input-icon">🔒</span>
+                        <span class="vcb-input-icon"><i class="fa-solid fa-lock"></i></span>
                         <input type="@(showPassword ? "text" : "password")"
                                class="vcb-input"
                                required

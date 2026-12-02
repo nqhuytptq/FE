@@ -20,12 +20,12 @@
                 <button type="button"
                         class="btn btn-sm px-3 fw-semibold rounded-3 @(newCustomerType == "company" ? "btn-success" : "btn-outline-secondary")"
                         @onclick='() => newCustomerType = "company"'>
-                    🏢 Công ty
+                    <i class="fa-solid fa-building"></i> Công ty
                 </button>
                 <button type="button"
                         class="btn btn-sm px-3 fw-semibold rounded-3 @(newCustomerType == "individual" ? "btn-success" : "btn-outline-secondary")"
                         @onclick='() => newCustomerType = "individual"'>
-                    👤 Cá nhân
+                    <i class="fa-solid fa-user"></i> Cá nhân
                 </button>
             </div>
         </div>
@@ -36,12 +36,12 @@
                 <button type="button"
                         class="btn btn-sm px-3 fw-semibold rounded-3 @(newWorkflowType == "pkh_pqln_pdv" ? "btn-success" : "btn-outline-secondary")"
                         @onclick='() => SetWorkflowType("pkh_pqln_pdv")'>
-                    🔁 Tiêu chuẩn (PKH → PQLN → PDV)
+                    <i class="fa-solid fa-sync"></i> Tiêu chuẩn (PKH → PQLN → PDV)
                 </button>
                 <button type="button"
                         class="btn btn-sm px-3 fw-semibold rounded-3 @(newWorkflowType == "pkh_pdv" ? "btn-primary" : "btn-outline-secondary")"
                         @onclick='() => SetWorkflowType("pkh_pdv")'>
-                    ⚡ Chuyển thẳng PDV (PKH → PDV)
+                    <i class="fa-solid fa-forward"></i> Chuyển thẳng PDV (PKH → PDV)
                 </button>
             </div>
         </div>

@@ -50,7 +50,7 @@
     <div class="px-4 pb-3">
         <div class="d-flex flex-wrap align-items-center gap-2">
             <div class="vcb-input-wrap flex-grow-1" style="min-width: 260px;">
-                <span class="vcb-input-icon" style="font-size: 14px; color: #9ca3af;">🔍</span>
+                <span class="vcb-input-icon" style="font-size: 14px; color: #9ca3af;"><i class="fa-solid fa-magnifying-glass"></i></span>
                 <input class="vcb-input"
                        style="height: 40px; font-size: 13.5px; border-radius: 12px;"
                        @bind="userSearch" @bind:event="oninput"
@@ -157,7 +157,7 @@
                                 {
                                     <span class="d-inline-flex align-items-center gap-1 px-2 py-1 rounded-pill fw-medium"
                                           style="background: #e6f7ed; color: #0e8a4a; font-size: 12.5px;">
-                                        <span>✓</span>
+                                        <span><i class="fa-solid fa-check"></i></span>
                                         <span>Hoạt động</span>
                                     </span>
                                 }
@@ -165,7 +165,7 @@
                                 {
                                     <span class="d-inline-flex align-items-center gap-1 px-2 py-1 rounded-pill fw-medium"
                                           style="background: #f3f4f6; color: #6b7280; font-size: 12.5px;">
-                                        <span>✕</span>
+                                        <span><i class="fa-solid fa-xmark"></i></span>
                                         <span>Đã khóa</span>
                                     </span>
                                 }
@@ -198,7 +198,7 @@
                                         <div class="vcb-um-menu">
                                             <button type="button" class="vcb-um-menu-item"
                                                     @onclick="() => { openMenuUserId = null; OpenEditUserForm(u); }">
-                                                <span>✏️</span>
+                                                <span><i class="fa-solid fa-pencil"></i></span>
                                                 <span>Sửa / Đổi mật khẩu</span>
                                             </button>
                                             @if (!isSelf)
@@ -207,7 +207,7 @@
                                                         class="vcb-um-menu-item @(u.IsActive ? "text-danger" : "text-success")"
                                                         disabled="@isSubmitting"
                                                         @onclick="() => { openMenuUserId = null; _ = ToggleUserActiveAsync(u); }">
-                                                    <span>@(u.IsActive ? "🔒" : "🔓")</span>
+                                                    <span><i class="fa-solid @(u.IsActive ? "fa-lock" : "fa-unlock")"></i></span>
                                                     <span>@(u.IsActive ? "Khóa tài khoản" : "Mở khóa tài khoản")</span>
                                                 </button>
                                             }
@@ -285,7 +285,7 @@
 {
     <div class="vcb-um-modal-backdrop" @onclick="CloseUserForm">
         <div class="vcb-um-modal" @onclick:stopPropagation="true">
-            <button type="button" class="vcb-um-modal-close" @onclick="CloseUserForm">✕</button>
+            <button type="button" class="vcb-um-modal-close" @onclick="CloseUserForm"><i class="fa-solid fa-xmark"></i></button>
 
             <h5 class="fw-bold mb-1" style="font-size: 20px; color: #111827;">
                 @(editingUserId == null ? "Thêm người dùng mới" : "Chỉnh sửa người dùng")
@@ -392,7 +392,7 @@
                         style="height: 40px; border-radius: 12px; background: #046c3d; font-size: 14px;"
                         disabled="@isSubmitting"
                         @onclick="SaveUserAsync">
-                    <span>✓</span>
+                    <span><i class="fa-solid fa-check"></i></span>
                     <span>Lưu thông tin</span>
                 </button>
             </div>

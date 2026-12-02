@@ -10,7 +10,7 @@
             <span class="text-success fw-semibold">@PageTitleText</span>
         </div>
         <div class="fw-semibold text-dark mt-1" style="font-size: 13px;">
-            📅 @DateTime.UtcNow.AddHours(7).ToString("dddd, dd/MM/yyyy", new System.Globalization.CultureInfo("vi-VN"))
+            <i class="fa-solid fa-calendar-days me-1"></i> @DateTime.UtcNow.AddHours(7).ToString("dddd, dd/MM/yyyy", new System.Globalization.CultureInfo("vi-VN"))
         </div>
     </div>
 
@@ -29,7 +29,7 @@
                     class="btn btn-sm rounded-pill px-3 fw-semibold"
                     style="height: 36px; background: #fff4e5; color: #b86600; border: 1px solid #ffd8a8; font-size: 12.5px;"
                     @onclick="() => OnSelectMyActions.InvokeAsync()">
-                🔔 @MyActionCount việc cần xử lý
+                <i class="fa-solid fa-bell me-1"></i> @MyActionCount việc cần xử lý
             </button>
         }
 

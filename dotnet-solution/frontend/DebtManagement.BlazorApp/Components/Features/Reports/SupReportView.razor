@@ -421,13 +421,13 @@ else
                     class="btn @(groupByDocument ? "btn-success" : "btn-outline-secondary")"
                     style="height: 36px;"
                     @onclick="() => { groupByDocument = true; ResetAllPages(); }">
-                🗂 Gom theo Hồ sơ
+                <i class="fa-solid fa-layer-group me-1"></i> Gom theo Hồ sơ
             </button>
             <button type="button"
                     class="btn @(!groupByDocument ? "btn-success" : "btn-outline-secondary")"
                     style="height: 36px;"
                     @onclick="() => { groupByDocument = false; ResetAllPages(); }">
-                ☰ Tách từng chứng từ
+                <i class="fa-solid fa-list me-1"></i> Tách từng chứng từ
             </button>
         </div>
     };
@@ -539,7 +539,7 @@ else
                     <div class="kpi-num">@report.TotalItems</div>
                     <div class="kpi-lbl">Tổng chứng từ nợ</div>
                 </div>
-                <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;">📄</div>
+                <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;"><i class="fa-solid fa-file-lines me-1"></i></div>
             </div>
 
             <div class="vcb-kpi-btn">
@@ -547,7 +547,7 @@ else
                     <div class="kpi-num text-success">@filteredOnTime.Count</div>
                     <div class="kpi-lbl">Nhóm 1: Đúng hạn</div>
                 </div>
-                <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;">✓</div>
+                <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-check"></i></div>
             </div>
 
             <div class="vcb-kpi-btn">
@@ -571,7 +571,7 @@ else
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <div class="vcb-input-wrap" style="width: 260px;">
-                        <span class="vcb-input-icon" style="font-size: 13px;">🔍</span>
+                        <span class="vcb-input-icon" style="font-size: 13px;"><i class="fa-solid fa-magnifying-glass"></i></span>
                         <input class="vcb-input" style="height: 36px; font-size: 13px;"
                                value="@searchText"
                                @oninput="e => { searchText = e.Value?.ToString() ?? string.Empty; onTimePager.Page = 1; overduePager.Page = 1; }"
@@ -715,7 +715,7 @@ else
                                             var bgColor = it.IsPaid ? "#f0fdf4" : (it.IsSupplemented ? "#eff6ff" : "#fef2f2");
                                             <div class="d-flex align-items-center justify-content-between gap-2 small py-1 px-2 rounded-2"
                                                  style="background: @bgColor;">
-                                                <span class="fw-medium text-dark">📄 @it.ItemName</span>
+                                                <span class="fw-medium text-dark"><i class="fa-solid fa-file-lines me-1"></i> @it.ItemName</span>
                                                 @if (it.IsPaid)
                                                 {
                                                     <span class="badge bg-success-subtle text-success">Đã trả</span>
@@ -824,7 +824,7 @@ else
                                 </td>
 
                                 <td>
-                                    <div class="fw-semibold" style="font-size: 13.5px;">📄 @r.ItemName</div>
+                                    <div class="fw-semibold" style="font-size: 13.5px;"><i class="fa-solid fa-file-lines me-1"></i> @r.ItemName</div>
                                     <div class="text-muted" style="font-size: 11.5px;">Trạng thái HS: @StatusLabel(r.DocumentStatus)</div>
                                 </td>
 
@@ -921,7 +921,7 @@ else
                     <div class="kpi-num">@rec.TotalDocuments</div>
                     <div class="kpi-lbl">Tổng văn bản nhận ĐVKD</div>
                 </div>
-                <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;">📁</div>
+                <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;"><i class="fa-solid fa-folder-open"></i></div>
             </div>
 
             <div class="vcb-kpi-btn">
@@ -929,7 +929,7 @@ else
                     <div class="kpi-num">@rec.TotalPkhDebtItems</div>
                     <div class="kpi-lbl">Tổng chứng từ nợ ĐVKD</div>
                 </div>
-                <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;">📄</div>
+                <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;"><i class="fa-solid fa-file-lines me-1"></i></div>
             </div>
 
             <div class="vcb-kpi-btn">
@@ -945,7 +945,7 @@ else
                     <div class="kpi-num text-success">@rec.PaidItemsCount</div>
                     <div class="kpi-lbl">Chứng từ đã trả</div>
                 </div>
-                <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;">✓</div>
+                <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-check"></i></div>
             </div>
         </div>
 
@@ -953,7 +953,7 @@ else
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <div class="vcb-input-wrap" style="width: 260px;">
-                        <span class="vcb-input-icon" style="font-size: 13px;">🔍</span>
+                        <span class="vcb-input-icon" style="font-size: 13px;"><i class="fa-solid fa-magnifying-glass"></i></span>
                         <input class="vcb-input" style="height: 36px; font-size: 13px;"
                                value="@searchText"
                                @oninput="e => { searchText = e.Value?.ToString() ?? string.Empty; pqlnReceivedPager.Page = 1; }"
@@ -1037,7 +1037,7 @@ else
                                             {
                                                 <div class="d-flex align-items-center justify-content-between gap-2 small py-1 px-2 rounded-2"
                                                      style="background: @(it.IsPaid ? "#f0fdf4" : "#fef2f2");">
-                                                    <span>📄 @it.ItemName</span>
+                                                    <span><i class="fa-solid fa-file-lines me-1"></i> @it.ItemName</span>
                                                     @if (it.IsPaid)
                                                     {
                                                         <span class="badge bg-success-subtle text-success">Đã trả</span>
@@ -1120,7 +1120,7 @@ else
                     <div class="kpi-num">@pdv.TotalDocuments</div>
                     <div class="kpi-lbl">Tổng văn bản tại PDV</div>
                 </div>
-                <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;">📁</div>
+                <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;"><i class="fa-solid fa-folder-open"></i></div>
             </div>
 
             <div class="vcb-kpi-btn">
@@ -1136,7 +1136,7 @@ else
                     <div class="kpi-num text-primary">@pdv.PkhPaidItems / @pdv.PkhTotalItems</div>
                     <div class="kpi-lbl">Nợ của Khối Bán hàng (Đã trả)</div>
                 </div>
-                <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;">🏢</div>
+                <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;"><i class="fa-solid fa-building"></i></div>
             </div>
 
             <div class="vcb-kpi-btn">
@@ -1144,7 +1144,7 @@ else
                     <div class="kpi-num text-success">@pdv.PqlnPaidItems / @pdv.PqlnTotalItems</div>
                     <div class="kpi-lbl">Nợ của PQLN (Đã trả)</div>
                 </div>
-                <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;">📋</div>
+                <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-clipboard-list"></i></div>
             </div>
         </div>
 
@@ -1152,7 +1152,7 @@ else
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <div class="vcb-input-wrap" style="width: 250px;">
-                        <span class="vcb-input-icon" style="font-size: 13px;">🔍</span>
+                        <span class="vcb-input-icon" style="font-size: 13px;"><i class="fa-solid fa-magnifying-glass"></i></span>
                         <input class="vcb-input" style="height: 36px; font-size: 13px;"
                                value="@searchText"
                                @oninput="e => { searchText = e.Value?.ToString() ?? string.Empty; pdvSummaryPager.Page = 1; }"
@@ -1339,7 +1339,7 @@ else
                     <div class="kpi-num">@items.Count</div>
                     <div class="kpi-lbl">Tổng CT nợ của @sourceDeptLabel</div>
                 </div>
-                <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;">📄</div>
+                <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;"><i class="fa-solid fa-file-lines me-1"></i></div>
             </div>
 
             <div class="vcb-kpi-btn">
@@ -1363,7 +1363,7 @@ else
                     <div class="kpi-num text-success">@paidCount</div>
                     <div class="kpi-lbl">Đã trả</div>
                 </div>
-                <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;">✓</div>
+                <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-check"></i></div>
             </div>
         </div>
 
@@ -1371,7 +1371,7 @@ else
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <div class="vcb-input-wrap" style="width: 250px;">
-                        <span class="vcb-input-icon" style="font-size: 13px;">🔍</span>
+                        <span class="vcb-input-icon" style="font-size: 13px;"><i class="fa-solid fa-magnifying-glass"></i></span>
                         <input class="vcb-input" style="height: 36px; font-size: 13px;"
                                value="@searchText"
                                @oninput="e => { searchText = e.Value?.ToString() ?? string.Empty; pager.Page = 1; }"
