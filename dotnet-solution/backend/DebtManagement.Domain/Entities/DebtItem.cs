@@ -5,6 +5,7 @@ public class DebtItem
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid DebtDocumentId { get; set; }
     public string ItemName { get; set; } = string.Empty;       // Tên loại chứng từ nợ
+    public int Quantity { get; set; } = 1;                     // Số lượng chứng từ nợ
     public bool IsSupplemented { get; set; } = false;          // Đã bổ sung chưa
     public DateTime? SupplementedAt { get; set; }              // Thời gian bổ sung
     public Guid? SupplementedByUserId { get; set; }            // Người bổ sung

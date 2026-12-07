@@ -16,6 +16,7 @@ public class DebtDocumentService(
 {
     public const string WorkflowStandard = DebtDocumentRules.WorkflowStandard;
     public const string WorkflowDirectPdv = DebtDocumentRules.WorkflowDirectPdv;
+    public const string WorkflowPkhPqln = DebtDocumentRules.WorkflowPkhPqln;
 
     public async Task<IReadOnlyList<DebtDocumentDto>> GetAllAsync(
         string? status, Guid? deptId, string? search, Guid currentUserId)
@@ -101,7 +102,7 @@ public class DebtDocumentService(
             d.Id, d.DocumentNumber, d.CustomerName, d.CustomerCif,
             NormalizeCustomerType(d.CustomerType),
             NormalizeWorkflowType(d.WorkflowType),
-            d.IssueDate.ToString("yyyy-MM-dd"), d.DueDate.ToString("yyyy-MM-dd"),
+            d.IssueDate.ToString("yyyy-MM-dd"),
             d.CurrentDepartmentId, d.CurrentDepartment?.Name, d.CurrentDepartment?.Code,
             d.Status.ToString(), d.Priority.ToString().ToLower(),
             d.Notes, d.HasDebtDocuments,
@@ -155,7 +156,6 @@ public class DebtDocumentService(
             CustomerType = NormalizeCustomerType(r.CustomerType),
             WorkflowType = workflowType,
             IssueDate = DateOnly.FromDateTime(nowVn),
-            DueDate = DateOnly.Parse(r.DueDate),
             CurrentDepartmentId = salesDept.Id,
             Status = DocumentStatus.PkhPendingSup,
             Priority = Enum.TryParse<DocumentPriority>(r.Priority, true, out var parsedPriority) ? parsedPriority : DocumentPriority.Normal,
@@ -168,12 +168,16 @@ public class DebtDocumentService(
                 .Where(x => !string.IsNullOrWhiteSpace(x.ItemName))
                 .Select(x =>
                 {
+                    if (x.Quantity <= 0)
+                        throw new InvalidOperationException($"Số lượng của chứng từ '{x.ItemName.Trim()}' phải lớn hơn hoặc bằng 1.");
+
                     var targetCode = NormalizeTargetDeptCode(x.TargetDepartmentCode, workflowType);
                     var targetDeptId = targetCode == "PDV" ? pdv?.Id : pqln?.Id;
                     return new DebtItem
                     {
                         DebtDocumentId = d.Id,
                         ItemName = x.ItemName.Trim(),
+                        Quantity = x.Quantity,
                         Notes = x.Notes,
                         SourceDepartmentId = salesDept.Id,
                         TargetDepartmentId = targetDeptId,
@@ -188,11 +192,16 @@ public class DebtDocumentService(
         if (debtItems.Count > 0)
             await docs.AddDebtItemsAsync(debtItems);
 
-        var flowTag = workflowType == WorkflowDirectPdv ? " [Luồng chuyển thẳng PDV]" : "";
+        var flowTag = workflowType switch
+        {
+            WorkflowDirectPdv => " [Luồng chuyển thẳng PDV]",
+            WorkflowPkhPqln => " [Luồng PKH - PQLN]",
+            _ => ""
+        };
         var itemsSummary = debtItems.Select(x =>
         {
             var tCode = x.TargetDepartmentId == pdv?.Id ? "PDV" : "PQLN";
-            return $"{x.ItemName} (Nợ {tCode})";
+            return $"{x.ItemName} (SL: {x.Quantity} - Nợ {tCode})";
         });
         var createNote = debtItems.Count > 0
             ? $"Khởi tạo hồ sơ{flowTag} tại {salesDept.Name} ({salesDept.Code}) (Chứng từ nợ: {string.Join(", ", itemsSummary)}) và gửi SUP {salesDept.Code}"
@@ -219,7 +228,6 @@ public class DebtDocumentService(
         d.CustomerType = NormalizeCustomerType(r.CustomerType);
         if (d.Status is DocumentStatus.PkhPendingSup or DocumentStatus.ReturnedToPkh)
             d.WorkflowType = NormalizeWorkflowType(r.WorkflowType);
-        d.DueDate = DateOnly.Parse(r.DueDate);
         d.Priority = Enum.TryParse<DocumentPriority>(r.Priority, true, out var parsedPriority) ? parsedPriority : DocumentPriority.Normal;
         d.Notes = r.Notes;
         d.HasDebtDocuments = r.HasDebtDocuments;
@@ -233,6 +241,9 @@ public class DebtDocumentService(
                     .Where(x => !string.IsNullOrWhiteSpace(x.ItemName))
                     .Select(x =>
                     {
+                        if (x.Quantity <= 0)
+                            throw new InvalidOperationException($"Số lượng của chứng từ '{x.ItemName.Trim()}' phải lớn hơn hoặc bằng 1.");
+
                         var targetCode = dept?.Code == "PQLN"
                             ? "PDV"
                             : NormalizeTargetDeptCode(x.TargetDepartmentCode, d.WorkflowType);
@@ -241,6 +252,7 @@ public class DebtDocumentService(
                         {
                             DebtDocumentId = id,
                             ItemName = x.ItemName.Trim(),
+                            Quantity = x.Quantity,
                             Notes = x.Notes,
                             SourceDepartmentId = dept?.Id,
                             TargetDepartmentId = targetDeptId,

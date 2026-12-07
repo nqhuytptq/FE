@@ -437,7 +437,6 @@ else
                 {
                     var actionLabel = MyActionText(d);
                     var isMyTurn = actionLabel != null;
-                    var isOverdue = IsOverdue(d);
                     var isReturned = d.Status is "ReturnedToPkh" or "ReturnedToPqln";
                     var pct = d.TotalDebtItems == 0 ? 100 : (int)Math.Round(100.0 * d.SupplementedDebtItems / d.TotalDebtItems);
 
@@ -447,10 +446,16 @@ else
                                 <span class="fw-semibold text-muted" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;">
                                     @d.DocumentNumber
                                 </span>
-                                @if (d.WorkflowType == "pkh_pdv")
+                                @if (d.WorkflowType == WorkflowDirectPdv)
                                 {
                                     <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 10.5px;">
                                         Chuyển thẳng PDV
+                                    </span>
+                                }
+                                else if (d.WorkflowType == WorkflowPkhPqln)
+                                {
+                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 10.5px;">
+                                        Luồng PKH → PQLN
                                     </span>
                                 }
                                 @if (d.Priority is "high" or "urgent")
@@ -512,10 +517,8 @@ else
                         </td>
 
                         <td style="font-size: 12.5px;">
-                            <div class="text-muted">CN: @FormatVnTime(d.UpdatedAt)</div>
-                            <div class="mt-1 @(isOverdue ? "text-danger fw-bold" : "text-muted")">
-                                Hạn: @FormatDate(d.DueDate) @(isOverdue ? "(Quá hạn)" : "")
-                            </div>
+                            <div class="text-muted">Phát sinh: @FormatDate(d.IssueDate)</div>
+                            <div class="text-muted mt-1">CN: @FormatVnTime(d.UpdatedAt)</div>
                         </td>
 
                         <td class="text-end">

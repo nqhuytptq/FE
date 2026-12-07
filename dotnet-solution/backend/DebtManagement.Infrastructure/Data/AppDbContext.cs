@@ -49,7 +49,7 @@ public class AppDbContext : DbContext
              .OnDelete(DeleteBehavior.SetNull);
         });
 
-        mb.Entity<DebtDocument>(e =>
+mb.Entity<DebtDocument>(e =>
         {
             e.ToTable("debt_documents");
             e.Property(d => d.Id).HasColumnName("id");
@@ -61,7 +61,6 @@ public class AppDbContext : DbContext
             e.Property(d => d.WorkflowType).HasColumnName("workflow_type")
              .HasMaxLength(30).HasDefaultValue("pkh_pqln_pdv");
             e.Property(d => d.IssueDate).HasColumnName("issue_date");
-            e.Property(d => d.DueDate).HasColumnName("due_date");
             e.Property(d => d.CurrentDepartmentId).HasColumnName("current_department_id");
             e.Property(d => d.Status).HasColumnName("status")
              .HasConversion<string>().HasMaxLength(30);
@@ -109,6 +108,7 @@ public class AppDbContext : DbContext
             e.Property(i => i.Id).HasColumnName("id");
             e.Property(i => i.DebtDocumentId).HasColumnName("debt_document_id");
             e.Property(i => i.ItemName).HasColumnName("item_name").HasMaxLength(255);
+            e.Property(i => i.Quantity).HasColumnName("quantity").HasDefaultValue(1);
             e.Property(i => i.IsSupplemented).HasColumnName("is_supplemented");
             e.Property(i => i.SupplementedAt).HasColumnName("supplemented_at");
             e.Property(i => i.SupplementedByUserId).HasColumnName("supplemented_by_user_id");
@@ -138,7 +138,7 @@ public class AppDbContext : DbContext
              .HasForeignKey(i => i.PdvVerifiedByUserId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(i => i.SourceDepartment).WithMany()
              .HasForeignKey(i => i.SourceDepartmentId).OnDelete(DeleteBehavior.SetNull);
-             e.HasOne(i => i.TargetDepartment).WithMany()
+            e.HasOne(i => i.TargetDepartment).WithMany()
              .HasForeignKey(i => i.TargetDepartmentId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(i => i.CreatedByUser).WithMany()
              .HasForeignKey(i => i.CreatedByUserId).OnDelete(DeleteBehavior.SetNull);

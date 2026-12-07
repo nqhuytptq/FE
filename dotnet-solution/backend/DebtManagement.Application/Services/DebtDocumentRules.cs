@@ -9,6 +9,7 @@ internal static class DebtDocumentRules
 {
     public const string WorkflowStandard = WorkflowConstants.WorkflowStandard;
     public const string WorkflowDirectPdv = WorkflowConstants.WorkflowDirectPdv;
+    public const string WorkflowPkhPqln = WorkflowConstants.WorkflowPkhPqln;
 
     public static async Task<(AppUser User, Department? Dept)> GetActorAsync(
         IUserRepository users,
@@ -61,6 +62,12 @@ internal static class DebtDocumentRules
 
     public static string GetTargetDepartmentCode(DebtItem x, string workflowType, Guid? pqlnDeptId = null, Guid? pdvDeptId = null)
     {
+        var wf = NormalizeWorkflowType(workflowType);
+        if (wf == WorkflowDirectPdv)
+            return WorkflowConstants.DeptPdv;
+        if (wf == WorkflowPkhPqln)
+            return WorkflowConstants.DeptPqln;
+
         if (!string.IsNullOrWhiteSpace(x.TargetDepartment?.Code))
             return x.TargetDepartment.Code.Trim().ToUpperInvariant();
 
@@ -69,9 +76,6 @@ internal static class DebtDocumentRules
             if (pdvDeptId.HasValue && x.TargetDepartmentId.Value == pdvDeptId.Value) return WorkflowConstants.DeptPdv;
             if (pqlnDeptId.HasValue && x.TargetDepartmentId.Value == pqlnDeptId.Value) return WorkflowConstants.DeptPqln;
         }
-
-        if (NormalizeWorkflowType(workflowType) == WorkflowDirectPdv)
-            return WorkflowConstants.DeptPdv;
 
         var srcCode = GetSourceDepartmentCode(x, null, pqlnDeptId);
         return srcCode == WorkflowConstants.DeptPqln ? WorkflowConstants.DeptPdv : WorkflowConstants.DeptPqln;
@@ -87,7 +91,7 @@ internal static class DebtDocumentRules
         Guid? pdvDeptId = null,
         string? docOriginSalesCode = null)
     {
-        if (string.Equals(user.Role, WorkflowConstants.RoleAdmin, StringComparison.OrdinalIgnoreCase))
+        if (WorkflowConstants.IsGlobalViewer(user.Role, viewerDeptCode))
             return true;
 
         if (string.IsNullOrWhiteSpace(viewerDeptCode))
@@ -100,7 +104,6 @@ internal static class DebtDocumentRules
         if (viewer == source || viewer == target)
             return true;
 
-        // Tương thích dữ liệu lịch sử gắn mã PKH chung khi cán bộ đã chuyển sang 1 trong 4 phòng bán hàng
         if (source == WorkflowConstants.DeptPkh
             && WorkflowConstants.IsSalesDept(viewer)
             && string.Equals(docOriginSalesCode, viewer, StringComparison.OrdinalIgnoreCase))
@@ -133,14 +136,23 @@ internal static class DebtDocumentRules
             : "company";
 
     public static string NormalizeWorkflowType(string? raw)
-        => string.Equals(raw?.Trim(), WorkflowDirectPdv, StringComparison.OrdinalIgnoreCase)
-            ? WorkflowDirectPdv
-            : WorkflowStandard;
+    {
+        var trimmed = raw?.Trim();
+        if (string.Equals(trimmed, WorkflowDirectPdv, StringComparison.OrdinalIgnoreCase))
+            return WorkflowDirectPdv;
+        if (string.Equals(trimmed, WorkflowPkhPqln, StringComparison.OrdinalIgnoreCase))
+            return WorkflowPkhPqln;
+        return WorkflowStandard;
+    }
 
     public static string NormalizeTargetDeptCode(string? raw, string workflowType)
     {
-        if (NormalizeWorkflowType(workflowType) == WorkflowDirectPdv)
+        var wf = NormalizeWorkflowType(workflowType);
+        if (wf == WorkflowDirectPdv)
             return WorkflowConstants.DeptPdv;
+        if (wf == WorkflowPkhPqln)
+            return WorkflowConstants.DeptPqln;
+
         return string.Equals(raw?.Trim(), WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase)
             ? WorkflowConstants.DeptPdv
             : WorkflowConstants.DeptPqln;
@@ -148,12 +160,15 @@ internal static class DebtDocumentRules
 
     public static bool CanView(AppUser user, Department? dept, DebtDocument d)
     {
-        if (user.Role == WorkflowConstants.RoleAdmin) return true;
+        if (WorkflowConstants.IsGlobalViewer(user.Role, dept?.Code)) return true;
 
         var code = dept?.Code?.Trim().ToUpperInvariant();
         var wf = NormalizeWorkflowType(d.WorkflowType);
 
         if (code == WorkflowConstants.DeptPqln && wf == WorkflowDirectPdv)
+            return false;
+
+        if (code == WorkflowConstants.DeptPdv && wf == WorkflowPkhPqln)
             return false;
 
         if (user.Role == WorkflowConstants.RoleManager)
@@ -164,6 +179,7 @@ internal static class DebtDocumentRules
                     || d.Status is DocumentStatus.PqlnPendingReceive
                         or DocumentStatus.PqlnReceived
                         or DocumentStatus.PqlnPendingSup
+                        or DocumentStatus.PqlnApproved
                         or DocumentStatus.ReturnedToPqln
                         or DocumentStatus.PdvPendingReceive
                         or DocumentStatus.PdvReceived
@@ -205,7 +221,7 @@ internal static class DebtDocumentRules
             return d.CreatedByUserId == user.Id
                 && d.CurrentDepartmentId == dept!.Id
                 && d.Status is DocumentStatus.PkhPendingSup or DocumentStatus.ReturnedToPkh;
-        if (code == WorkflowConstants.DeptPqln && NormalizeWorkflowType(d.WorkflowType) == WorkflowStandard)
+        if (code == WorkflowConstants.DeptPqln && NormalizeWorkflowType(d.WorkflowType) is WorkflowStandard or WorkflowPkhPqln)
             return d.CurrentDepartmentId == dept?.Id
                 && ((d.Status == DocumentStatus.PqlnPendingReceive)
                     || (d.PqlnReceiverId == user.Id && d.Status is DocumentStatus.PqlnReceived or DocumentStatus.ReturnedToPqln));
@@ -232,7 +248,7 @@ internal static class DebtDocumentRules
             d.Id, d.DocumentNumber, d.CustomerName, d.CustomerCif,
             NormalizeCustomerType(d.CustomerType),
             NormalizeWorkflowType(d.WorkflowType),
-            d.IssueDate.ToString("yyyy-MM-dd"), d.DueDate.ToString("yyyy-MM-dd"),
+            d.IssueDate.ToString("yyyy-MM-dd"),
             d.CurrentDepartmentId, d.CurrentDepartment?.Name, d.CurrentDepartment?.Code,
             d.Status.ToString(), d.Priority.ToString().ToLower(),
             d.Notes, d.HasDebtDocuments,
@@ -253,7 +269,7 @@ internal static class DebtDocumentRules
         string? pdvVerifierName = null,
         string? fallbackTargetCode = null,
         string? fallbackTargetName = null) => new(
-        x.Id, x.DebtDocumentId, x.ItemName, x.IsSupplemented,
+        x.Id, x.DebtDocumentId, x.ItemName, x.Quantity, x.IsSupplemented,
         x.SupplementedAt, x.SupplementedByUserId, x.SupplementedByUser?.Name, x.Notes,
         x.SourceDepartmentId, x.SourceDepartment?.Name, x.SourceDepartment?.Code,
         x.CreatedByUserId, x.CreatedByUser?.Name, x.CreatedAt,

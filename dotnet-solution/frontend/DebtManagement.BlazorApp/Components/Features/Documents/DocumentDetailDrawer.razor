@@ -9,10 +9,11 @@
 {
     var pkhItems = selected.DebtItems.Where(x => IsSalesDept(x.SourceDepartmentCode ?? OriginCode)).ToList();
     var pqlnItems = selected.DebtItems.Where(x => x.SourceDepartmentCode == "PQLN").ToList();
-    var completedItemsCount = selected.DebtItems.Count(x => IsItemDone(x, IsDirectPdv));
-    var totalPct = selected.DebtItems.Count == 0 ? 100 : (int)Math.Round(100.0 * completedItemsCount / selected.DebtItems.Count);
-    var activeStepLabels = GetStepLabels(IsDirectPdv);
-    var stepIdx = CurrentStepIndex(selected.Status, IsDirectPdv);
+    var totalQty = selected.DebtItems.Sum(x => Math.Max(1, x.Quantity));
+    var completedQty = selected.DebtItems.Where(x => IsItemDone(x, selected.WorkflowType)).Sum(x => Math.Max(1, x.Quantity));
+    var totalPct = totalQty == 0 ? 100 : (int)Math.Round(100.0 * completedQty / totalQty);
+    var activeStepLabels = GetStepLabels(selected.WorkflowType);
+    var stepIdx = CurrentStepIndex(selected.Status, selected.WorkflowType);
 
     <div class="vcb-backdrop" @onclick="CloseAsync">
         <div class="vcb-drawer" @onclick:stopPropagation="true">
@@ -34,6 +35,12 @@
                     {
                         <span class="badge rounded-pill px-3 py-1" style="background: rgba(255,255,255,0.25); font-weight: 600; font-size: 13px;">
                             ⚡ Chuyển thẳng PDV
+                        </span>
+                    }
+                    else if (IsPkhPqln)
+                    {
+                        <span class="badge rounded-pill px-3 py-1" style="background: rgba(255,255,255,0.25); font-weight: 600; font-size: 13px;">
+                            📋 Luồng PKH → PQLN
                         </span>
                     }
                     <span class="badge rounded-pill px-3 py-1" style="background: rgba(255,255,255,0.18); font-weight: 500; font-size: 13px;">
@@ -90,10 +97,6 @@
                                         </select>
                                     </div>
                                     <div class="col-md-4">
-                                        <label class="form-label mb-1">Hạn thanh toán *</label>
-                                        <input type="date" class="form-control form-control-sm" @bind="editDueDateValue" />
-                                    </div>
-                                    <div class="col-md-4">
                                         <label class="form-label mb-1">Độ ưu tiên</label>
                                         <select class="form-select form-select-sm" @bind="editPriority">
                                             <option value="low">Thấp</option>
@@ -104,11 +107,12 @@
                                     </div>
                                     @if (IsSalesActor && St is "PkhPendingSup" or "ReturnedToPkh")
                                     {
-                                        <div class="col-md-6">
+                                        <div class="col-md-4">
                                             <label class="form-label mb-1">Luồng xử lý</label>
                                             <select class="form-select form-select-sm" @bind="editWorkflowType">
-                                                <option value="pkh_pqln_pdv">Chuẩn (@OriginCode → PQLN → PDV)</option>
+                                                <option value="pkh_pqln_pdv">Tiêu chuẩn (@OriginCode → PQLN → PDV)</option>
                                                 <option value="pkh_pdv">Chuyển thẳng (@OriginCode → PDV)</option>
+                                                <option value="pkh_pqln">Chuyển PQLN (@OriginCode → PQLN)</option>
                                             </select>
                                         </div>
                                     }
@@ -170,10 +174,14 @@
                         </div>
                         <div class="col-md-6">
                             <span class="text-muted">Luồng xử lý:</span>
-                            <b>@(IsDirectPdv ? $"Chuyển thẳng PDV ({OriginCode} → PDV)" : $"Tiêu chuẩn ({OriginCode} → PQLN → PDV)")</b>
+                            <b>@(IsDirectPdv
+                                ? $"Chuyển thẳng PDV ({OriginCode} → PDV)"
+                                : (IsPkhPqln
+                                    ? $"Chuyển PQLN duyệt ({OriginCode} → PQLN)"
+                                    : $"Tiêu chuẩn ({OriginCode} → PQLN → PDV)"))</b>
                         </div>
                         <div class="col-md-6">
-                            <span class="text-muted">Hạn thanh toán:</span> <b class="text-danger">@FormatDate(selected.DueDate)</b>
+                            <span class="text-muted">Ngày phát sinh:</span> <b>@FormatDate(selected.IssueDate)</b>
                         </div>
                         <div class="col-md-6">
                             <span class="text-muted">Đơn vị khởi tạo:</span> <b>@OriginCode — @(selected.CreatedByUserName ?? "—")</b>
@@ -184,9 +192,12 @@
                                 <span class="text-muted">PQLN xử lý:</span> <b>@(selected.PqlnReceiverName ?? "Chưa nhận")</b>
                             </div>
                         }
-                        <div class="col-md-6">
-                            <span class="text-muted">PDV xử lý:</span> <b>@(selected.PdvReceiverName ?? "Chưa nhận")</b>
-                        </div>
+                        @if (!IsPkhPqln)
+                        {
+                            <div class="col-md-6">
+                                <span class="text-muted">PDV xử lý:</span> <b>@(selected.PdvReceiverName ?? "Chưa nhận")</b>
+                            </div>
+                        }
                     </div>
                 </div>
 
@@ -204,7 +215,7 @@
                             }
                             else
                             {
-                                <span>@completedItemsCount/@selected.DebtItems.Count đã đủ</span>
+                                <span>@completedQty/@totalQty chứng từ đã đủ</span>
                             }
                         </span>
                     </div>
@@ -221,13 +232,13 @@
                     }
 
                     <div class="row g-3">
-                        <div class="@(IsDirectPdv ? "col-12" : "col-md-6")">
+                        <div class="@((IsDirectPdv || IsPkhPqln) ? "col-12" : "col-md-6")">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="text-uppercase fw-bold text-muted" style="font-size: 12.5px; letter-spacing: 0.4px;">
                                     CHỨNG TỪ @OriginCode
                                 </span>
                                 <span class="text-muted fw-semibold" style="font-size: 12.5px;">
-                                    @pkhItems.Count(x => IsItemDone(x, IsDirectPdv))/@pkhItems.Count
+                                    @pkhItems.Where(x => IsItemDone(x, selected.WorkflowType)).Sum(x => Math.Max(1, x.Quantity))/@pkhItems.Sum(x => Math.Max(1, x.Quantity))
                                 </span>
                             </div>
 
@@ -237,7 +248,7 @@
                             }
                             @foreach (var it in pkhItems)
                             {
-                                var targetCode = GetItemTargetCode(it, IsDirectPdv);
+                                var targetCode = GetItemTargetCode(it, selected.WorkflowType);
                                 var isVerified = targetCode == "PDV" ? it.IsVerifiedByPdv : it.IsVerifiedByPqln;
                                 var verifiedAt = targetCode == "PDV" ? it.PdvVerifiedAt : it.PqlnVerifiedAt;
                                 var isRejected = !it.IsSupplemented && !string.IsNullOrWhiteSpace(it.LastRejectReason);
@@ -246,9 +257,12 @@
                                     @if (editingItemId == it.Id)
                                     {
                                         <div class="w-100 d-flex flex-column gap-2">
-                                            <input class="form-control form-control-sm" @bind="editItemName" />
+                                            <div class="d-flex gap-2">
+                                                <input class="form-control form-control-sm" @bind="editItemName" placeholder="Tên chứng từ..." />
+                                                <input type="number" min="1" class="form-control form-control-sm text-center fw-semibold" style="width: 78px;" @bind="editItemQuantity" title="Số lượng" />
+                                            </div>
                                             <div class="d-flex align-items-center justify-content-between gap-2">
-                                                @if (!IsDirectPdv)
+                                                @if (selected.WorkflowType == WorkflowStandard)
                                                 {
                                                     <div class="d-flex align-items-center gap-2">
                                                         <span class="text-muted" style="font-size: 13px;">Nợ phòng:</span>
@@ -274,6 +288,9 @@
                                         <div>
                                             <div class="fw-semibold" style="font-size: 14.5px;">
                                                 <i class="fa-solid fa-file-lines me-1"></i> @it.ItemName
+                                                <span class="badge bg-light text-dark border ms-1" style="font-size: 11.5px;">
+                                                    SL: @Math.Max(1, it.Quantity)
+                                                </span>
                                                 <span class="ms-1 @(targetCode == "PDV" ? "vcb-target-pill-pdv" : "vcb-target-pill-pqln")">
                                                     Nợ @targetCode
                                                 </span>
@@ -367,7 +384,9 @@
                             {
                                 <div class="input-group input-group-sm mt-2">
                                     <input class="form-control" @bind="addItemName" placeholder="Tên chứng từ @OriginCode..." />
-                                    @if (!IsDirectPdv)
+                                    <span class="input-group-text bg-light text-muted">SL</span>
+                                    <input type="number" min="1" class="form-control text-center fw-semibold" style="max-width: 68px;" @bind="addItemQuantity" />
+                                    @if (selected.WorkflowType == WorkflowStandard)
                                     {
                                         <span class="input-group-text bg-light text-muted">Nợ</span>
                                         <select class="form-select" style="max-width: 95px; font-weight: 600;" @bind="addItemTargetDept">
@@ -380,7 +399,7 @@
                             }
                         </div>
 
-                        @if (!IsDirectPdv)
+                        @if (!IsDirectPdv && !IsPkhPqln)
                         {
                             <div class="col-md-6">
                                 <div class="d-flex justify-content-between align-items-center mb-2">
@@ -388,7 +407,7 @@
                                         CHỨNG TỪ PQLN
                                     </span>
                                     <span class="text-muted fw-semibold" style="font-size: 12.5px;">
-                                        @pqlnItems.Count(x => x.IsSupplemented && x.IsVerifiedByPdv)/@pqlnItems.Count
+                                        @pqlnItems.Where(x => x.IsSupplemented && x.IsVerifiedByPdv).Sum(x => Math.Max(1, x.Quantity))/@pqlnItems.Sum(x => Math.Max(1, x.Quantity))
                                     </span>
                                 </div>
 
@@ -403,8 +422,9 @@
                                     <div class="vcb-item-row">
                                         @if (editingItemId == it.Id)
                                         {
-                                            <input class="form-control form-control-sm" @bind="editItemName" />
-                                            <div class="d-flex gap-1">
+                                            <div class="d-flex gap-2 w-100">
+                                                <input class="form-control form-control-sm" @bind="editItemName" />
+                                                <input type="number" min="1" class="form-control form-control-sm text-center fw-semibold" style="width: 78px;" @bind="editItemQuantity" />
                                                 <button class="btn btn-sm btn-success" @onclick="() => SaveEditItem(it)">Lưu</button>
                                                 <button class="btn btn-sm btn-secondary" @onclick="CancelEditItem">Hủy</button>
                                             </div>
@@ -414,6 +434,9 @@
                                             <div>
                                                 <div class="fw-semibold" style="font-size: 14.5px;">
                                                     <i class="fa-solid fa-file-lines me-1"></i> @it.ItemName
+                                                    <span class="badge bg-light text-dark border ms-1" style="font-size: 11.5px;">
+                                                        SL: @Math.Max(1, it.Quantity)
+                                                    </span>
                                                     <span class="ms-1 vcb-target-pill-pdv">
                                                         Nợ PDV
                                                     </span>
@@ -505,9 +528,11 @@
 
                                 @if (CanManagePqlnItem)
                                 {
-                                    <div class="d-flex gap-2 mt-2">
-                                        <input class="form-control form-control-sm rounded-3" @bind="addItemName" placeholder="Tên chứng từ PQLN (nợ PDV)..." />
-                                        <button class="btn btn-sm btn-outline-success rounded-3 fw-semibold flex-shrink-0" @onclick="AddDebtItem">+ Thêm</button>
+                                    <div class="input-group input-group-sm mt-2">
+                                        <input class="form-control" @bind="addItemName" placeholder="Tên chứng từ PQLN (nợ PDV)..." />
+                                        <span class="input-group-text bg-light text-muted">SL</span>
+                                        <input type="number" min="1" class="form-control text-center fw-semibold" style="max-width: 68px;" @bind="addItemQuantity" />
+                                        <button class="btn btn-outline-success fw-semibold flex-shrink-0" @onclick="AddDebtItem">+ Thêm</button>
                                     </div>
                                 }
                             </div>
@@ -521,12 +546,12 @@
                             <div class="d-flex flex-wrap gap-3">
                                 @foreach (var it in SupplementableItems)
                                 {
-                                    var tCode = GetItemTargetCode(it, IsDirectPdv);
+                                    var tCode = GetItemTargetCode(it, selected.WorkflowType);
                                     <div class="form-check small">
                                         <input class="form-check-input" type="checkbox"
                                                checked="@suppIds.Contains(it.Id)"
                                                @onchange="(e) => ToggleSupp(it.Id, (bool)(e.Value ?? false))" />
-                                        <label class="form-check-label">@it.ItemName <span class="text-muted">(Nợ @tCode)</span></label>
+                                        <label class="form-check-label">@it.ItemName <b>(SL: @Math.Max(1, it.Quantity))</b> <span class="text-muted">(Nợ @tCode)</span></label>
                                     </div>
                                 }
                             </div>
@@ -549,7 +574,7 @@
                                         <input class="form-check-input" type="checkbox"
                                                checked="@verifyIds.Contains(it.Id)"
                                                @onchange="(e) => ToggleVerify(it.Id, (bool)(e.Value ?? false))" />
-                                        <label class="form-check-label">@it.ItemName</label>
+                                        <label class="form-check-label">@it.ItemName <b>(SL: @Math.Max(1, it.Quantity))</b></label>
                                     </div>
                                 }
                             </div>
@@ -570,7 +595,7 @@
                                         <input class="form-check-input" type="checkbox"
                                                checked="@verifyPqlnIds.Contains(it.Id)"
                                                @onchange="(e) => ToggleVerifyPqln(it.Id, (bool)(e.Value ?? false))" />
-                                        <label class="form-check-label">@it.ItemName</label>
+                                        <label class="form-check-label">@it.ItemName <b>(SL: @Math.Max(1, it.Quantity))</b></label>
                                     </div>
                                 }
                             </div>
@@ -693,9 +718,14 @@
                 }
                 else if (CanApprovePqln)
                 {
+                    var unsupCount = selected.DebtItems.Count(x => !IsItemDone(x, selected.WorkflowType));
+                    var pqlnBtnLabel = IsPkhPqln
+                        ? (unsupCount > 0 ? "Duyệt hồ sơ PQLN" : "Duyệt PQLN & hoàn tất")
+                        : "Duyệt hồ sơ PQLN →";
+
                     <input class="form-control" @bind="approvalNote" placeholder="Ghi chú duyệt PQLN..." />
                     <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="ApprovePqln">
-                        <i class="fa-solid fa-check"></i> Duyệt hồ sơ PQLN →
+                        <i class="fa-solid fa-check me-1"></i> @pqlnBtnLabel
                     </button>
                 }
                 else if (CanReceivePdv)
@@ -714,12 +744,12 @@
                 }
                 else if (CanApprovePdv)
                 {
-                    var unsupCount = selected.DebtItems.Count(x => !IsItemDone(x, IsDirectPdv));
-                    var btnLabel = unsupCount > 0 ? "<i class=\"fa-solid fa-check\"></i> Duyệt bút toán" : "<i class=\"fa-solid fa-check\"></i> Duyệt bút toán & hoàn tất";
+                    var unsupCount = selected.DebtItems.Count(x => !IsItemDone(x, selected.WorkflowType));
+                    var btnLabel = unsupCount > 0 ? "Duyệt bút toán" : "Duyệt bút toán & hoàn tất";
 
                     <input class="form-control" @bind="approvalNote" placeholder="Ghi chú duyệt bút toán PDV..." />
                     <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="ApprovePdv">
-                        @btnLabel
+                        <i class="fa-solid fa-check me-1"></i> @btnLabel
                     </button>
                 }
                 else
@@ -753,6 +783,7 @@
     string? actionError;
     bool isSubmitting;
     string addItemName = "";
+    int addItemQuantity = 1;
     string addItemTargetDept = "PQLN";
     string approvalNote = "";
     HashSet<Guid> suppIds = new();
@@ -760,6 +791,7 @@
     HashSet<Guid> verifyPqlnIds = new();
     Guid? editingItemId;
     string editItemName = "";
+    int editItemQuantity = 1;
     string editItemTargetDept = "PQLN";
 
     // Sửa thông tin hồ sơ
@@ -767,8 +799,7 @@
     string editCustomerName = "";
     string? editCustomerCif;
     string editCustomerType = "company";
-    string editWorkflowType = "pkh_pqln_pdv";
-    DateOnly editDueDateValue;
+    string editWorkflowType = WorkflowStandard;
     string editPriority = "normal";
     string? editDocNotes;
 
@@ -803,19 +834,41 @@
         "Hoàn tất"
     ];
 
-    static string[] GetStepLabels(bool isDirectPdv)
-        => isDirectPdv ? DirectPdvStepLabels : StandardStepLabels;
+    static readonly string[] PkhPqlnStepLabels =
+    [
+        "Khởi tạo",
+        "SUP duyệt",
+        "PQLN đang xử lý",
+        "SUP PQLN duyệt",
+        "Hoàn tất"
+    ];
 
-    static int CurrentStepIndex(string status, bool isDirectPdv) => isDirectPdv
-        ? status switch
+    static string[] GetStepLabels(string workflowType) => workflowType switch
+    {
+        WorkflowDirectPdv => DirectPdvStepLabels,
+        WorkflowPkhPqln => PkhPqlnStepLabels,
+        _ => StandardStepLabels
+    };
+
+    static int CurrentStepIndex(string status, string workflowType) => workflowType switch
+    {
+        WorkflowDirectPdv => status switch
         {
             "PkhPendingSup" or "ReturnedToPkh" => 1,
             "PdvPendingReceive" => 2,
             "PdvReceived" or "PdvEntryPosted" => 3,
             "PdvEntryApproved" or "Completed" => 5,
             _ => 1
-        }
-        : status switch
+        },
+        WorkflowPkhPqln => status switch
+        {
+            "PkhPendingSup" or "ReturnedToPkh" => 1,
+            "PqlnPendingReceive" => 2,
+            "PqlnReceived" or "PqlnPendingSup" or "ReturnedToPqln" => 3,
+            "PqlnApproved" or "Completed" => 5,
+            _ => 1
+        },
+        _ => status switch
         {
             "PkhPendingSup" or "ReturnedToPkh" => 1,
             "PqlnPendingReceive" => 2,
@@ -824,21 +877,26 @@
             "PdvReceived" or "PdvEntryPosted" => 5,
             "PdvEntryApproved" or "Completed" => 7,
             _ => 1
-        };
+        }
+    };
 
-    static string GetItemTargetCode(DebtItemDto x, bool isDirectPdv)
+    static string GetItemTargetCode(DebtItemDto x, string workflowType)
     {
+        if (workflowType == WorkflowDirectPdv)
+            return "PDV";
+        if (workflowType == WorkflowPkhPqln)
+            return "PQLN";
         if (!string.IsNullOrWhiteSpace(x.TargetDepartmentCode))
             return x.TargetDepartmentCode.Trim().ToUpperInvariant();
-        if (isDirectPdv || string.Equals(x.SourceDepartmentCode, "PQLN", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(x.SourceDepartmentCode, "PQLN", StringComparison.OrdinalIgnoreCase))
             return "PDV";
         return "PQLN";
     }
 
-    static bool IsItemDone(DebtItemDto x, bool isDirectPdv)
+    static bool IsItemDone(DebtItemDto x, string workflowType)
     {
         if (!x.IsSupplemented) return false;
-        return GetItemTargetCode(x, isDirectPdv) == "PDV"
+        return GetItemTargetCode(x, workflowType) == "PDV"
             ? x.IsVerifiedByPdv
             : x.IsVerifiedByPqln;
     }
@@ -847,7 +905,8 @@
     string OriginCode => selected?.OriginDepartmentCode ?? DeptPkh;
     bool IsSalesActor => IsSalesDept(Dept);
     string St => selected?.Status ?? "";
-    bool IsDirectPdv => selected?.WorkflowType == "pkh_pdv";
+    bool IsDirectPdv => selected?.WorkflowType == WorkflowDirectPdv;
+    bool IsPkhPqln => selected?.WorkflowType == WorkflowPkhPqln;
     bool R(string r) => Session.CurrentUser?.Role == r;
 
     bool CanResubmitPkh => selected != null && IsSalesActor && R("staff") && St == "ReturnedToPkh" && selected.CreatedByUserId == Session.CurrentUser?.Id;
@@ -856,9 +915,9 @@
     bool CanReceivePqln => selected != null && !IsDirectPdv && Dept == "PQLN" && R("staff") && St == "PqlnPendingReceive";
     bool CanSubmitPqln => selected != null && !IsDirectPdv && Dept == "PQLN" && R("staff") && (St is "PqlnReceived" or "ReturnedToPqln") && selected.PqlnReceiverId == Session.CurrentUser?.Id;
     bool CanApprovePqln => selected != null && !IsDirectPdv && Dept == "PQLN" && R("manager") && St == "PqlnPendingSup";
-    bool CanReceivePdv => selected != null && Dept == "PDV" && R("staff") && St == "PdvPendingReceive";
-    bool CanPostEntry => selected != null && Dept == "PDV" && R("staff") && St == "PdvReceived" && selected.PdvReceiverId == Session.CurrentUser?.Id;
-    bool CanApprovePdv => selected != null && Dept == "PDV" && R("manager") && St == "PdvEntryPosted";
+    bool CanReceivePdv => selected != null && !IsPkhPqln && Dept == "PDV" && R("staff") && St == "PdvPendingReceive";
+    bool CanPostEntry => selected != null && !IsPkhPqln && Dept == "PDV" && R("staff") && St == "PdvReceived" && selected.PdvReceiverId == Session.CurrentUser?.Id;
+    bool CanApprovePdv => selected != null && !IsPkhPqln && Dept == "PDV" && R("manager") && St == "PdvEntryPosted";
 
     bool CanEditDocumentInfo => selected != null && Session.CurrentUser != null && R("staff")
         && ((IsSalesActor && selected.CreatedByUserId == Session.CurrentUser.Id && St is "PkhPendingSup" or "ReturnedToPkh")
@@ -889,7 +948,7 @@
                 }
             }
 
-            if (Dept == "PDV")
+            if (!IsPkhPqln && Dept == "PDV")
             {
                 var pdvCanReturn = (R("staff") && (St == "PdvPendingReceive" || (St == "PdvReceived" && selected.PdvReceiverId == Session.CurrentUser.Id)))
                                 || (R("manager") && St == "PdvEntryPosted");
@@ -909,7 +968,7 @@
         && Session.CurrentUser != null
         && R("staff")
         && ((IsSalesActor && selected.CreatedByUserId == Session.CurrentUser.Id)
-            || (!IsDirectPdv && Dept == "PQLN" && selected.PqlnReceiverId == Session.CurrentUser.Id));
+            || (!IsDirectPdv && !IsPkhPqln && Dept == "PQLN" && selected.PqlnReceiverId == Session.CurrentUser.Id));
 
     IEnumerable<DebtItemDto> SupplementableItems => selected == null || !CanSupplement
         ? Enumerable.Empty<DebtItemDto>()
@@ -922,28 +981,28 @@
         && Session.CurrentUser != null
         && R("staff")
         && ((Dept == "PQLN" && selected.PqlnReceiverId == Session.CurrentUser.Id)
-            || (Dept == "PDV" && selected.PdvReceiverId == Session.CurrentUser.Id));
+            || (!IsPkhPqln && Dept == "PDV" && selected.PdvReceiverId == Session.CurrentUser.Id));
 
     bool CanRejectItem(DebtItemDto item) => IsActiveReceiverOfCurrentDept
-        && GetItemTargetCode(item, IsDirectPdv) == Dept
+        && GetItemTargetCode(item, selected!.WorkflowType) == Dept
         && !(Dept == "PDV" ? item.IsVerifiedByPdv : item.IsVerifiedByPqln);
 
     IEnumerable<DebtItemDto> VerifiablePkhItems => selected == null || !IsActiveReceiverOfCurrentDept
         ? Enumerable.Empty<DebtItemDto>()
         : selected.DebtItems.Where(x => IsSalesDept(x.SourceDepartmentCode ?? OriginCode)
                                      && x.IsSupplemented
-                                     && GetItemTargetCode(x, IsDirectPdv) == Dept
+                                     && GetItemTargetCode(x, selected.WorkflowType) == Dept
                                      && (Dept == "PDV" ? !x.IsVerifiedByPdv : !x.IsVerifiedByPqln));
 
-    IEnumerable<DebtItemDto> VerifiablePqlnItems => selected == null || !IsActiveReceiverOfCurrentDept || Dept != "PDV"
+    IEnumerable<DebtItemDto> VerifiablePqlnItems => selected == null || !IsActiveReceiverOfCurrentDept || Dept != "PDV" || IsPkhPqln
         ? Enumerable.Empty<DebtItemDto>()
         : selected.DebtItems.Where(x => x.SourceDepartmentCode == "PQLN"
                                      && x.IsSupplemented
-                                     && GetItemTargetCode(x, IsDirectPdv) == "PDV"
+                                     && GetItemTargetCode(x, selected.WorkflowType) == "PDV"
                                      && !x.IsVerifiedByPdv);
 
     bool CanManagePkhItem => selected != null && IsSalesActor && R("staff") && (St is "PkhPendingSup" or "ReturnedToPkh") && selected.CreatedByUserId == Session.CurrentUser?.Id;
-    bool CanManagePqlnItem => selected != null && !IsDirectPdv && Dept == "PQLN" && R("staff") && (St is "PqlnReceived" or "PqlnPendingSup" or "ReturnedToPqln") && selected.PqlnReceiverId == Session.CurrentUser?.Id;
+    bool CanManagePqlnItem => selected != null && !IsDirectPdv && !IsPkhPqln && Dept == "PQLN" && R("staff") && (St is "PqlnReceived" or "PqlnPendingSup" or "ReturnedToPqln") && selected.PqlnReceiverId == Session.CurrentUser?.Id;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -969,6 +1028,8 @@
             verifyIds.Clear();
             verifyPqlnIds.Clear();
             approvalNote = "";
+            addItemName = "";
+            addItemQuantity = 1;
             addItemTargetDept = "PQLN";
             isEditingDocInfo = false;
             CancelEditItem();
@@ -1005,7 +1066,8 @@
         "PqlnReceived" => $"Đang được {d.PqlnReceiverName ?? "cán bộ PQLN"} thụ lý",
         "ReturnedToPqln" => $"Hồ sơ bị trả về PQLN để {d.PqlnReceiverName ?? "cán bộ PQLN"} xử lý lại",
         "PqlnPendingSup" => "Đang chờ Lãnh đạo PQLN (SUP PQLN) phê duyệt",
-        "PdvPendingReceive" => d.WorkflowType == "pkh_pdv"
+        "PqlnApproved" => "SUP PQLN đã duyệt — Hồ sơ sẽ tự động hoàn tất khi đủ chứng từ nợ",
+        "PdvPendingReceive" => d.WorkflowType == WorkflowDirectPdv
             ? $"Đã duyệt {OriginCode} — Đang chờ cán bộ PDV tiếp nhận"
             : "Đã duyệt PQLN — Đang chờ cán bộ PDV tiếp nhận",
         "PdvReceived" => $"Đang được {d.PdvReceiverName ?? "cán bộ PDV"} thụ lý & đi bút toán",
@@ -1023,6 +1085,7 @@
         if (note.Contains("gửi lại sup")) return $"{OriginCode} gửi lại";
         if (note.Contains("khởi tạo")) return "Khởi tạo";
         if (h.Action == "PkhSupApproved" || note.Contains("sup pkh") || note.Contains("sup khdn") || note.Contains("sup khbl") || note.Contains("sup pgd") || (note.Contains("sup duyệt") && (IsDirectPdv || note.Contains("khách hàng")))) return $"SUP {OriginCode} duyệt";
+        if (h.Action == "PqlnSupApproved" || (note.Contains("sup") && note.Contains("pqln") && note.Contains("duyệt"))) return "SUP PQLN duyệt";
         if (note.Contains("sup duyệt")) return "SUP duyệt";
         if (note.Contains("tiếp nhận") && note.Contains("pqln")) return "PQLN tiếp nhận";
         if (note.Contains("tiếp nhận") && note.Contains("pdv")) return "PDV tiếp nhận";
@@ -1053,10 +1116,13 @@
 
         if (note.Contains("sup duyệt") || h.Action is "PkhSupApproved" or "PqlnSupApproved")
         {
-            if (IsDirectPdv || h.Action == "PqlnSupApproved")
-                return h.Action == "PqlnSupApproved"
-                    ? "Phòng Quản lý nợ → Phòng Dịch vụ khách hàng"
-                    : $"{originDisplayName} → Phòng Dịch vụ khách hàng";
+            if (h.Action == "PqlnSupApproved")
+                return IsPkhPqln
+                    ? "Phòng Quản lý nợ"
+                    : "Phòng Quản lý nợ → Phòng Dịch vụ khách hàng";
+
+            if (IsDirectPdv)
+                return $"{originDisplayName} → Phòng Dịch vụ khách hàng";
 
             return $"{originDisplayName} → Phòng Quản lý nợ";
         }
@@ -1077,7 +1143,7 @@
             return "Phòng Quản lý nợ";
 
         if (h.Action is "PdvReceived" or "PdvEntryPosted" or "PdvSupApprovedEntry" or "Completed")
-            return "Phòng Dịch vụ khách hàng";
+            return IsPkhPqln ? "Phòng Quản lý nợ" : "Phòng Dịch vụ khách hàng";
 
         if (note.Contains("pdv") || note.Contains("bút toán")) return "Phòng Dịch vụ khách hàng";
         if (note.Contains("pqln")) return "Phòng Quản lý nợ";
@@ -1094,6 +1160,11 @@
             {
                 if (supApprovals.Count >= 1 && h.CreatedAt > supApprovals[0].CreatedAt)
                     return "Phòng Dịch vụ khách hàng";
+            }
+            else if (IsPkhPqln)
+            {
+                if (supApprovals.Count >= 1 && h.CreatedAt > supApprovals[0].CreatedAt)
+                    return "Phòng Quản lý nợ";
             }
             else
             {
@@ -1114,7 +1185,6 @@
         editCustomerCif = selected.CustomerCif;
         editCustomerType = selected.CustomerType;
         editWorkflowType = selected.WorkflowType;
-        editDueDateValue = DateOnly.TryParse(selected.DueDate, out var dt) ? dt : DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
         editPriority = selected.Priority;
         editDocNotes = selected.Notes;
         isEditingDocInfo = true;
@@ -1138,7 +1208,6 @@
                 CustomerType = editCustomerType,
                 WorkflowType = editWorkflowType,
                 IssueDate = selected.IssueDate,
-                DueDate = editDueDateValue.ToString("yyyy-MM-dd"),
                 Priority = editPriority,
                 Notes = editDocNotes,
                 HasDebtDocuments = selected.HasDebtDocuments,
@@ -1219,10 +1288,19 @@
     async Task AddDebtItem()
     {
         if (selected == null || Session.CurrentUser == null || string.IsNullOrWhiteSpace(addItemName)) return;
+        if (addItemQuantity <= 0)
+        {
+            actionError = "Số lượng chứng từ phải lớn hơn 0.";
+            return;
+        }
+
         actionError = null;
         try
         {
-            var targetCode = Dept == "PQLN" ? "PDV" : (IsDirectPdv ? "PDV" : addItemTargetDept);
+            var targetCode = Dept == "PQLN"
+                ? "PDV"
+                : (IsDirectPdv ? "PDV" : (IsPkhPqln ? "PQLN" : addItemTargetDept));
+
             await DocService.AddDebtItemsAsync(
                 selected.Id,
                 new AddDebtItemsRequest(
@@ -1231,12 +1309,14 @@
                         new CreateDebtItemRequest
                         {
                             ItemName = addItemName.Trim(),
+                            Quantity = addItemQuantity,
                             TargetDepartmentCode = targetCode
                         }
                     },
                     $"Thêm chứng từ nợ tại {Dept}"),
                 Session.CurrentUser.Id);
             addItemName = "";
+            addItemQuantity = 1;
             await ReloadSelectedAsync(resetState: true);
             await OnDocumentChanged.InvokeAsync();
             actionMessage = "Đã thêm chứng từ nợ";
@@ -1248,13 +1328,15 @@
     {
         editingItemId = it.Id;
         editItemName = it.ItemName;
-        editItemTargetDept = GetItemTargetCode(it, IsDirectPdv);
+        editItemQuantity = Math.Max(1, it.Quantity);
+        editItemTargetDept = GetItemTargetCode(it, selected!.WorkflowType);
     }
 
     void CancelEditItem()
     {
         editingItemId = null;
         editItemName = "";
+        editItemQuantity = 1;
         editItemTargetDept = "PQLN";
     }
 
@@ -1262,11 +1344,12 @@
     {
         if (selected == null || Session.CurrentUser == null) return;
         if (string.IsNullOrWhiteSpace(editItemName)) { actionError = "Tên chứng từ không được để trống"; return; }
+        if (editItemQuantity <= 0) { actionError = "Số lượng phải lớn hơn 0"; return; }
         actionError = null;
         try
         {
-            var targetCode = IsSalesActor && !IsDirectPdv ? editItemTargetDept : null;
-            await DocService.UpdateDebtItemAsync(selected.Id, it.Id, new UpdateDebtItemRequest(editItemName.Trim(), it.Notes, targetCode), Session.CurrentUser.Id);
+            var targetCode = IsSalesActor && selected.WorkflowType == WorkflowStandard ? editItemTargetDept : null;
+            await DocService.UpdateDebtItemAsync(selected.Id, it.Id, new UpdateDebtItemRequest(editItemName.Trim(), editItemQuantity, it.Notes, targetCode), Session.CurrentUser.Id);
             CancelEditItem();
             await ReloadSelectedAsync(resetState: true);
             actionMessage = "Đã cập nhật chứng từ nợ";
@@ -1388,7 +1471,7 @@
     });
     Task ReceivePqln() => Act(() => DocService.PqlnTakeOwnershipAsync(selected!.Id, Session.CurrentUser!.Id));
     Task SubmitPqln() => Act(async () => { await DocService.PqlnSubmitSupAsync(selected!.Id, NoteOr("Kiểm tra và gửi SUP PQLN phê duyệt"), Session.CurrentUser!.Id); approvalNote = ""; });
-    Task ApprovePqln() => Act(async () => { await DocService.PqlnSupApproveAsync(selected!.Id, NoteOr("SUP duyệt hồ sơ"), Session.CurrentUser!.Id); approvalNote = ""; });
+    Task ApprovePqln() => Act(async () => { await DocService.PqlnSupApproveAsync(selected!.Id, NoteOr("SUP PQLN duyệt hồ sơ"), Session.CurrentUser!.Id); approvalNote = ""; });
     Task ReceivePdv() => Act(() => DocService.PdvTakeOwnershipAsync(selected!.Id, Session.CurrentUser!.Id));
     Task PostEntry() => Act(async () => { await DocService.PdvPostEntryAsync(selected!.Id, NoteOr("Thực hiện đi bút toán"), Session.CurrentUser!.Id); approvalNote = ""; });
     Task ApprovePdv() => Act(async () => { await DocService.PdvSupApproveAsync(selected!.Id, NoteOr("SUP PDV kiểm tra và duyệt bút toán"), Session.CurrentUser!.Id); approvalNote = ""; });

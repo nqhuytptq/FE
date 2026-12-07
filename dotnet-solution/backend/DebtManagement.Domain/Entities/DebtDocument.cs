@@ -1,5 +1,4 @@
-﻿
-namespace DebtManagement.Domain.Entities;
+﻿namespace DebtManagement.Domain.Entities;
 
 public enum DocumentStatus
 {
@@ -8,6 +7,7 @@ public enum DocumentStatus
     PqlnPendingReceive,     // Chờ PQLN tiếp nhận
     PqlnReceived,           // PQLN đã tiếp nhận
     PqlnPendingSup,         // Chờ SUP PQLN duyệt
+    PqlnApproved,           // SUP PQLN đã duyệt (Chờ bổ sung đủ chứng từ nợ - Luồng PKH_PQLN)
     PdvPendingReceive,      // Chờ PDV tiếp nhận
     PdvReceived,            // PDV đã tiếp nhận
     PdvEntryPosted,         // Đã đi bút toán (Chờ SUP PDV duyệt)
@@ -39,9 +39,8 @@ public class DebtDocument
     public string CustomerName { get; set; } = string.Empty;
     public string? CustomerCif { get; set; }
     public string CustomerType { get; set; } = "company"; // "company" | "individual"
-    public string WorkflowType { get; set; } = "pkh_pqln_pdv"; // "pkh_pqln_pdv" | "pkh_pdv"
+    public string WorkflowType { get; set; } = "pkh_pqln_pdv"; // "pkh_pqln_pdv" | "pkh_pdv" | "pkh_pqln"
     public DateOnly IssueDate { get; set; }
-    public DateOnly DueDate { get; set; }
     public Guid? CurrentDepartmentId { get; set; }
     public DocumentStatus Status { get; set; } = DocumentStatus.PkhPendingSup;
     public DocumentPriority Priority { get; set; } = DocumentPriority.Normal;
@@ -71,9 +70,9 @@ public class DebtDocument
     public DateTime? SupPdvApprovedEntryAt { get; set; } // SUP PDV duyệt lần 1 (Bút toán)
     public Guid? SupPdvEntryApproverId { get; set; }
 
-    public DateTime? CompletedAt { get; set; }          // Hoàn thành hồ sơ (Duyệt lần 2 hoặc duyệt lần 1 nếu đủ CT)
+    public DateTime? CompletedAt { get; set; }          // Hoàn thành hồ sơ
     public Guid? CompletedByUserId { get; set; }
-    
+
     // --- Thông tin trả lại hiện hành ---
     public string? ReturnReason { get; set; }
     public DateTime? ReturnedAt { get; set; }
@@ -90,6 +89,3 @@ public class DebtDocument
     public ICollection<CirculationHistory> History { get; set; } = [];
     public ICollection<DocumentEditLog> EditLogs { get; set; } = [];
 }
-
-
-

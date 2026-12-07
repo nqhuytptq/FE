@@ -53,16 +53,18 @@ public static class DebtUiHelpers
     public static string FormatFullVnTime(DateTime dt) => ToVnTime(dt).ToString("dd/MM/yyyy HH:mm:ss");
     public static string FormatDate(string yyyyMmDd) => DateOnly.TryParse(yyyyMmDd, out var date) ? date.ToString("dd/MM/yyyy") : yyyyMmDd;
 
-    public static bool IsOverdue(DebtDocumentDto d)
-        => d.Status != StatusNames.Completed
-        && DateOnly.TryParse(d.DueDate, out var due)
-        && due < DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+    public static string WorkflowBadgeText(string? workflowType) => workflowType switch
+    {
+        WorkflowDirectPdv => "Chuyển thẳng PDV",
+        WorkflowPkhPqln => "Luồng PKH → PQLN",
+        _ => "Tiêu chuẩn"
+    };
 
     public static string StatusPillClass(string s) => s switch
     {
         StatusNames.Completed => "pill-green",
         StatusNames.PqlnReceived or StatusNames.PdvReceived or StatusNames.PdvEntryPosted => "pill-blue",
-        StatusNames.PdvEntryApproved or StatusNames.PkhPendingSup or StatusNames.PqlnPendingReceive or StatusNames.PqlnPendingSup or StatusNames.PdvPendingReceive => "pill-amber",
+        StatusNames.PqlnApproved or StatusNames.PdvEntryApproved or StatusNames.PkhPendingSup or StatusNames.PqlnPendingReceive or StatusNames.PqlnPendingSup or StatusNames.PdvPendingReceive => "pill-amber",
         StatusNames.ReturnedToPkh or StatusNames.ReturnedToPqln => "pill-red",
         _ => "pill-gray"
     };
@@ -73,6 +75,7 @@ public static class DebtUiHelpers
         StatusNames.PqlnPendingReceive => "Chờ PQLN nhận",
         StatusNames.PqlnReceived => "PQLN tiếp nhận",
         StatusNames.PqlnPendingSup => "Chờ SUP PQLN",
+        StatusNames.PqlnApproved => "SUP PQLN duyệt · Chờ CT",
         StatusNames.PdvPendingReceive => "Chờ PDV nhận",
         StatusNames.PdvReceived => "PDV tiếp nhận",
         StatusNames.PdvEntryPosted => "Chờ SUP PDV duyệt",
@@ -91,28 +94,34 @@ public static class DebtUiHelpers
             StatusNames.PkhPendingSup => $"Chờ SUP {origin} ({d.CreatedByUserName})",
             StatusNames.ReturnedToPkh => $"{origin} sửa lại ({d.CreatedByUserName})",
             StatusNames.PqlnPendingReceive => "PQLN: Chờ tiếp nhận",
-            StatusNames.PqlnReceived or StatusNames.PqlnPendingSup => $"PQLN: {d.PqlnReceiverName ?? "—"}",
+            StatusNames.PqlnReceived or StatusNames.PqlnPendingSup or StatusNames.PqlnApproved => $"PQLN: {d.PqlnReceiverName ?? "—"}",
             StatusNames.ReturnedToPqln => $"PQLN xử lý lại ({d.PqlnReceiverName ?? "—"})",
             StatusNames.PdvPendingReceive => "PDV: Chờ tiếp nhận",
             StatusNames.PdvReceived or StatusNames.PdvEntryPosted or StatusNames.PdvEntryApproved => $"PDV: {d.PdvReceiverName ?? "—"}",
-            StatusNames.Completed => $"Hoàn tất ({d.PdvReceiverName ?? d.CreatedByUserName})",
+            StatusNames.Completed => d.WorkflowType == WorkflowPkhPqln
+                ? $"Hoàn tất ({d.PqlnReceiverName ?? d.CreatedByUserName})"
+                : $"Hoàn tất ({d.PdvReceiverName ?? d.CreatedByUserName})",
             _ => d.CreatedByUserName ?? "—"
         };
     }
 
-    public static string GetItemTargetDeptCode(DebtItemDto x, bool isDirectPdv)
+    public static string GetItemTargetDeptCode(DebtItemDto x, string? workflowType)
     {
+        if (workflowType == WorkflowDirectPdv)
+            return DeptPdv;
+        if (workflowType == WorkflowPkhPqln)
+            return DeptPqln;
         if (!string.IsNullOrWhiteSpace(x.TargetDepartmentCode))
             return x.TargetDepartmentCode.Trim().ToUpperInvariant();
-        if (isDirectPdv || string.Equals(x.SourceDepartmentCode, DeptPqln, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(x.SourceDepartmentCode, DeptPqln, StringComparison.OrdinalIgnoreCase))
             return DeptPdv;
         return DeptPqln;
     }
 
-    public static bool IsItemFullyCompleted(DebtItemDto x, bool isDirectPdv)
+    public static bool IsItemFullyCompleted(DebtItemDto x, string? workflowType)
     {
         if (!x.IsSupplemented) return false;
-        return GetItemTargetDeptCode(x, isDirectPdv) == DeptPdv
+        return GetItemTargetDeptCode(x, workflowType) == DeptPdv
             ? x.IsVerifiedByPdv
             : x.IsVerifiedByPqln;
     }
@@ -132,9 +141,17 @@ public static class DebtUiHelpers
             {
                 return $"Duyệt {deptCode}";
             }
-            if (deptCode == DeptPqln && d.WorkflowType != WorkflowDirectPdv && d.Status == StatusNames.PqlnPendingSup) return "Duyệt PQLN";
-            if (deptCode == DeptPdv && d.Status == StatusNames.PdvEntryPosted)
+
+            if (deptCode == DeptPqln && d.WorkflowType != WorkflowDirectPdv && d.Status == StatusNames.PqlnPendingSup)
+            {
+                if (d.WorkflowType == WorkflowPkhPqln)
+                    return d.TotalDebtItems > d.SupplementedDebtItems ? "Duyệt PQLN" : "Duyệt PQLN & hoàn tất";
+                return "Duyệt PQLN";
+            }
+
+            if (deptCode == DeptPdv && d.WorkflowType != WorkflowPkhPqln && d.Status == StatusNames.PdvEntryPosted)
                 return d.TotalDebtItems > d.SupplementedDebtItems ? "Duyệt bút toán" : "Duyệt BT & hoàn tất";
+
             return null;
         }
 
@@ -153,11 +170,12 @@ public static class DebtUiHelpers
                 {
                     if (d.Status == StatusNames.ReturnedToPqln) return "Xử lý trả lại";
                     if (d.Status == StatusNames.PqlnReceived) return "Đẩy SUP PQLN";
-                    if (d.TotalDebtItems > d.SupplementedDebtItems) return "Bổ sung / XN CT";
+                    if (d.TotalDebtItems > d.SupplementedDebtItems)
+                        return d.WorkflowType == WorkflowPkhPqln ? "Xác nhận CT" : "Bổ sung / XN CT";
                 }
             }
 
-            if (deptCode == DeptPdv)
+            if (deptCode == DeptPdv && d.WorkflowType != WorkflowPkhPqln)
             {
                 if (d.Status == StatusNames.PdvPendingReceive) return "Tiếp nhận";
                 if (d.PdvReceiverId == userId.Value)

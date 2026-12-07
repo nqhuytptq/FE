@@ -11,6 +11,7 @@ public record DebtItemDto(
     Guid Id,
     Guid DebtDocumentId,
     string ItemName,
+    int Quantity,
     bool IsSupplemented,
     DateTime? SupplementedAt,
     Guid? SupplementedByUserId,
@@ -41,7 +42,7 @@ public record DebtItemDto(
 
 public record SupplementItemsRequest(List<Guid> SupplementedItemIds, string? Notes);
 public record AddDebtItemsRequest(List<CreateDebtItemRequest> Items, string? Notes);
-public record UpdateDebtItemRequest(string ItemName, string? Notes, string? TargetDepartmentCode = null);
+public record UpdateDebtItemRequest(string ItemName, int Quantity = 1, string? Notes = null, string? TargetDepartmentCode = null);
 
 public record DebtDocumentDto(
     Guid Id,
@@ -51,7 +52,6 @@ public record DebtDocumentDto(
     string CustomerType,
     string WorkflowType,
     string IssueDate,
-    string DueDate,
     Guid? CurrentDepartmentId,
     string? CurrentDepartmentName,
     string? CurrentDepartmentCode,
@@ -89,7 +89,6 @@ public record DebtDocumentDetailDto(
     string CustomerType,
     string WorkflowType,
     string IssueDate,
-    string DueDate,
     Guid? CurrentDepartmentId,
     string? CurrentDepartmentName,
     string? CurrentDepartmentCode,
@@ -146,6 +145,7 @@ public record EditLogDto(Guid Id, Guid? EditedByUserId, string? EditedByUserName
 public class CreateDebtItemRequest
 {
     public string ItemName { get; set; } = string.Empty;
+    public int Quantity { get; set; } = 1;
     public string? Notes { get; set; }
     public string? TargetDepartmentCode { get; set; } // "PQLN" hoặc "PDV"
 }
@@ -157,7 +157,6 @@ public class CreateDebtDocumentRequest
     public string CustomerType { get; set; } = "company";
     public string WorkflowType { get; set; } = "pkh_pqln_pdv";
     public string IssueDate { get; set; } = string.Empty;
-    public string DueDate { get; set; } = string.Empty;
     public string Priority { get; set; } = "normal";
     public string? Notes { get; set; }
     public bool HasDebtDocuments { get; set; }
@@ -171,7 +170,6 @@ public class UpdateDebtDocumentRequest
     public string CustomerType { get; set; } = "company";
     public string WorkflowType { get; set; } = "pkh_pqln_pdv";
     public string IssueDate { get; set; } = string.Empty;
-    public string DueDate { get; set; } = string.Empty;
     public string Priority { get; set; } = "normal";
     public string? Notes { get; set; }
     public bool HasDebtDocuments { get; set; }
@@ -181,4 +179,4 @@ public class UpdateDebtDocumentRequest
 public record ActionWithNotesRequest(string? Notes);
 public record VerifySupplementItemsRequest(List<Guid> ItemIds, string? Notes = null);
 public record VerifyPqlnSupplementItemsRequest(List<Guid> ItemIds, string? Notes = null);
-public record RejectSupplementItemRequest(string Reason);
+public record RejectSupplementItemRequest(string Reason); 

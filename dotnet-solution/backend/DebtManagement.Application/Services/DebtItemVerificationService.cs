@@ -14,7 +14,11 @@ public class DebtItemVerificationService(
 {
     private async Task TryAutoCompleteDocumentAsync(DebtDocument d, Guid actorUserId, string actorDeptCode, DateTime completedAt)
     {
-        if (d.Status != DocumentStatus.PdvEntryApproved)
+        var isReadyToAutoComplete =
+            d.Status == DocumentStatus.PdvEntryApproved ||
+            (NormalizeWorkflowType(d.WorkflowType) == WorkflowPkhPqln && d.Status == DocumentStatus.PqlnApproved);
+
+        if (!isReadyToAutoComplete)
             return;
 
         var pkh = await departments.GetByCodeAsync("PKH");
@@ -69,6 +73,9 @@ public class DebtItemVerificationService(
             .Where(x => !string.IsNullOrWhiteSpace(x.ItemName))
             .Select(x =>
             {
+                if (x.Quantity <= 0)
+                    throw new InvalidOperationException($"Số lượng của chứng từ '{x.ItemName.Trim()}' phải lớn hơn hoặc bằng 1.");
+
                 var targetCode = dept.Code == WorkflowConstants.DeptPqln
                     ? WorkflowConstants.DeptPdv
                     : NormalizeTargetDeptCode(x.TargetDepartmentCode, d.WorkflowType);
@@ -77,6 +84,7 @@ public class DebtItemVerificationService(
                 {
                     DebtDocumentId = id,
                     ItemName = x.ItemName.Trim(),
+                    Quantity = x.Quantity,
                     Notes = x.Notes,
                     SourceDepartmentId = dept.Id,
                     TargetDepartmentId = targetDeptId,
@@ -93,7 +101,7 @@ public class DebtItemVerificationService(
         var itemsText = string.Join(", ", items.Select(x =>
         {
             var tCode = x.TargetDepartmentId == pdv?.Id ? "PDV" : "PQLN";
-            return $"{x.ItemName} [Nợ {tCode}]";
+            return $"{x.ItemName} (SL: {x.Quantity}) [Nợ {tCode}]";
         }));
         var isGenericNote = string.IsNullOrWhiteSpace(r.Notes)
             || r.Notes.Trim().StartsWith("Thêm chứng từ nợ tại", StringComparison.OrdinalIgnoreCase);
@@ -142,13 +150,17 @@ public class DebtItemVerificationService(
     {
         if (string.IsNullOrWhiteSpace(request.ItemName))
             throw new InvalidOperationException("Tên chứng từ không được để trống");
+        if (request.Quantity <= 0)
+            throw new InvalidOperationException("Số lượng chứng từ phải lớn hơn hoặc bằng 1");
 
         var (document, item, dept) = await GetEditableItemAsync(documentId, itemId, userId);
         var pqln = await departments.GetByCodeAsync("PQLN");
         var pdv = await departments.GetByCodeAsync("PDV");
 
         var oldName = item.ItemName;
+        var oldQty = item.Quantity;
         item.ItemName = request.ItemName.Trim();
+        item.Quantity = request.Quantity;
         item.Notes = request.Notes;
 
         if (!string.IsNullOrWhiteSpace(request.TargetDepartmentCode))
@@ -162,7 +174,8 @@ public class DebtItemVerificationService(
         await docs.UpdateDebtItemAsync(item);
 
         await audit.AddHistoryAsync(document.Id, document.CurrentDepartmentId, document.CurrentDepartmentId,
-            CirculationAction.Supplemented, document.Status, userId, $"Sửa tên chứng từ nợ: '{oldName}' → '{item.ItemName}'");
+            CirculationAction.Supplemented, document.Status, userId,
+            $"Sửa chứng từ nợ: '{oldName}' (SL: {oldQty}) → '{item.ItemName}' (SL: {item.Quantity})");
     }
 
     public async Task DeleteDebtItemAsync(Guid documentId, Guid itemId, Guid userId)
@@ -177,7 +190,7 @@ public class DebtItemVerificationService(
         }
 
         await audit.AddHistoryAsync(document.Id, document.CurrentDepartmentId, document.CurrentDepartmentId,
-            CirculationAction.Supplemented, document.Status, userId, $"Xóa chứng từ nợ: {item.ItemName}");
+            CirculationAction.Supplemented, document.Status, userId, $"Xóa chứng từ nợ: {item.ItemName} (SL: {item.Quantity})");
 
         await TryAutoCompleteDocumentAsync(document, userId, dept.Code, DateTime.UtcNow);
     }
@@ -222,7 +235,7 @@ public class DebtItemVerificationService(
             x.RejectedByUserName = null;
             x.RejectedByDepartmentCode = null;
             await docs.UpdateDebtItemAsync(x);
-            supplementedNames.Add(x.ItemName);
+            supplementedNames.Add($"{x.ItemName} (SL: {x.Quantity})");
         }
 
         if (supplementedNames.Count == 0)
@@ -289,7 +302,7 @@ public class DebtItemVerificationService(
                 x.PqlnVerifiedByUserId = u;
             }
             await docs.UpdateDebtItemAsync(x);
-            verifiedNames.Add(x.ItemName);
+            verifiedNames.Add($"{x.ItemName} (SL: {x.Quantity})");
             sourceDepts.Add(GetSourceDepartmentCode(x, pkh?.Id, pqln?.Id, docOriginCode));
         }
 
@@ -364,6 +377,6 @@ public class DebtItemVerificationService(
             CirculationAction.Returned,
             d.Status,
             userId,
-            $"NV {dept.Code} từ chối chứng từ bổ sung '{item.ItemName}' ({sourceCode}): {reason}");
+            $"NV {dept.Code} từ chối chứng từ bổ sung '{item.ItemName}' (SL: {item.Quantity}) ({sourceCode}): {reason}");
     }
 }

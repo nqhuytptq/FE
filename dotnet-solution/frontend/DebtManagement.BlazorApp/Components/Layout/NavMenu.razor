@@ -46,7 +46,7 @@
                 }
             </NavLink>
 
-            @if (IsAdmin)
+            @if (CanGlobalView)
             {
                 <NavLink class="vcb-nav-item" href="kpi-admin" title="Chấm điểm KPI">
                     <span class="vcb-nav-icon"><i class="fa-solid fa-chart-column"></i></span>
@@ -108,8 +108,11 @@
     private bool IsAdmin =>
         string.Equals(CurrentRole, RoleAdmin, StringComparison.OrdinalIgnoreCase);
 
+    private bool CanGlobalView =>
+        IsGlobalViewer(CurrentRole, CurrentDept);
+
     private bool CanViewSupReport =>
-        IsAdmin
+        CanGlobalView
         || (string.Equals(CurrentRole, RoleManager, StringComparison.OrdinalIgnoreCase)
             && (IsSalesDept(CurrentDept) || CurrentDept is DeptPqln or DeptPdv));
 

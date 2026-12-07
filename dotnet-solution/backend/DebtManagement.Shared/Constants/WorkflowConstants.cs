@@ -5,6 +5,7 @@ public static class WorkflowConstants
     // Luồng xử lý hồ sơ
     public const string WorkflowStandard = "pkh_pqln_pdv";
     public const string WorkflowDirectPdv = "pkh_pdv";
+    public const string WorkflowPkhPqln = "pkh_pqln";
 
     // Đối tượng khách hàng
     public const string CustomerCompany = "company";
@@ -42,6 +43,13 @@ public static class WorkflowConstants
     public static bool IsSalesDept(string? deptCode)
         => !string.IsNullOrWhiteSpace(deptCode) && SalesDepartmentCodes.Contains(deptCode.Trim());
 
+    public static bool IsPktDept(string? deptCode)
+        => string.Equals(deptCode?.Trim(), DeptPkt, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsGlobalViewer(string? role, string? deptCode)
+        => string.Equals(role?.Trim(), RoleAdmin, StringComparison.OrdinalIgnoreCase)
+           || IsPktDept(deptCode);
+
     public static string GetWorkflowGroup(string? deptCode)
         => IsSalesDept(deptCode) ? DeptPkh : (deptCode?.Trim().ToUpperInvariant() ?? "");
 
@@ -70,6 +78,7 @@ public static class WorkflowConstants
         public const string PqlnPendingReceive = "PqlnPendingReceive";
         public const string PqlnReceived = "PqlnReceived";
         public const string PqlnPendingSup = "PqlnPendingSup";
+        public const string PqlnApproved = "PqlnApproved";
         public const string PdvPendingReceive = "PdvPendingReceive";
         public const string PdvReceived = "PdvReceived";
         public const string PdvEntryPosted = "PdvEntryPosted";

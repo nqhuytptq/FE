@@ -161,18 +161,58 @@ public class DebtWorkflowService(
 
     public async Task PqlnSupApproveAsync(Guid id, string? n, Guid u)
     {
-        var d = await docs.GetByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại");
-        if (NormalizeWorkflowType(d.WorkflowType) == WorkflowDirectPdv)
+        var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại");
+        var wf = NormalizeWorkflowType(d.WorkflowType);
+        if (wf == WorkflowDirectPdv)
             throw new InvalidOperationException("Hồ sơ luồng chuyển thẳng PDV không đi qua PQLN.");
         if (d.Status != DocumentStatus.PqlnPendingSup)
             throw new InvalidOperationException("Hồ sơ không ở trạng thái chờ SUP PQLN duyệt.");
 
-        d.SupPqlnApprovedAt = DateTime.UtcNow;
+        var now = DateTime.UtcNow;
+        d.SupPqlnApprovedAt = now;
         d.SupPqlnApproverId = u;
         ClearReturnInfo(d);
-        await docs.UpdateAsync(d);
 
-        await ChangeDeptAsync(id, u, "PDV", DocumentStatus.PdvPendingReceive, CirculationAction.PqlnSupApproved, string.IsNullOrWhiteSpace(n) ? "SUP PQLN đã duyệt và chuyển hồ sơ sang PDV" : n.Trim());
+        if (wf == WorkflowPkhPqln)
+        {
+            var pkh = await departments.GetByCodeAsync("PKH");
+            var pqln = await departments.GetByCodeAsync("PQLN");
+            var pdv = await departments.GetByCodeAsync("PDV");
+            var unsupItems = d.DebtItems.Where(x => !IsItemCompleted(x, d.WorkflowType, pkh?.Id, pqln?.Id, pdv?.Id)).ToList();
+            var allSupplemented = unsupItems.Count == 0;
+
+            if (!allSupplemented)
+            {
+                d.Status = DocumentStatus.PqlnApproved;
+                await docs.UpdateAsync(d);
+
+                var notePending = string.IsNullOrWhiteSpace(n)
+                    ? $"SUP PQLN đã duyệt hồ sơ: Chờ bổ sung/xác nhận {unsupItems.Count} chứng từ nợ (hồ sơ sẽ tự động hoàn tất khi đủ)"
+                    : n.Trim();
+
+                await audit.AddHistoryAsync(id, d.CurrentDepartmentId, d.CurrentDepartmentId,
+                    CirculationAction.PqlnSupApproved, d.Status, u, notePending);
+            }
+            else
+            {
+                d.Status = DocumentStatus.Completed;
+                d.CompletedAt = now;
+                d.CompletedByUserId = u;
+                await docs.UpdateAsync(d);
+
+                var noteDone = string.IsNullOrWhiteSpace(n)
+                    ? "SUP PQLN đã duyệt hồ sơ: Đã đủ chứng từ nợ — Hồ sơ ĐÃ HOÀN TẤT"
+                    : n.Trim();
+
+                await audit.AddHistoryAsync(id, d.CurrentDepartmentId, d.CurrentDepartmentId,
+                    CirculationAction.Completed, d.Status, u, noteDone);
+            }
+            return;
+        }
+
+        await docs.UpdateAsync(d);
+        await ChangeDeptAsync(id, u, "PDV", DocumentStatus.PdvPendingReceive, CirculationAction.PqlnSupApproved,
+            string.IsNullOrWhiteSpace(n) ? "SUP PQLN đã duyệt và chuyển hồ sơ sang PDV" : n.Trim());
     }
 
     public async Task PdvTakeOwnershipAsync(Guid id, Guid u)
@@ -183,6 +223,9 @@ public class DebtWorkflowService(
 
         var d = await docs.GetDetailByIdAsync(id)
             ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
+
+        if (NormalizeWorkflowType(d.WorkflowType) == WorkflowPkhPqln)
+            throw new InvalidOperationException("Hồ sơ luồng PKH - PQLN không chuyển qua PDV.");
 
         if (d.CurrentDepartmentId != dept.Id)
             throw new InvalidOperationException("Hồ sơ hiện không nằm tại phòng PDV.");
@@ -330,7 +373,6 @@ public class DebtWorkflowService(
         Department targetDept;
         if (targetIsSales)
         {
-            // Tự động ánh xạ về đúng phòng bán hàng đã khởi tạo hồ sơ (KHDN, KHBL, PGD_LLQ, PGD_CD hoặc PKH cũ)
             var originCode = GetOriginDepartmentCode(d);
             if (requestedCode != WorkflowConstants.DeptPkh
                 && !string.Equals(requestedCode, originCode, StringComparison.OrdinalIgnoreCase))
@@ -348,9 +390,14 @@ public class DebtWorkflowService(
                 ?? throw new InvalidOperationException($"Không tìm thấy phòng ban đích {requestedCode}.");
         }
 
-        var isDirectPdv = NormalizeWorkflowType(d.WorkflowType) == WorkflowDirectPdv;
+        var wf = NormalizeWorkflowType(d.WorkflowType);
+        var isDirectPdv = wf == WorkflowDirectPdv;
+        var isPkhPqln = wf == WorkflowPkhPqln;
+
         if (isDirectPdv && targetDept.Code == "PQLN")
             throw new InvalidOperationException("Hồ sơ luồng chuyển thẳng PDV không thể trả về PQLN.");
+        if (isPkhPqln && targetDept.Code == "PDV")
+            throw new InvalidOperationException("Hồ sơ luồng PKH - PQLN không thể trả về PDV.");
 
         var isAllowed = (actorIsSales, actorDept.Code, user.Role, d.Status, targetIsSales, targetDept.Code) switch
         {
@@ -364,13 +411,13 @@ public class DebtWorkflowService(
             (false, "PQLN", "manager", DocumentStatus.PqlnPendingSup, false, "PQLN") when !isDirectPdv => true,
             (false, "PQLN", "manager", DocumentStatus.PqlnPendingSup, true, _) when !isDirectPdv => true,
 
-            (false, "PDV", "staff", DocumentStatus.PdvPendingReceive, true, _) => true,
-            (false, "PDV", "staff", DocumentStatus.PdvPendingReceive, false, "PQLN") when !isDirectPdv => true,
-            (false, "PDV", "staff", DocumentStatus.PdvReceived, true, _) when d.PdvReceiverId == u => true,
-            (false, "PDV", "staff", DocumentStatus.PdvReceived, false, "PQLN") when !isDirectPdv && d.PdvReceiverId == u => true,
+            (false, "PDV", "staff", DocumentStatus.PdvPendingReceive, true, _) when !isPkhPqln => true,
+            (false, "PDV", "staff", DocumentStatus.PdvPendingReceive, false, "PQLN") when !isDirectPdv && !isPkhPqln => true,
+            (false, "PDV", "staff", DocumentStatus.PdvReceived, true, _) when !isPkhPqln && d.PdvReceiverId == u => true,
+            (false, "PDV", "staff", DocumentStatus.PdvReceived, false, "PQLN") when !isDirectPdv && !isPkhPqln && d.PdvReceiverId == u => true,
 
-            (false, "PDV", "manager", DocumentStatus.PdvEntryPosted, true, _) => true,
-            (false, "PDV", "manager", DocumentStatus.PdvEntryPosted, false, "PQLN") when !isDirectPdv => true,
+            (false, "PDV", "manager", DocumentStatus.PdvEntryPosted, true, _) when !isPkhPqln => true,
+            (false, "PDV", "manager", DocumentStatus.PdvEntryPosted, false, "PQLN") when !isDirectPdv && !isPkhPqln => true,
 
             _ => false
         };

@@ -39,7 +39,7 @@ else
     Guid? selectedDocId;
 
     bool CanViewSupReport =>
-        Session.CurrentUser?.Role == RoleAdmin
+        IsGlobalViewer(Session.CurrentUser?.Role, Session.CurrentUser?.DepartmentCode)
         || (Session.CurrentUser?.Role == RoleManager
             && (IsSalesDept(Session.CurrentUser?.DepartmentCode)
                 || Session.CurrentUser?.DepartmentCode is DeptPqln or DeptPdv));

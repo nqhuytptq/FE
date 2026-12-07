@@ -1,5 +1,6 @@
 @using DebtManagement.Shared.DTOs
 @using DebtManagement.Application.Interfaces
+@using static DebtManagement.Shared.Constants.WorkflowConstants
 @inject BlazorSession Session
 @inject IDebtDocumentService DocService
 
@@ -14,58 +15,59 @@
     }
 
     <div class="row g-3 mb-3">
-        <div class="col-md-5">
+        <div class="col-md-4">
             <label class="form-label small fw-semibold mb-1">Đối tượng khách hàng <span class="text-danger">*</span></label>
             <div class="d-flex gap-2">
                 <button type="button"
-                        class="btn btn-sm px-3 fw-semibold rounded-3 @(newCustomerType == "company" ? "btn-success" : "btn-outline-secondary")"
-                        @onclick='() => newCustomerType = "company"'>
+                        class="btn btn-sm px-3 fw-semibold rounded-3 @(newCustomerType == CustomerCompany ? "btn-success" : "btn-outline-secondary")"
+                        @onclick='() => newCustomerType = CustomerCompany'>
                     <i class="fa-solid fa-building"></i> Công ty
                 </button>
                 <button type="button"
-                        class="btn btn-sm px-3 fw-semibold rounded-3 @(newCustomerType == "individual" ? "btn-success" : "btn-outline-secondary")"
-                        @onclick='() => newCustomerType = "individual"'>
+                        class="btn btn-sm px-3 fw-semibold rounded-3 @(newCustomerType == CustomerIndividual ? "btn-success" : "btn-outline-secondary")"
+                        @onclick='() => newCustomerType = CustomerIndividual'>
                     <i class="fa-solid fa-user"></i> Cá nhân
                 </button>
             </div>
         </div>
 
-        <div class="col-md-7">
+        <div class="col-md-8">
             <label class="form-label small fw-semibold mb-1">Luồng xử lý hồ sơ <span class="text-danger">*</span></label>
             <div class="d-flex flex-wrap gap-2">
                 <button type="button"
-                        class="btn btn-sm px-3 fw-semibold rounded-3 @(newWorkflowType == "pkh_pqln_pdv" ? "btn-success" : "btn-outline-secondary")"
-                        @onclick='() => SetWorkflowType("pkh_pqln_pdv")'>
+                        class="btn btn-sm px-3 fw-semibold rounded-3 @(newWorkflowType == WorkflowStandard ? "btn-success" : "btn-outline-secondary")"
+                        @onclick='() => SetWorkflowType(WorkflowStandard)'>
                     <i class="fa-solid fa-sync"></i> Tiêu chuẩn (PKH → PQLN → PDV)
                 </button>
                 <button type="button"
-                        class="btn btn-sm px-3 fw-semibold rounded-3 @(newWorkflowType == "pkh_pdv" ? "btn-primary" : "btn-outline-secondary")"
-                        @onclick='() => SetWorkflowType("pkh_pdv")'>
+                        class="btn btn-sm px-3 fw-semibold rounded-3 @(newWorkflowType == WorkflowDirectPdv ? "btn-primary" : "btn-outline-secondary")"
+                        @onclick='() => SetWorkflowType(WorkflowDirectPdv)'>
                     <i class="fa-solid fa-forward"></i> Chuyển thẳng PDV (PKH → PDV)
+                </button>
+                <button type="button"
+                        class="btn btn-sm px-3 fw-semibold rounded-3 @(newWorkflowType == WorkflowPkhPqln ? "btn-warning text-dark" : "btn-outline-secondary")"
+                        @onclick='() => SetWorkflowType(WorkflowPkhPqln)'>
+                    <i class="fa-solid fa-file-shield"></i> Chuyển PQLN duyệt (PKH → PQLN)
                 </button>
             </div>
         </div>
     </div>
 
     <div class="row g-3 mb-3">
-        <div class="col-md-4">
+        <div class="col-md-5">
             <label class="form-label small fw-semibold mb-1">
-                @(newCustomerType == "company" ? "Tên công ty / doanh nghiệp" : "Họ và tên khách hàng") <span class="text-danger">*</span>
+                @(newCustomerType == CustomerCompany ? "Tên công ty / doanh nghiệp" : "Họ và tên khách hàng") <span class="text-danger">*</span>
             </label>
             <input class="form-control" @bind="newName"
-                   placeholder="@(newCustomerType == "company" ? "Nhập tên công ty..." : "Nhập họ và tên khách hàng...")" />
+                   placeholder="@(newCustomerType == CustomerCompany ? "Nhập tên công ty..." : "Nhập họ và tên khách hàng...")" />
         </div>
-        <div class="col-md-3">
+        <div class="col-md-4">
             <label class="form-label small fw-semibold mb-1">Mã CIF</label>
             <input class="form-control" @bind="newCif" placeholder="Nhập mã CIF..." />
         </div>
-        <div class="col-md-2">
+        <div class="col-md-3">
             <label class="form-label small fw-semibold mb-1">Ngày phát sinh</label>
             <input class="form-control" @bind="newIssue" disabled />
-        </div>
-        <div class="col-md-3">
-            <label class="form-label small fw-semibold mb-1">Hạn thanh toán</label>
-            <input class="form-control" @bind="newDue" placeholder="yyyy-MM-dd" />
         </div>
     </div>
 
@@ -77,19 +79,25 @@
     {
         @foreach (var it in newItems)
         {
-            <div class="input-group input-group-sm mb-2" style="max-width: 680px;">
+            <div class="input-group input-group-sm mb-2" style="max-width: 780px;">
                 <input class="form-control" @bind="it.ItemName" placeholder="Nhập tên chứng từ nợ..." />
-                @if (newWorkflowType == "pkh_pqln_pdv")
+                <span class="input-group-text bg-light text-muted">SL</span>
+                <input type="number" min="1" class="form-control text-center fw-semibold" style="max-width: 76px;" @bind="it.Quantity" />
+                @if (newWorkflowType == WorkflowStandard)
                 {
                     <span class="input-group-text bg-light text-muted">Nợ phòng</span>
-                    <select class="form-select" style="max-width: 120px; font-weight: 600;" @bind="it.TargetDepartmentCode">
+                    <select class="form-select" style="max-width: 115px; font-weight: 600;" @bind="it.TargetDepartmentCode">
                         <option value="PQLN">PQLN</option>
                         <option value="PDV">PDV</option>
                     </select>
                 }
-                else
+                else if (newWorkflowType == WorkflowDirectPdv)
                 {
                     <span class="input-group-text bg-primary-subtle text-primary fw-semibold">Nợ PDV</span>
+                }
+                else
+                {
+                    <span class="input-group-text bg-warning-subtle text-warning-emphasis fw-semibold">Nợ PQLN</span>
                 }
                 <button type="button" class="btn btn-outline-danger" @onclick="() => newItems.Remove(it)">Xóa</button>
             </div>
@@ -108,10 +116,9 @@
 
     string newName = "";
     string newCif = "";
-    string newCustomerType = "company";
-    string newWorkflowType = "pkh_pqln_pdv";
+    string newCustomerType = CustomerCompany;
+    string newWorkflowType = WorkflowStandard;
     string newIssue = DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd");
-    string newDue = DateTime.UtcNow.AddHours(7).AddDays(30).ToString("yyyy-MM-dd");
     bool newHasDebt;
     List<CreateDebtItemRequest> newItems = new();
     string? createError;
@@ -121,7 +128,12 @@
         newWorkflowType = wf;
         foreach (var it in newItems)
         {
-            it.TargetDepartmentCode = wf == "pkh_pdv" ? "PDV" : (it.TargetDepartmentCode ?? "PQLN");
+            it.TargetDepartmentCode = wf switch
+            {
+                WorkflowDirectPdv => DeptPdv,
+                WorkflowPkhPqln => DeptPqln,
+                _ => it.TargetDepartmentCode ?? DeptPqln
+            };
         }
     }
 
@@ -129,7 +141,8 @@
     {
         newItems.Add(new CreateDebtItemRequest
         {
-            TargetDepartmentCode = newWorkflowType == "pkh_pdv" ? "PDV" : "PQLN"
+            Quantity = 1,
+            TargetDepartmentCode = newWorkflowType == WorkflowDirectPdv ? DeptPdv : DeptPqln
         });
     }
 
@@ -137,9 +150,22 @@
     {
         if (string.IsNullOrWhiteSpace(newName))
         {
-            createError = newCustomerType == "company" ? "Vui lòng nhập tên công ty" : "Vui lòng nhập họ và tên khách hàng";
+            createError = newCustomerType == CustomerCompany ? "Vui lòng nhập tên công ty" : "Vui lòng nhập họ và tên khách hàng";
             return;
         }
+
+        if (newHasDebt)
+        {
+            foreach (var it in newItems.Where(x => !string.IsNullOrWhiteSpace(x.ItemName)))
+            {
+                if (it.Quantity <= 0)
+                {
+                    createError = $"Số lượng của chứng từ \"{it.ItemName}\" phải lớn hơn 0.";
+                    return;
+                }
+            }
+        }
+
         try
         {
             var nowVn = DateTime.UtcNow.AddHours(7);
@@ -150,18 +176,16 @@
                 CustomerType = newCustomerType,
                 WorkflowType = newWorkflowType,
                 IssueDate = newIssue,
-                DueDate = newDue,
                 Priority = "normal",
                 HasDebtDocuments = newHasDebt,
-                DebtItems = newItems
+                DebtItems = newHasDebt ? newItems : []
             }, Session.CurrentUser!.Id);
 
             newName = "";
             newCif = "";
-            newCustomerType = "company";
-            newWorkflowType = "pkh_pqln_pdv";
+            newCustomerType = CustomerCompany;
+            newWorkflowType = WorkflowStandard;
             newIssue = nowVn.ToString("yyyy-MM-dd");
-            newDue = nowVn.AddDays(30).ToString("yyyy-MM-dd");
             newItems.Clear();
             newHasDebt = false;
             createError = null;

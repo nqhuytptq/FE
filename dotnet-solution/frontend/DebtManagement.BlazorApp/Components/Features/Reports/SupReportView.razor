@@ -18,12 +18,12 @@
             })
         </h4>
         <p class="text-muted small mb-0">
-            Theo dõi phân loại chứng từ nợ, tiến độ trả nợ liên phòng ban và trách nhiệm cán bộ xử lý.
+            Theo dõi số lượng chứng từ nợ, tiến độ bổ sung & xác nhận liên phòng ban và trách nhiệm cán bộ xử lý.
         </p>
     </div>
 
     <div class="d-flex flex-wrap align-items-center gap-2">
-        @if (Session.CurrentUser?.Role == RoleAdmin)
+        @if (CanPreviewAllDepts)
         {
             <div class="btn-group btn-group-sm flex-wrap" role="group">
                 @foreach (var deptCode in AdminPreviewDepartments)
@@ -59,7 +59,7 @@ else if (!string.IsNullOrEmpty(errorMessage))
 }
 else if (CanViewSupReport && IsSalesDept(ActiveReportDept) && pkhReport != null)
 {
-    @RenderOriginatedReport(pkhReport, pkhOnTimePager, pkhOverduePager, isPqlnOriginated: false)
+    @RenderOriginatedReport(pkhReport, pkhUnpaidPager, pkhPaidPager, isPqlnOriginated: false)
 }
 else if (CanViewSupReport && ActiveReportDept == DeptPqln && pqlnReport != null)
 {
@@ -72,10 +72,10 @@ else if (CanViewSupReport && ActiveReportDept == DeptPqln && pqlnReport != null)
                 <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">
                     @pqlnReport.ReceivedFromPkh.TotalDocuments VB
                 </span>
-                @if (pqlnReport.ReceivedFromPkh.UnpaidItemsCount > 0)
+                @if (pqlnReport.ReceivedFromPkh.UnpaidQuantity > 0)
                 {
                     <span class="badge rounded-pill bg-danger" style="font-size: 11px;">
-                        @pqlnReport.ReceivedFromPkh.UnpaidItemsCount CT chưa trả
+                        @pqlnReport.ReceivedFromPkh.UnpaidQuantity CT chưa trả
                     </span>
                 }
             </button>
@@ -85,12 +85,12 @@ else if (CanViewSupReport && ActiveReportDept == DeptPqln && pqlnReport != null)
                     @onclick='() => { pqlnTab = "originated"; ResetFilters(); }'>
                 <span>2. Khởi tạo (Chuyển sang PDV)</span>
                 <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">
-                    @pqlnReport.OriginatedToPdv.TotalItems CT
+                    @pqlnReport.OriginatedToPdv.TotalQuantity CT
                 </span>
-                @if (pqlnReport.OriginatedToPdv.OverdueUnpaidCount > 0)
+                @if (pqlnReport.OriginatedToPdv.UnpaidNotSupplementedQuantity + pqlnReport.OriginatedToPdv.PendingVerifyQuantity > 0)
                 {
                     <span class="badge rounded-pill bg-danger" style="font-size: 11px;">
-                        @pqlnReport.OriginatedToPdv.OverdueUnpaidCount quá hạn chưa trả
+                        @(pqlnReport.OriginatedToPdv.UnpaidNotSupplementedQuantity + pqlnReport.OriginatedToPdv.PendingVerifyQuantity) chưa trả
                     </span>
                 }
             </button>
@@ -103,7 +103,7 @@ else if (CanViewSupReport && ActiveReportDept == DeptPqln && pqlnReport != null)
     }
     else
     {
-        @RenderOriginatedReport(pqlnReport.OriginatedToPdv, pqlnOnTimePager, pqlnOverduePager, isPqlnOriginated: true)
+        @RenderOriginatedReport(pqlnReport.OriginatedToPdv, pqlnUnpaidPager, pqlnPaidPager, isPqlnOriginated: true)
     }
 }
 else if (CanViewSupReport && ActiveReportDept == DeptPdv && pdvReport != null)
@@ -130,12 +130,12 @@ else if (CanViewSupReport && ActiveReportDept == DeptPdv && pdvReport != null)
                     @onclick='() => { pdvTab = "pkh_debt"; ResetFilters(); }'>
                 <span>2. Nợ của Khối Bán hàng</span>
                 <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">
-                    @pdvReport.PkhTotalItems CT
+                    @pdvReport.PkhTotalQuantity CT
                 </span>
-                @if (pdvReport.PkhUnpaidItems > 0)
+                @if (pdvReport.PkhUnpaidQuantity > 0)
                 {
                     <span class="badge rounded-pill bg-danger" style="font-size: 11px;">
-                        @pdvReport.PkhUnpaidItems chưa trả
+                        @pdvReport.PkhUnpaidQuantity chưa trả
                     </span>
                 }
             </button>
@@ -145,12 +145,12 @@ else if (CanViewSupReport && ActiveReportDept == DeptPdv && pdvReport != null)
                     @onclick='() => { pdvTab = "pqln_debt"; ResetFilters(); }'>
                 <span>3. Nợ của PQLN</span>
                 <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">
-                    @pdvReport.PqlnTotalItems CT
+                    @pdvReport.PqlnTotalQuantity CT
                 </span>
-                @if (pdvReport.PqlnUnpaidItems > 0)
+                @if (pdvReport.PqlnUnpaidQuantity > 0)
                 {
                     <span class="badge rounded-pill bg-danger" style="font-size: 11px;">
-                        @pdvReport.PqlnUnpaidItems chưa trả
+                        @pdvReport.PqlnUnpaidQuantity chưa trả
                     </span>
                 }
             </button>
@@ -173,7 +173,7 @@ else if (CanViewSupReport && ActiveReportDept == DeptPdv && pdvReport != null)
 else
 {
     <div class="vcb-surface p-5 text-center text-muted">
-        Phân hệ báo cáo SUP chỉ áp dụng cho Lãnh đạo phòng (KHDN, KHBL, PGD_LLQ, PGD_CD, PQLN, PDV).
+        Phân hệ báo cáo SUP chỉ áp dụng cho Lãnh đạo phòng (KHDN, KHBL, PGD_LLQ, PGD_CD, PQLN, PDV) và Phòng Kế toán (PKT).
     </div>
 }
 
@@ -228,16 +228,15 @@ else
         public string CustomerName { get; init; } = "";
         public string? CustomerCif { get; init; }
         public string DocumentStatus { get; init; } = "";
+        public string IssueDate { get; init; } = "";
         public string CreatedByName { get; init; } = "";
         public string SourceDepartmentCode { get; init; } = "";
         public string OwedToDepartment { get; init; } = "";
         public string OwedToHandlerName { get; init; } = "";
-        public string DueDate { get; init; } = "";
-        public bool IsOverdue { get; init; }
-        public int MaxOverdueDays { get; init; }
         public List<SupDebtItemReportRow> Items { get; init; } = new();
-        public int PaidCount => Items.Count(x => x.IsPaid);
-        public int UnpaidCount => Items.Count - PaidCount;
+        public int TotalQuantity => Items.Sum(x => Math.Max(1, x.Quantity));
+        public int PaidQuantity => Items.Where(x => x.IsPaid).Sum(x => Math.Max(1, x.Quantity));
+        public int UnpaidQuantity => TotalQuantity - PaidQuantity;
     }
 
     bool isLoading = true;
@@ -249,17 +248,17 @@ else
 
     string searchText = "";
     string creatorFilter = "";
-    string overdueSubFilter = "all";
+    string unpaidSubFilter = "all";
     string receivedStatusFilter = "all";
     string pdvDocDebtFilter = "all";
     string pdvWorkflowFilter = "";
     string pdvDebtStatusFilter = "all";
 
-    readonly TablePager pkhOnTimePager = new();
-    readonly TablePager pkhOverduePager = new();
+    readonly TablePager pkhUnpaidPager = new();
+    readonly TablePager pkhPaidPager = new();
     readonly TablePager pqlnReceivedPager = new();
-    readonly TablePager pqlnOnTimePager = new();
-    readonly TablePager pqlnOverduePager = new();
+    readonly TablePager pqlnUnpaidPager = new();
+    readonly TablePager pqlnPaidPager = new();
     readonly TablePager pdvSummaryPager = new();
     readonly TablePager pdvPkhDebtPager = new();
     readonly TablePager pdvPqlnDebtPager = new();
@@ -268,11 +267,13 @@ else
     SupPqlnFullReportDto? pqlnReport;
     SupPdvFullReportDto? pdvReport;
 
-    string ActiveReportDept => Session.CurrentUser?.Role == RoleAdmin
+    bool CanPreviewAllDepts => IsGlobalViewer(Session.CurrentUser?.Role, Session.CurrentUser?.DepartmentCode);
+
+    string ActiveReportDept => CanPreviewAllDepts
         ? adminPreviewDept
         : (Session.CurrentUser?.DepartmentCode ?? "");
 
-    bool CanViewSupReport => Session.CurrentUser?.Role == RoleAdmin
+    bool CanViewSupReport => CanPreviewAllDepts
         || (Session.CurrentUser?.Role == "manager"
             && (IsSalesDept(ActiveReportDept) || ActiveReportDept is DeptPqln or DeptPdv));
 
@@ -283,11 +284,11 @@ else
 
     void ResetAllPages()
     {
-        pkhOnTimePager.Page = 1;
-        pkhOverduePager.Page = 1;
+        pkhUnpaidPager.Page = 1;
+        pkhPaidPager.Page = 1;
         pqlnReceivedPager.Page = 1;
-        pqlnOnTimePager.Page = 1;
-        pqlnOverduePager.Page = 1;
+        pqlnUnpaidPager.Page = 1;
+        pqlnPaidPager.Page = 1;
         pdvSummaryPager.Page = 1;
         pdvPkhDebtPager.Page = 1;
         pdvPqlnDebtPager.Page = 1;
@@ -297,7 +298,7 @@ else
     {
         searchText = "";
         creatorFilter = "";
-        overdueSubFilter = "all";
+        unpaidSubFilter = "all";
         receivedStatusFilter = "all";
         pdvDocDebtFilter = "all";
         pdvWorkflowFilter = "";
@@ -325,21 +326,25 @@ else
             if (IsSalesDept(ActiveReportDept))
             {
                 var raw = await ReportService.GetPkhSupReportAsync(Session.CurrentUser.Id);
-                if (Session.CurrentUser.Role == RoleAdmin)
+                if (CanPreviewAllDepts)
                 {
-                    var onTime = raw.OnTimeItems.Where(x => string.Equals(x.SourceDepartmentCode, ActiveReportDept, StringComparison.OrdinalIgnoreCase)).ToList();
-                    var overdueUnpaid = raw.OverdueUnpaidItems.Where(x => string.Equals(x.SourceDepartmentCode, ActiveReportDept, StringComparison.OrdinalIgnoreCase)).ToList();
-                    var overduePaid = raw.OverduePaidItems.Where(x => string.Equals(x.SourceDepartmentCode, ActiveReportDept, StringComparison.OrdinalIgnoreCase)).ToList();
+                    var unpaid = raw.UnpaidItems.Where(x => string.Equals(x.SourceDepartmentCode, ActiveReportDept, StringComparison.OrdinalIgnoreCase)).ToList();
+                    var paid = raw.PaidItems.Where(x => string.Equals(x.SourceDepartmentCode, ActiveReportDept, StringComparison.OrdinalIgnoreCase)).ToList();
+                    var pendingVerify = unpaid.Where(x => x.IsSupplemented).ToList();
+                    var notSupplemented = unpaid.Where(x => !x.IsSupplemented).ToList();
+
                     pkhReport = new SupOriginatedDebtReportDto(
                         ActiveReportDept,
-                        onTime.Count + overdueUnpaid.Count + overduePaid.Count,
-                        onTime.Count,
-                        overdueUnpaid.Count + overduePaid.Count,
-                        overdueUnpaid.Count,
-                        overduePaid.Count,
-                        onTime,
-                        overdueUnpaid,
-                        overduePaid);
+                        unpaid.Count + paid.Count,
+                        unpaid.Sum(x => x.Quantity) + paid.Sum(x => x.Quantity),
+                        paid.Count,
+                        paid.Sum(x => x.Quantity),
+                        pendingVerify.Count,
+                        pendingVerify.Sum(x => x.Quantity),
+                        notSupplemented.Count,
+                        notSupplemented.Sum(x => x.Quantity),
+                        unpaid,
+                        paid);
                 }
                 else
                 {
@@ -392,7 +397,6 @@ else
             .Select(g =>
             {
                 var first = g.First();
-                var itemList = g.ToList();
                 return new GroupedDebtDocument
                 {
                     DocumentId = g.Key,
@@ -401,18 +405,32 @@ else
                     CustomerName = first.CustomerName,
                     CustomerCif = first.CustomerCif,
                     DocumentStatus = first.DocumentStatus,
+                    IssueDate = first.IssueDate,
                     CreatedByName = first.CreatedByName,
                     SourceDepartmentCode = first.SourceDepartmentCode,
                     OwedToDepartment = first.OwedToDepartment,
                     OwedToHandlerName = first.OwedToHandlerName,
-                    DueDate = first.DueDate ?? "",
-                    IsOverdue = itemList.Any(x => x.IsOverdue),
-                    MaxOverdueDays = itemList.Max(x => x.OverdueDays),
-                    Items = itemList
+                    Items = g.ToList()
                 };
             })
             .ToList();
     }
+
+    RenderFragment RenderWorkflowBadge(string workflowType) => __builder =>
+    {
+        if (workflowType == WorkflowDirectPdv)
+        {
+            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 10px;">
+                Chuyển thẳng PDV
+            </span>
+        }
+        else if (workflowType == WorkflowPkhPqln)
+        {
+            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 10px;">
+                Luồng PKH → PQLN
+            </span>
+        }
+    };
 
     RenderFragment RenderGroupingToggle() => __builder =>
     {
@@ -509,61 +527,63 @@ else
 
     RenderFragment RenderOriginatedReport(
         SupOriginatedDebtReportDto report,
-        TablePager onTimePager,
-        TablePager overduePager,
+        TablePager unpaidPager,
+        TablePager paidPager,
         bool isPqlnOriginated) => __builder =>
     {
-        var allCreators = report.OnTimeItems
-            .Concat(report.OverdueUnpaidItems)
-            .Concat(report.OverduePaidItems)
+        var allCreators = report.UnpaidItems
+            .Concat(report.PaidItems)
             .Select(x => x.CreatedByName)
             .Where(x => !string.IsNullOrWhiteSpace(x))
             .Distinct()
             .OrderBy(x => x)
             .ToList();
 
-        var filteredOnTime = report.OnTimeItems.Where(MatchRow).ToList();
-        var filteredOverdueUnpaid = report.OverdueUnpaidItems.Where(MatchRow).ToList();
-        var filteredOverduePaid = report.OverduePaidItems.Where(MatchRow).ToList();
+        var filteredUnpaidAll = report.UnpaidItems.Where(MatchRow).ToList();
+        var filteredNotSupplemented = filteredUnpaidAll.Where(x => !x.IsSupplemented).ToList();
+        var filteredPendingVerify = filteredUnpaidAll.Where(x => x.IsSupplemented).ToList();
+        var filteredPaid = report.PaidItems.Where(MatchRow).ToList();
 
-        var filteredOverdueCombined = overdueSubFilter switch
+        var displayedUnpaid = unpaidSubFilter switch
         {
-            "unpaid" => filteredOverdueUnpaid,
-            "paid" => filteredOverduePaid,
-            _ => filteredOverdueUnpaid.Concat(filteredOverduePaid).ToList()
+            "not_supplemented" => filteredNotSupplemented,
+            "pending_verify" => filteredPendingVerify,
+            _ => filteredUnpaidAll
         };
+
+        var totalFilteredQty = filteredUnpaidAll.Sum(x => x.Quantity) + filteredPaid.Sum(x => x.Quantity);
 
         <div class="vcb-kpi-grid-compact mb-3">
             <div class="vcb-kpi-btn">
                 <div>
-                    <div class="kpi-num">@report.TotalItems</div>
-                    <div class="kpi-lbl">Tổng chứng từ nợ</div>
+                    <div class="kpi-num">@totalFilteredQty</div>
+                    <div class="kpi-lbl">Tổng SL chứng từ nợ</div>
                 </div>
-                <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;"><i class="fa-solid fa-file-lines me-1"></i></div>
+                <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;"><i class="fa-solid fa-file-lines"></i></div>
             </div>
 
             <div class="vcb-kpi-btn">
                 <div>
-                    <div class="kpi-num text-success">@filteredOnTime.Count</div>
-                    <div class="kpi-lbl">Nhóm 1: Đúng hạn</div>
-                </div>
-                <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-check"></i></div>
-            </div>
-
-            <div class="vcb-kpi-btn">
-                <div>
-                    <div class="kpi-num text-danger">@filteredOverdueUnpaid.Count</div>
-                    <div class="kpi-lbl">Quá hạn — Chưa trả</div>
+                    <div class="kpi-num text-danger">@filteredNotSupplemented.Sum(x => x.Quantity)</div>
+                    <div class="kpi-lbl">Chưa bổ sung</div>
                 </div>
                 <div class="kpi-ico" style="background: #fee2e2; color: #dc2626;">!</div>
             </div>
 
             <div class="vcb-kpi-btn">
                 <div>
-                    <div class="kpi-num text-warning">@filteredOverduePaid.Count</div>
-                    <div class="kpi-lbl">Quá hạn — Đã trả</div>
+                    <div class="kpi-num text-primary">@filteredPendingVerify.Sum(x => x.Quantity)</div>
+                    <div class="kpi-lbl">Chờ xác nhận</div>
                 </div>
-                <div class="kpi-ico" style="background: #fef3c7; color: #b45309;">⏱</div>
+                <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;">⏱</div>
+            </div>
+
+            <div class="vcb-kpi-btn">
+                <div>
+                    <div class="kpi-num text-success">@filteredPaid.Sum(x => x.Quantity)</div>
+                    <div class="kpi-lbl">Đã trả (Đã XN)</div>
+                </div>
+                <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-check"></i></div>
             </div>
         </div>
 
@@ -574,13 +594,13 @@ else
                         <span class="vcb-input-icon" style="font-size: 13px;"><i class="fa-solid fa-magnifying-glass"></i></span>
                         <input class="vcb-input" style="height: 36px; font-size: 13px;"
                                value="@searchText"
-                               @oninput="e => { searchText = e.Value?.ToString() ?? string.Empty; onTimePager.Page = 1; overduePager.Page = 1; }"
+                               @oninput="e => { searchText = e.Value?.ToString() ?? string.Empty; unpaidPager.Page = 1; paidPager.Page = 1; }"
                                placeholder="Tìm số VB, CIF, tên chứng từ..." />
                     </div>
 
                     <select class="form-select form-select-sm rounded-3" style="width: 210px; height: 36px;"
                             value="@creatorFilter"
-                            @onchange="e => { creatorFilter = e.Value?.ToString() ?? string.Empty; onTimePager.Page = 1; overduePager.Page = 1; }">
+                            @onchange="e => { creatorFilter = e.Value?.ToString() ?? string.Empty; unpaidPager.Page = 1; paidPager.Page = 1; }">
                         <option value="">Tất cả cán bộ tạo (@allCreators.Count)</option>
                         @foreach (var c in allCreators)
                         {
@@ -603,59 +623,55 @@ else
         </div>
 
         <div class="vcb-surface mb-4">
-            <div class="p-3 px-4 border-bottom d-flex justify-content-between align-items-center" style="background: #f4fbf7;">
-                <div class="d-flex align-items-center gap-2">
-                    <span class="badge bg-success rounded-pill">Nhóm 1</span>
-                    <span class="fw-bold text-dark" style="font-size: 14.5px;">Chứng từ nợ Đúng hạn</span>
-                    <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle">
-                        @filteredOnTime.Count CT · @filteredOnTime.Select(x => x.DocumentId).Distinct().Count() VB
-                    </span>
-                </div>
-                <span class="small text-muted">
-                    Đã trả: <b>@filteredOnTime.Count(x => x.IsPaid)</b> · Chưa trả: <b>@filteredOnTime.Count(x => !x.IsPaid)</b>
-                </span>
-            </div>
-
-            @RenderDebtItemReportTable(filteredOnTime, onTimePager, showOverdueColumn: false)
-        </div>
-
-        <div class="vcb-surface">
             <div class="p-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="background: #fff8f8;">
                 <div class="d-flex align-items-center gap-2">
-                    <span class="badge bg-danger rounded-pill">Nhóm 2</span>
-                    <span class="fw-bold text-dark" style="font-size: 14.5px;">Chứng từ nợ Quá hạn</span>
+                    <span class="badge bg-danger rounded-pill">Đang nợ</span>
+                    <span class="fw-bold text-dark" style="font-size: 14.5px;">Chứng từ nợ Chưa hoàn trả</span>
                     <span class="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle">
-                        @(filteredOverdueUnpaid.Count + filteredOverduePaid.Count) CT · @filteredOverdueCombined.Select(x => x.DocumentId).Distinct().Count() VB
+                        @filteredUnpaidAll.Sum(x => x.Quantity) CT · @filteredUnpaidAll.Select(x => x.DocumentId).Distinct().Count() VB
                     </span>
                 </div>
 
                 <div class="btn-group btn-group-sm" role="group">
                     <button type="button"
-                            class="btn @(overdueSubFilter == "all" ? "btn-dark" : "btn-outline-secondary")"
-                            @onclick='() => { overdueSubFilter = "all"; overduePager.Page = 1; }'>
-                        Tất cả quá hạn (@(filteredOverdueUnpaid.Count + filteredOverduePaid.Count))
+                            class="btn @(unpaidSubFilter == "all" ? "btn-dark" : "btn-outline-secondary")"
+                            @onclick='() => { unpaidSubFilter = "all"; unpaidPager.Page = 1; }'>
+                        Tất cả (@filteredUnpaidAll.Sum(x => x.Quantity))
                     </button>
                     <button type="button"
-                            class="btn @(overdueSubFilter == "unpaid" ? "btn-danger" : "btn-outline-danger")"
-                            @onclick='() => { overdueSubFilter = "unpaid"; overduePager.Page = 1; }'>
-                        Chưa trả (@filteredOverdueUnpaid.Count)
+                            class="btn @(unpaidSubFilter == "not_supplemented" ? "btn-danger" : "btn-outline-danger")"
+                            @onclick='() => { unpaidSubFilter = "not_supplemented"; unpaidPager.Page = 1; }'>
+                        Chưa bổ sung (@filteredNotSupplemented.Sum(x => x.Quantity))
                     </button>
                     <button type="button"
-                            class="btn @(overdueSubFilter == "paid" ? "btn-warning text-dark fw-semibold" : "btn-outline-warning text-dark")"
-                            @onclick='() => { overdueSubFilter = "paid"; overduePager.Page = 1; }'>
-                        Đã trả (@filteredOverduePaid.Count)
+                            class="btn @(unpaidSubFilter == "pending_verify" ? "btn-primary" : "btn-outline-primary")"
+                            @onclick='() => { unpaidSubFilter = "pending_verify"; unpaidPager.Page = 1; }'>
+                        Chờ xác nhận (@filteredPendingVerify.Sum(x => x.Quantity))
                     </button>
                 </div>
             </div>
 
-            @RenderDebtItemReportTable(filteredOverdueCombined, overduePager, showOverdueColumn: true)
+            @RenderDebtItemReportTable(displayedUnpaid, unpaidPager)
+        </div>
+
+        <div class="vcb-surface">
+            <div class="p-3 px-4 border-bottom d-flex justify-content-between align-items-center" style="background: #f4fbf7;">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-success rounded-pill">Hoàn tất</span>
+                    <span class="fw-bold text-dark" style="font-size: 14.5px;">Chứng từ nợ Đã trả (Đã xác nhận)</span>
+                    <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle">
+                        @filteredPaid.Sum(x => x.Quantity) CT · @filteredPaid.Select(x => x.DocumentId).Distinct().Count() VB
+                    </span>
+                </div>
+            </div>
+
+            @RenderDebtItemReportTable(filteredPaid, paidPager)
         </div>
     };
 
     RenderFragment RenderDebtItemReportTable(
         List<SupDebtItemReportRow> rows,
-        TablePager pager,
-        bool showOverdueColumn) => __builder =>
+        TablePager pager) => __builder =>
     {
         if (rows.Count == 0)
         {
@@ -673,10 +689,10 @@ else
                     <thead>
                         <tr>
                             <th>HỒ SƠ / KHÁCH HÀNG</th>
-                            <th>DANH SÁCH CHỨNG TỪ NỢ</th>
+                            <th>DANH SÁCH CHỨNG TỪ NỢ (SỐ LƯỢNG)</th>
                             <th>CỦA AI TẠO</th>
                             <th>NỢ AI (ĐƠN VỊ NHẬN)</th>
-                            <th>HẠN THANH TOÁN</th>
+                            <th>NGÀY PHÁT SINH</th>
                             <th>TIẾN ĐỘ TRẢ</th>
                         </tr>
                     </thead>
@@ -689,12 +705,7 @@ else
                                         <span class="fw-semibold text-muted" style="font-family: monospace; font-size: 12px;">
                                             @g.DocumentNumber
                                         </span>
-                                        @if (g.WorkflowType == WorkflowDirectPdv)
-                                        {
-                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 10px;">
-                                                Chuyển thẳng PDV
-                                            </span>
-                                        }
+                                        @RenderWorkflowBadge(g.WorkflowType)
                                     </div>
                                     <div class="fw-bold mt-1" style="font-size: 13.5px;">
                                         @g.CustomerName
@@ -708,14 +719,17 @@ else
                                     </div>
                                 </td>
 
-                                <td style="min-width: 280px;">
+                                <td style="min-width: 290px;">
                                     <div class="d-flex flex-column gap-1">
                                         @foreach (var it in g.Items)
                                         {
                                             var bgColor = it.IsPaid ? "#f0fdf4" : (it.IsSupplemented ? "#eff6ff" : "#fef2f2");
                                             <div class="d-flex align-items-center justify-content-between gap-2 small py-1 px-2 rounded-2"
                                                  style="background: @bgColor;">
-                                                <span class="fw-medium text-dark"><i class="fa-solid fa-file-lines me-1"></i> @it.ItemName</span>
+                                                <span class="fw-medium text-dark">
+                                                    <i class="fa-solid fa-file-lines me-1"></i> @it.ItemName
+                                                    <span class="badge bg-white text-dark border ms-1">SL: @Math.Max(1, it.Quantity)</span>
+                                                </span>
                                                 @if (it.IsPaid)
                                                 {
                                                     <span class="badge bg-success-subtle text-success">Đã trả</span>
@@ -747,30 +761,24 @@ else
                                 </td>
 
                                 <td style="font-size: 12.5px;">
-                                    <div class="@((showOverdueColumn || g.IsOverdue) ? "text-danger fw-bold" : "text-dark")">
-                                        @FormatDate(g.DueDate)
-                                    </div>
-                                    @if (g.IsOverdue && g.MaxOverdueDays > 0)
-                                    {
-                                        <div class="text-danger" style="font-size: 11px;">Trễ @g.MaxOverdueDays ngày</div>
-                                    }
+                                    <div class="text-dark">@FormatDate(g.IssueDate)</div>
                                 </td>
 
                                 <td>
-                                    @if (g.UnpaidCount == 0)
+                                    @if (g.UnpaidQuantity == 0)
                                     {
                                         <span class="vcb-status-pill pill-green">
-                                            <span class="dot"></span>Đã trả đủ (@g.PaidCount/@g.Items.Count)
+                                            <span class="dot"></span>Đã trả đủ (@g.PaidQuantity/@g.TotalQuantity)
                                         </span>
                                     }
                                     else
                                     {
                                         <span class="vcb-status-pill pill-amber">
-                                            <span class="dot"></span>Còn nợ @g.UnpaidCount/@g.Items.Count CT
+                                            <span class="dot"></span>Còn nợ @g.UnpaidQuantity/@g.TotalQuantity CT
                                         </span>
-                                        @if (g.PaidCount > 0)
+                                        @if (g.PaidQuantity > 0)
                                         {
-                                            <div class="text-success mt-1" style="font-size: 11px;">Đã trả: @g.PaidCount CT</div>
+                                            <div class="text-success mt-1" style="font-size: 11px;">Đã trả: @g.PaidQuantity CT</div>
                                         }
                                     }
                                 </td>
@@ -792,9 +800,10 @@ else
                         <tr>
                             <th>HỒ SƠ / KHÁCH HÀNG</th>
                             <th>CHỨNG TỪ NỢ</th>
+                            <th>SỐ LƯỢNG</th>
                             <th>CỦA AI TẠO</th>
                             <th>NỢ AI (ĐƠN VỊ NHẬN)</th>
-                            <th>HẠN THANH TOÁN</th>
+                            <th>NGÀY PHÁT SINH</th>
                             <th>TRẠNG THÁI TRẢ</th>
                         </tr>
                     </thead>
@@ -807,12 +816,7 @@ else
                                         <span class="fw-semibold text-muted" style="font-family: monospace; font-size: 12px;">
                                             @r.DocumentNumber
                                         </span>
-                                        @if (r.WorkflowType == WorkflowDirectPdv)
-                                        {
-                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 10px;">
-                                                Chuyển thẳng PDV
-                                            </span>
-                                        }
+                                        @RenderWorkflowBadge(r.WorkflowType)
                                     </div>
                                     <div class="fw-bold" style="font-size: 13.5px;">
                                         @r.CustomerName
@@ -829,6 +833,12 @@ else
                                 </td>
 
                                 <td>
+                                    <span class="badge bg-light text-dark border fw-bold" style="font-size: 12px;">
+                                        @Math.Max(1, r.Quantity)
+                                    </span>
+                                </td>
+
+                                <td>
                                     <div class="fw-semibold text-dark" style="font-size: 13px;">@r.CreatedByName</div>
                                     @if (!string.IsNullOrWhiteSpace(r.SourceDepartmentCode))
                                     {
@@ -842,13 +852,7 @@ else
                                 </td>
 
                                 <td style="font-size: 12.5px;">
-                                    <div class="@((showOverdueColumn || r.IsOverdue) ? "text-danger fw-bold" : "text-dark")">
-                                        @FormatDate(r.DueDate)
-                                    </div>
-                                    @if (r.IsOverdue && r.OverdueDays > 0)
-                                    {
-                                        <div class="text-danger" style="font-size: 11px;">Trễ @r.OverdueDays ngày</div>
-                                    }
+                                    <div class="text-dark">@FormatDate(r.IssueDate)</div>
                                 </td>
 
                                 <td>
@@ -890,8 +894,8 @@ else
         var filteredDocs = rec.Documents
             .Where(d =>
             {
-                if (receivedStatusFilter == "unpaid" && d.UnpaidPkhItems == 0) return false;
-                if (receivedStatusFilter == "paid" && d.UnpaidPkhItems > 0) return false;
+                if (receivedStatusFilter == "unpaid" && d.UnpaidPkhQuantity == 0) return false;
+                if (receivedStatusFilter == "paid" && d.UnpaidPkhQuantity > 0) return false;
                 if (!string.IsNullOrEmpty(creatorFilter) && d.PqlnReceiverName != creatorFilter && d.PkhCreatorName != creatorFilter) return false;
                 if (!string.IsNullOrWhiteSpace(searchText))
                 {
@@ -926,15 +930,15 @@ else
 
             <div class="vcb-kpi-btn">
                 <div>
-                    <div class="kpi-num">@rec.TotalPkhDebtItems</div>
-                    <div class="kpi-lbl">Tổng chứng từ nợ ĐVKD</div>
+                    <div class="kpi-num">@rec.TotalPkhDebtQuantity</div>
+                    <div class="kpi-lbl">Tổng SL chứng từ nợ ĐVKD</div>
                 </div>
-                <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;"><i class="fa-solid fa-file-lines me-1"></i></div>
+                <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;"><i class="fa-solid fa-file-lines"></i></div>
             </div>
 
             <div class="vcb-kpi-btn">
                 <div>
-                    <div class="kpi-num text-danger">@rec.UnpaidItemsCount</div>
+                    <div class="kpi-num text-danger">@rec.UnpaidQuantity</div>
                     <div class="kpi-lbl">Chứng từ chưa trả</div>
                 </div>
                 <div class="kpi-ico" style="background: #fee2e2; color: #dc2626;">!</div>
@@ -942,7 +946,7 @@ else
 
             <div class="vcb-kpi-btn">
                 <div>
-                    <div class="kpi-num text-success">@rec.PaidItemsCount</div>
+                    <div class="kpi-num text-success">@rec.PaidQuantity</div>
                     <div class="kpi-lbl">Chứng từ đã trả</div>
                 </div>
                 <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-check"></i></div>
@@ -974,8 +978,8 @@ else
                             value="@receivedStatusFilter"
                             @onchange="e => { receivedStatusFilter = e.Value?.ToString() ?? string.Empty; pqlnReceivedPager.Page = 1; }">
                         <option value="all">Tất cả văn bản (@rec.Documents.Count)</option>
-                        <option value="unpaid">Còn CT chưa trả (@rec.Documents.Count(x => x.UnpaidPkhItems > 0))</option>
-                        <option value="paid">Đã trả đủ CT (@rec.Documents.Count(x => x.UnpaidPkhItems == 0))</option>
+                        <option value="unpaid">Còn CT chưa trả (@rec.Documents.Count(x => x.UnpaidPkhQuantity > 0))</option>
+                        <option value="paid">Đã trả đủ CT (@rec.Documents.Count(x => x.UnpaidPkhQuantity == 0))</option>
                     </select>
                 </div>
             </div>
@@ -997,7 +1001,7 @@ else
                                 <th>VĂN BẢN / KHÁCH HÀNG</th>
                                 <th>CỦA AI (ĐVKD NỢ)</th>
                                 <th>CB PQLN TIẾP NHẬN</th>
-                                <th>CHI TIẾT CHỨNG TỪ NỢ (ĐÃ TRẢ / CHƯA TRẢ)</th>
+                                <th>CHI TIẾT CHỨNG TỪ NỢ (SỐ LƯỢNG)</th>
                                 <th>TIẾN ĐỘ</th>
                             </tr>
                         </thead>
@@ -1007,18 +1011,21 @@ else
                                 var originDept = d.Items.FirstOrDefault()?.SourceDepartmentCode ?? DeptPkh;
                                 <tr style="cursor: pointer;" @onclick="() => OnSelectDocument.InvokeAsync(d.DocumentId)">
                                     <td>
-                                        <div class="fw-semibold text-muted" style="font-family: monospace; font-size: 12px;">
-                                            @d.DocumentNumber
+                                        <div class="d-flex flex-wrap align-items-center gap-1">
+                                            <span class="fw-semibold text-muted" style="font-family: monospace; font-size: 12px;">
+                                                @d.DocumentNumber
+                                            </span>
+                                            @RenderWorkflowBadge(d.WorkflowType)
                                         </div>
-                                        <div class="fw-bold" style="font-size: 13.5px;">
+                                        <div class="fw-bold mt-1" style="font-size: 13.5px;">
                                             @d.CustomerName
                                             @if (!string.IsNullOrWhiteSpace(d.CustomerCif))
                                             {
                                                 <span class="fw-normal text-muted" style="font-size: 12px;"> · CIF: @d.CustomerCif</span>
                                             }
                                         </div>
-                                        <div class="mt-1 @(d.IsOverdue ? "text-danger fw-semibold" : "text-muted")" style="font-size: 11.5px;">
-                                            Hạn: @FormatDate(d.DueDate) @(d.IsOverdue ? "(Quá hạn)" : "")
+                                        <div class="text-muted mt-1" style="font-size: 11.5px;">
+                                            Phát sinh: @FormatDate(d.IssueDate) · @StatusLabel(d.DocumentStatus)
                                         </div>
                                     </td>
 
@@ -1037,7 +1044,10 @@ else
                                             {
                                                 <div class="d-flex align-items-center justify-content-between gap-2 small py-1 px-2 rounded-2"
                                                      style="background: @(it.IsPaid ? "#f0fdf4" : "#fef2f2");">
-                                                    <span><i class="fa-solid fa-file-lines me-1"></i> @it.ItemName</span>
+                                                    <span>
+                                                        <i class="fa-solid fa-file-lines me-1"></i> @it.ItemName
+                                                        <span class="badge bg-white text-dark border ms-1">SL: @Math.Max(1, it.Quantity)</span>
+                                                    </span>
                                                     @if (it.IsPaid)
                                                     {
                                                         <span class="badge bg-success-subtle text-success">Đã trả</span>
@@ -1056,12 +1066,12 @@ else
                                     </td>
 
                                     <td>
-                                        <div class="fw-bold @(d.UnpaidPkhItems == 0 ? "text-success" : "text-danger")" style="font-size: 13px;">
-                                            Đã trả: @d.PaidPkhItems/@d.TotalPkhItems
+                                        <div class="fw-bold @(d.UnpaidPkhQuantity == 0 ? "text-success" : "text-danger")" style="font-size: 13px;">
+                                            Đã trả: @d.PaidPkhQuantity/@d.TotalPkhQuantity
                                         </div>
-                                        @if (d.UnpaidPkhItems > 0)
+                                        @if (d.UnpaidPkhQuantity > 0)
                                         {
-                                            <div class="text-danger" style="font-size: 11.5px;">Còn nợ: @d.UnpaidPkhItems CT</div>
+                                            <div class="text-danger" style="font-size: 11.5px;">Còn nợ: @d.UnpaidPkhQuantity CT</div>
                                         }
                                     </td>
                                 </tr>
@@ -1093,10 +1103,10 @@ else
                 if (!string.IsNullOrEmpty(creatorFilter) && d.PdvReceiverName != creatorFilter)
                     return false;
 
-                var totalUnpaid = d.PkhUnpaidItems + d.PqlnUnpaidItems;
+                var totalUnpaid = d.PkhUnpaidQuantity + d.PqlnUnpaidQuantity;
                 if (pdvDocDebtFilter == "any_unpaid" && totalUnpaid == 0) return false;
-                if (pdvDocDebtFilter == "pkh_unpaid" && d.PkhUnpaidItems == 0) return false;
-                if (pdvDocDebtFilter == "pqln_unpaid" && d.PqlnUnpaidItems == 0) return false;
+                if (pdvDocDebtFilter == "pkh_unpaid" && d.PkhUnpaidQuantity == 0) return false;
+                if (pdvDocDebtFilter == "pqln_unpaid" && d.PqlnUnpaidQuantity == 0) return false;
                 if (pdvDocDebtFilter == "fully_paid" && totalUnpaid > 0) return false;
 
                 if (!string.IsNullOrWhiteSpace(searchText))
@@ -1133,7 +1143,7 @@ else
 
             <div class="vcb-kpi-btn">
                 <div>
-                    <div class="kpi-num text-primary">@pdv.PkhPaidItems / @pdv.PkhTotalItems</div>
+                    <div class="kpi-num text-primary">@pdv.PkhPaidQuantity / @pdv.PkhTotalQuantity</div>
                     <div class="kpi-lbl">Nợ của Khối Bán hàng (Đã trả)</div>
                 </div>
                 <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;"><i class="fa-solid fa-building"></i></div>
@@ -1141,7 +1151,7 @@ else
 
             <div class="vcb-kpi-btn">
                 <div>
-                    <div class="kpi-num text-success">@pdv.PqlnPaidItems / @pdv.PqlnTotalItems</div>
+                    <div class="kpi-num text-success">@pdv.PqlnPaidQuantity / @pdv.PqlnTotalQuantity</div>
                     <div class="kpi-lbl">Nợ của PQLN (Đã trả)</div>
                 </div>
                 <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-clipboard-list"></i></div>
@@ -1174,8 +1184,8 @@ else
                             @onchange="e => { pdvDocDebtFilter = e.Value?.ToString() ?? string.Empty; pdvSummaryPager.Page = 1; }">
                         <option value="all">Tất cả văn bản (@pdv.Documents.Count)</option>
                         <option value="any_unpaid">Còn nợ CT (@pdv.DocumentsWithUnpaidDebt)</option>
-                        <option value="pkh_unpaid">Còn nợ Khối Bán hàng (@pdv.Documents.Count(x => x.PkhUnpaidItems > 0))</option>
-                        <option value="pqln_unpaid">Còn nợ PQLN (@pdv.Documents.Count(x => x.PqlnUnpaidItems > 0))</option>
+                        <option value="pkh_unpaid">Còn nợ Khối Bán hàng (@pdv.Documents.Count(x => x.PkhUnpaidQuantity > 0))</option>
+                        <option value="pqln_unpaid">Còn nợ PQLN (@pdv.Documents.Count(x => x.PqlnUnpaidQuantity > 0))</option>
                         <option value="fully_paid">Đã trả đủ / Không nợ (@pdv.DocumentsFullyPaidOrNoDebt)</option>
                     </select>
 
@@ -1214,7 +1224,7 @@ else
                                 <th>CÁN BỘ PHỤ TRÁCH</th>
                                 <th>NỢ CỦA KHỐI BÁN HÀNG</th>
                                 <th>NỢ CỦA PQLN</th>
-                                <th>HẠN & TRẠNG THÁI HS</th>
+                                <th>NGÀY PHÁT SINH & TRẠNG THÁI</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -1226,12 +1236,7 @@ else
                                             <span class="fw-semibold text-muted" style="font-family: monospace; font-size: 12px;">
                                                 @d.DocumentNumber
                                             </span>
-                                            @if (d.WorkflowType == WorkflowDirectPdv)
-                                            {
-                                                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 10px;">
-                                                    Chuyển thẳng PDV
-                                                </span>
-                                            }
+                                            @RenderWorkflowBadge(d.WorkflowType)
                                         </div>
                                         <div class="fw-bold mt-1" style="font-size: 13.5px;">
                                             @d.CustomerName
@@ -1249,39 +1254,39 @@ else
                                     </td>
 
                                     <td>
-                                        @if (d.PkhTotalItems == 0)
+                                        @if (d.PkhTotalQuantity == 0)
                                         {
                                             <span class="text-muted small">Không có</span>
                                         }
-                                        else if (d.PkhUnpaidItems == 0)
+                                        else if (d.PkhUnpaidQuantity == 0)
                                         {
                                             <span class="vcb-status-pill pill-green">
-                                                <span class="dot"></span>Đã trả (@d.PkhPaidItems/@d.PkhTotalItems)
+                                                <span class="dot"></span>Đã trả (@d.PkhPaidQuantity/@d.PkhTotalQuantity)
                                             </span>
                                         }
                                         else
                                         {
                                             <span class="vcb-status-pill pill-amber">
-                                                <span class="dot"></span>Còn nợ @d.PkhUnpaidItems/@d.PkhTotalItems
+                                                <span class="dot"></span>Còn nợ @d.PkhUnpaidQuantity/@d.PkhTotalQuantity
                                             </span>
                                         }
                                     </td>
 
                                     <td>
-                                        @if (d.PqlnTotalItems == 0)
+                                        @if (d.PqlnTotalQuantity == 0)
                                         {
                                             <span class="text-muted small">Không có</span>
                                         }
-                                        else if (d.PqlnUnpaidItems == 0)
+                                        else if (d.PqlnUnpaidQuantity == 0)
                                         {
                                             <span class="vcb-status-pill pill-green">
-                                                <span class="dot"></span>Đã trả (@d.PqlnPaidItems/@d.PqlnTotalItems)
+                                                <span class="dot"></span>Đã trả (@d.PqlnPaidQuantity/@d.PqlnTotalQuantity)
                                             </span>
                                         }
                                         else
                                         {
                                             <span class="vcb-status-pill pill-amber">
-                                                <span class="dot"></span>Còn nợ @d.PqlnUnpaidItems/@d.PqlnTotalItems
+                                                <span class="dot"></span>Còn nợ @d.PqlnUnpaidQuantity/@d.PqlnTotalQuantity
                                             </span>
                                         }
                                     </td>
@@ -1290,8 +1295,8 @@ else
                                         <span class="vcb-status-pill @StatusPillClass(d.DocumentStatus)">
                                             <span class="dot"></span>@StatusLabel(d.DocumentStatus)
                                         </span>
-                                        <div class="mt-1 @(d.IsOverdue ? "text-danger fw-bold" : "text-muted")">
-                                            Hạn: @FormatDate(d.DueDate) @(d.IsOverdue ? $"(Trễ {d.OverdueDays} ngày)" : "")
+                                        <div class="text-muted mt-1">
+                                            Phát sinh: @FormatDate(d.IssueDate)
                                         </div>
                                     </td>
                                 </tr>
@@ -1323,45 +1328,47 @@ else
             {
                 if (!MatchRow(r)) return false;
                 if (pdvDebtStatusFilter == "unpaid" && r.IsPaid) return false;
+                if (pdvDebtStatusFilter == "not_supplemented" && r.IsSupplemented) return false;
+                if (pdvDebtStatusFilter == "pending_verify" && (!r.IsSupplemented || r.IsPaid)) return false;
                 if (pdvDebtStatusFilter == "paid" && !r.IsPaid) return false;
-                if (pdvDebtStatusFilter == "overdue_unpaid" && (r.IsPaid || !r.IsOverdue)) return false;
                 return true;
             })
             .ToList();
 
-        var paidCount = items.Count(x => x.IsPaid);
-        var unpaidCount = items.Count - paidCount;
-        var overdueUnpaidCount = items.Count(x => !x.IsPaid && x.IsOverdue);
+        var totalQty = items.Sum(x => x.Quantity);
+        var paidQty = items.Where(x => x.IsPaid).Sum(x => x.Quantity);
+        var pendingVerifyQty = items.Where(x => x.IsSupplemented && !x.IsPaid).Sum(x => x.Quantity);
+        var notSupplementedQty = items.Where(x => !x.IsSupplemented).Sum(x => x.Quantity);
 
         <div class="vcb-kpi-grid-compact mb-3">
             <div class="vcb-kpi-btn">
                 <div>
-                    <div class="kpi-num">@items.Count</div>
-                    <div class="kpi-lbl">Tổng CT nợ của @sourceDeptLabel</div>
+                    <div class="kpi-num">@totalQty</div>
+                    <div class="kpi-lbl">Tổng SL CT nợ của @sourceDeptLabel</div>
                 </div>
-                <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;"><i class="fa-solid fa-file-lines me-1"></i></div>
+                <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;"><i class="fa-solid fa-file-lines"></i></div>
             </div>
 
             <div class="vcb-kpi-btn">
                 <div>
-                    <div class="kpi-num text-danger">@unpaidCount</div>
-                    <div class="kpi-lbl">Chưa trả</div>
+                    <div class="kpi-num text-danger">@notSupplementedQty</div>
+                    <div class="kpi-lbl">Chưa bổ sung</div>
                 </div>
                 <div class="kpi-ico" style="background: #fee2e2; color: #dc2626;">!</div>
             </div>
 
             <div class="vcb-kpi-btn">
                 <div>
-                    <div class="kpi-num text-warning">@overdueUnpaidCount</div>
-                    <div class="kpi-lbl">Quá hạn chưa trả</div>
+                    <div class="kpi-num text-primary">@pendingVerifyQty</div>
+                    <div class="kpi-lbl">Chờ xác nhận</div>
                 </div>
-                <div class="kpi-ico" style="background: #fef3c7; color: #b45309;">⏱</div>
+                <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;">⏱</div>
             </div>
 
             <div class="vcb-kpi-btn">
                 <div>
-                    <div class="kpi-num text-success">@paidCount</div>
-                    <div class="kpi-lbl">Đã trả</div>
+                    <div class="kpi-num text-success">@paidQty</div>
+                    <div class="kpi-lbl">Đã trả (Đã XN)</div>
                 </div>
                 <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-check"></i></div>
             </div>
@@ -1388,13 +1395,14 @@ else
                         }
                     </select>
 
-                    <select class="form-select form-select-sm rounded-3" style="width: 195px; height: 36px;"
+                    <select class="form-select form-select-sm rounded-3" style="width: 205px; height: 36px;"
                             value="@pdvDebtStatusFilter"
                             @onchange="e => { pdvDebtStatusFilter = e.Value?.ToString() ?? string.Empty; pager.Page = 1; }">
-                        <option value="all">Tất cả chứng từ (@items.Count)</option>
-                        <option value="unpaid">Chưa trả (@unpaidCount)</option>
-                        <option value="overdue_unpaid">Quá hạn chưa trả (@overdueUnpaidCount)</option>
-                        <option value="paid">Đã trả (@paidCount)</option>
+                        <option value="all">Tất cả chứng từ (@totalQty)</option>
+                        <option value="unpaid">Chưa trả (@(notSupplementedQty + pendingVerifyQty))</option>
+                        <option value="not_supplemented">Chưa bổ sung (@notSupplementedQty)</option>
+                        <option value="pending_verify">Chờ xác nhận (@pendingVerifyQty)</option>
+                        <option value="paid">Đã trả (@paidQty)</option>
                     </select>
                 </div>
 
@@ -1416,35 +1424,34 @@ else
                 <div class="d-flex align-items-center gap-2">
                     <span class="fw-bold text-dark" style="font-size: 14.5px;">Danh sách chứng từ nợ của @sourceDeptLabel</span>
                     <span class="badge rounded-pill bg-secondary-subtle text-dark">
-                        @filteredItems.Count CT · @filteredItems.Select(x => x.DocumentId).Distinct().Count() VB
+                        @filteredItems.Sum(x => x.Quantity) CT · @filteredItems.Select(x => x.DocumentId).Distinct().Count() VB
                     </span>
                 </div>
                 <span class="small text-muted">
-                    Đã trả: <b>@filteredItems.Count(x => x.IsPaid)</b> · Chưa trả: <b>@filteredItems.Count(x => !x.IsPaid)</b>
+                    Đã trả: <b>@filteredItems.Where(x => x.IsPaid).Sum(x => x.Quantity)</b> · Chưa trả: <b>@filteredItems.Where(x => !x.IsPaid).Sum(x => x.Quantity)</b>
                 </span>
             </div>
 
-            @RenderDebtItemReportTable(filteredItems, pager, showOverdueColumn: false)
+            @RenderDebtItemReportTable(filteredItems, pager)
         </div>
     };
 
     async Task ExportOriginatedCsv(SupOriginatedDebtReportDto report, bool isPqlnOriginated)
     {
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine("Phân loại hạn,Tình trạng trả,Số văn bản,Khách hàng,Mã CIF,Tên chứng từ nợ,Đơn vị tạo,Cán bộ tạo,Đơn vị nhận nợ,Cán bộ nhận nợ,Hạn thanh toán,Số ngày trễ");
+        sb.AppendLine("Tình trạng trả,Số văn bản,Khách hàng,Mã CIF,Luồng xử lý,Tên chứng từ nợ,Số lượng,Đơn vị tạo,Cán bộ tạo,Đơn vị nhận nợ,Cán bộ nhận nợ,Ngày phát sinh");
 
-        void AppendRows(string groupLabel, IEnumerable<SupDebtItemReportRow> list)
+        void AppendRows(IEnumerable<SupDebtItemReportRow> list)
         {
             foreach (var r in list.Where(MatchRow))
             {
-                var paidText = r.IsPaid ? "Đã trả" : "Chưa trả";
-                sb.AppendLine($"\"{groupLabel}\",\"{paidText}\",\"{r.DocumentNumber}\",\"{r.CustomerName}\",\"{r.CustomerCif ?? ""}\",\"{r.ItemName}\",\"{r.SourceDepartmentCode}\",\"{r.CreatedByName}\",\"{r.OwedToDepartment}\",\"{r.OwedToHandlerName}\",\"{FormatDate(r.DueDate)}\",{r.OverdueDays}");
+                var paidText = r.IsPaid ? "Đã trả" : (r.IsSupplemented ? "Chờ xác nhận" : "Chưa bổ sung");
+                sb.AppendLine($"\"{paidText}\",\"{r.DocumentNumber}\",\"{r.CustomerName}\",\"{r.CustomerCif ?? ""}\",\"{WorkflowBadgeText(r.WorkflowType)}\",\"{r.ItemName}\",{Math.Max(1, r.Quantity)},\"{r.SourceDepartmentCode}\",\"{r.CreatedByName}\",\"{r.OwedToDepartment}\",\"{r.OwedToHandlerName}\",\"{FormatDate(r.IssueDate)}\"");
             }
         }
 
-        AppendRows("Đúng hạn", report.OnTimeItems);
-        AppendRows("Quá hạn", report.OverdueUnpaidItems);
-        AppendRows("Quá hạn", report.OverduePaidItems);
+        AppendRows(report.UnpaidItems);
+        AppendRows(report.PaidItems);
 
         var prefix = isPqlnOriginated ? "Bao_cao_SUP_PQLN_KhoiTao" : $"Bao_cao_SUP_{ActiveReportDept}";
         await DownloadCsvAsync(sb.ToString(), $"{prefix}_{DateTime.UtcNow.AddHours(7):yyyyMMdd_HHmm}.csv");
@@ -1453,11 +1460,10 @@ else
     async Task ExportPdvSummaryCsv(List<PdvDocumentSummaryRow> rows)
     {
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine("Số văn bản,Khách hàng,Mã CIF,Luồng xử lý,CB ĐVKD tạo,CB PQLN xử lý,CB PDV nhận,Nợ ĐVKD đã trả,Tổng nợ ĐVKD,Nợ PQLN đã trả,Tổng nợ PQLN,Hạn thanh toán,Trạng thái HS");
+        sb.AppendLine("Số văn bản,Khách hàng,Mã CIF,Luồng xử lý,CB ĐVKD tạo,CB PQLN xử lý,CB PDV nhận,Nợ ĐVKD đã trả,Tổng nợ ĐVKD,Nợ PQLN đã trả,Tổng nợ PQLN,Ngày phát sinh,Trạng thái HS");
         foreach (var d in rows)
         {
-            var wfLabel = d.WorkflowType == WorkflowDirectPdv ? "Chuyển thẳng PDV" : "Tiêu chuẩn";
-            sb.AppendLine($"\"{d.DocumentNumber}\",\"{d.CustomerName}\",\"{d.CustomerCif ?? ""}\",\"{wfLabel}\",\"{d.PkhCreatorName}\",\"{d.PqlnHandlerName}\",\"{d.PdvReceiverName}\",{d.PkhPaidItems},{d.PkhTotalItems},{d.PqlnPaidItems},{d.PqlnTotalItems},\"{FormatDate(d.DueDate)}\",\"{StatusLabel(d.DocumentStatus)}\"");
+            sb.AppendLine($"\"{d.DocumentNumber}\",\"{d.CustomerName}\",\"{d.CustomerCif ?? ""}\",\"{WorkflowBadgeText(d.WorkflowType)}\",\"{d.PkhCreatorName}\",\"{d.PqlnHandlerName}\",\"{d.PdvReceiverName}\",{d.PkhPaidQuantity},{d.PkhTotalQuantity},{d.PqlnPaidQuantity},{d.PqlnTotalQuantity},\"{FormatDate(d.IssueDate)}\",\"{StatusLabel(d.DocumentStatus)}\"");
         }
         await DownloadCsvAsync(sb.ToString(), $"Bao_cao_SUP_PDV_TongHop_{DateTime.UtcNow.AddHours(7):yyyyMMdd_HHmm}.csv");
     }
@@ -1465,11 +1471,11 @@ else
     async Task ExportPdvDeptDebtCsv(List<SupDebtItemReportRow> rows, string sourceDeptLabel)
     {
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine("Nguồn nợ,Tình trạng trả,Số văn bản,Khách hàng,Mã CIF,Tên chứng từ nợ,Cán bộ tạo,Đơn vị nhận xác nhận,Cán bộ nhận xác nhận,Hạn thanh toán,Số ngày trễ");
+        sb.AppendLine("Nguồn nợ,Tình trạng trả,Số văn bản,Khách hàng,Mã CIF,Tên chứng từ nợ,Số lượng,Cán bộ tạo,Đơn vị nhận xác nhận,Cán bộ nhận xác nhận,Ngày phát sinh");
         foreach (var r in rows)
         {
-            var paidText = r.IsPaid ? "Đã trả" : "Chưa trả";
-            sb.AppendLine($"\"{r.SourceDepartmentCode}\",\"{paidText}\",\"{r.DocumentNumber}\",\"{r.CustomerName}\",\"{r.CustomerCif ?? ""}\",\"{r.ItemName}\",\"{r.CreatedByName}\",\"{r.OwedToDepartment}\",\"{r.OwedToHandlerName}\",\"{FormatDate(r.DueDate)}\",{r.OverdueDays}");
+            var paidText = r.IsPaid ? "Đã trả" : (r.IsSupplemented ? "Chờ xác nhận" : "Chưa bổ sung");
+            sb.AppendLine($"\"{r.SourceDepartmentCode}\",\"{paidText}\",\"{r.DocumentNumber}\",\"{r.CustomerName}\",\"{r.CustomerCif ?? ""}\",\"{r.ItemName}\",{Math.Max(1, r.Quantity)},\"{r.CreatedByName}\",\"{r.OwedToDepartment}\",\"{r.OwedToHandlerName}\",\"{FormatDate(r.IssueDate)}\"");
         }
         await DownloadCsvAsync(sb.ToString(), $"Bao_cao_SUP_PDV_No_{sourceDeptLabel}_{DateTime.UtcNow.AddHours(7):yyyyMMdd_HHmm}.csv");
     }

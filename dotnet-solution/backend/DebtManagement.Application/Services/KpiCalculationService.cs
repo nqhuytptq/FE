@@ -9,7 +9,8 @@ namespace DebtManagement.Application.Services;
 public class KpiCalculationService(
     IKpiRepository kpiRepo,
     IWorkingCalendarService calendar,
-    IUserRepository users) : IKpiCalculationService
+    IUserRepository users,
+    IDepartmentRepository departments) : IKpiCalculationService
 {
     private static readonly (string Code, string Name)[] TrackedDepartments =
     [
@@ -35,8 +36,12 @@ public class KpiCalculationService(
     {
         var user = await users.GetByIdAsync(userId)
             ?? throw new UnauthorizedAccessException("Tài khoản không tồn tại");
-        if (!string.Equals(user.Role, WorkflowConstants.RoleAdmin, StringComparison.OrdinalIgnoreCase))
-            throw new UnauthorizedAccessException("Chỉ Quản trị viên (Admin) mới được thực hiện thao tác này");
+        var dept = user.DepartmentId.HasValue
+            ? await departments.GetByIdAsync(user.DepartmentId.Value)
+            : null;
+
+        if (!WorkflowConstants.IsGlobalViewer(user.Role, dept?.Code))
+            throw new UnauthorizedAccessException("Chỉ Quản trị viên (Admin) hoặc Phòng Kế toán (PKT) mới được thực hiện thao tác này");
     }
 
     private static DateOnly ToVnDate(DateTime dt)
@@ -118,6 +123,7 @@ public class KpiCalculationService(
 
         foreach (var doc in docs)
         {
+            if (NormalizeWorkflowType(doc.WorkflowType) == WorkflowConstants.WorkflowPkhPqln) continue;
             if (!doc.SupPdvApprovedEntryAt.HasValue) continue;
             if (doc.DebtItems.Count == 0) continue;
 

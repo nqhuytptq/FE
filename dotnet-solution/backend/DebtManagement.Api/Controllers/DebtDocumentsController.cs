@@ -31,8 +31,13 @@ public class DebtDocumentsController(IDebtDocumentService service) : ControllerB
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateDebtDocumentRequest request)
     {
-        var doc = await service.CreateAsync(request, CurrentUserId);
-        return CreatedAtAction(nameof(GetById), new { id = doc.Id }, doc);
+        try
+        {
+            var doc = await service.CreateAsync(request, CurrentUserId);
+            return CreatedAtAction(nameof(GetById), new { id = doc.Id }, doc);
+        }
+        catch (UnauthorizedAccessException ex) { return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message }); }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
     }
 
     [HttpPut("{id:guid}")]
@@ -44,7 +49,11 @@ public class DebtDocumentsController(IDebtDocumentService service) : ControllerB
     }
 
     [HttpDelete("{id:guid}")]
-    public async Task<IActionResult> Delete(Guid id) { await service.DeleteAsync(id); return NoContent(); }
+    public async Task<IActionResult> Delete(Guid id)
+    {
+        try { await service.DeleteAsync(id); return NoContent(); }
+        catch (Exception ex) { return BadRequest(new { error = ex.Message }); }
+    }
 
     [HttpPost("{id:guid}/pkh-sup-approve")]
     public async Task<IActionResult> PkhSupApprove(Guid id, [FromBody] ActionWithNotesRequest request)
@@ -97,13 +106,14 @@ public class DebtDocumentsController(IDebtDocumentService service) : ControllerB
     public async Task<IActionResult> DeleteDebtItem(Guid documentId, Guid itemId)
     { try { await service.DeleteDebtItemAsync(documentId, itemId, CurrentUserId); return NoContent(); } catch (UnauthorizedAccessException ex) { return StatusCode(403, new { error = ex.Message }); } catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); } }
 
-   [HttpPost("{id:guid}/return")]
+    [HttpPost("{id:guid}/return")]
     public async Task<IActionResult> Return(Guid id, [FromBody] ReturnDocumentRequest request)
     {
         try { await service.ReturnAsync(id, request.ToDepartmentId, request.Notes, CurrentUserId); return NoContent(); }
         catch (UnauthorizedAccessException ex) { return StatusCode(403, new { error = ex.Message }); }
         catch (Exception ex) { return BadRequest(new { error = ex.Message }); }
     }
+
     [HttpPost("{id:guid}/return-by-code")]
     public async Task<IActionResult> ReturnByCode(Guid id, [FromBody] ReturnByCodeRequest request)
     {
@@ -111,6 +121,7 @@ public class DebtDocumentsController(IDebtDocumentService service) : ControllerB
         catch (UnauthorizedAccessException ex) { return StatusCode(403, new { error = ex.Message }); }
         catch (Exception ex) { return BadRequest(new { error = ex.Message }); }
     }
+
     [HttpPost("{id:guid}/pkh-resubmit")]
     public async Task<IActionResult> PkhResubmit(Guid id, [FromBody] ActionWithNotesRequest request)
     {
@@ -130,4 +141,3 @@ public class DebtDocumentsController(IDebtDocumentService service) : ControllerB
 
 public record ReturnDocumentRequest(Guid ToDepartmentId, string? Notes);
 public record ReturnByCodeRequest(string ToDepartmentCode, string? Notes);
-

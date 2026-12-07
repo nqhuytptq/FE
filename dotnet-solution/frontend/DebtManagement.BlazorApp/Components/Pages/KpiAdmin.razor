@@ -21,9 +21,9 @@ else if (Session.CurrentUser == null)
 {
     <div class="alert alert-warning">Vui lòng đăng nhập để tiếp tục.</div>
 }
-else if (Session.CurrentUser.Role != WorkflowConstants.RoleAdmin)
+else if (!WorkflowConstants.IsGlobalViewer(Session.CurrentUser.Role, Session.CurrentUser.DepartmentCode))
 {
-    <div class="alert alert-danger">Chỉ tài khoản Quản trị viên (Admin) mới có quyền truy cập chức năng chấm điểm KPI.</div>
+    <div class="alert alert-danger">Chỉ tài khoản Quản trị viên (Admin) và Phòng Kế toán (PKT) mới có quyền truy cập chức năng chấm điểm KPI.</div>
 }
 else
 {
@@ -556,7 +556,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         await Session.InitializeAsync();
-        if (Session.CurrentUser?.Role != WorkflowConstants.RoleAdmin) return;
+        if (!WorkflowConstants.IsGlobalViewer(Session.CurrentUser?.Role, Session.CurrentUser?.DepartmentCode)) return;
         await LoadConfigAndHolidaysAsync();
         await LoadReportAsync();
     }

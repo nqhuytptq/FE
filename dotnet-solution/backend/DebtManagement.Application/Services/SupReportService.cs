@@ -16,11 +16,9 @@ public class SupReportService : ISupReportService
     public async Task<SupOriginatedDebtReportDto> GetPkhSupReportAsync(Guid currentUserId)
     {
         var docs = await _docService.GetAllAsync(null, null, null, currentUserId);
-        var todayVn = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
 
-        var onTime = new List<SupDebtItemReportRow>();
-        var overdueUnpaid = new List<SupDebtItemReportRow>();
-        var overduePaid = new List<SupDebtItemReportRow>();
+        var unpaidItems = new List<SupDebtItemReportRow>();
+        var paidItems = new List<SupDebtItemReportRow>();
 
         foreach (var d in docs.Where(x => x.TotalDebtItems > 0))
         {
@@ -28,10 +26,7 @@ public class SupReportService : ISupReportService
             if (detail == null) continue;
 
             var isDirectPdv = detail.WorkflowType == WorkflowConstants.WorkflowDirectPdv;
-            var owedToDept = isDirectPdv ? WorkflowConstants.DeptPdv : WorkflowConstants.DeptPqln;
-            var owedToHandler = isDirectPdv
-                ? (detail.PdvReceiverName ?? "Chờ PDV tiếp nhận")
-                : (detail.PqlnReceiverName ?? "Chờ PQLN tiếp nhận");
+            var isPkhPqln = detail.WorkflowType == WorkflowConstants.WorkflowPkhPqln;
 
             var salesItems = detail.DebtItems
                 .Where(i => WorkflowConstants.IsSalesDept(i.SourceDepartmentCode ?? detail.OriginDepartmentCode ?? WorkflowConstants.DeptPkh));
@@ -39,8 +34,16 @@ public class SupReportService : ISupReportService
             foreach (var item in salesItems)
             {
                 var srcCode = item.SourceDepartmentCode ?? detail.OriginDepartmentCode ?? WorkflowConstants.DeptPkh;
-                var isVerified = isDirectPdv ? item.IsVerifiedByPdv : item.IsVerifiedByPqln;
-                var verifiedAt = isDirectPdv ? item.PdvVerifiedAt : item.PqlnVerifiedAt;
+                var targetCode = ResolveTargetDept(item, detail.WorkflowType);
+                var isPdvTarget = targetCode == WorkflowConstants.DeptPdv && !isPkhPqln;
+
+                var owedToDept = isPdvTarget ? WorkflowConstants.DeptPdv : WorkflowConstants.DeptPqln;
+                var owedToHandler = isPdvTarget
+                    ? (detail.PdvReceiverName ?? "Chờ PDV tiếp nhận")
+                    : (detail.PqlnReceiverName ?? "Chờ PQLN tiếp nhận");
+
+                var isVerified = isPdvTarget ? item.IsVerifiedByPdv : item.IsVerifiedByPqln;
+                var verifiedAt = isPdvTarget ? item.PdvVerifiedAt : item.PqlnVerifiedAt;
 
                 var row = BuildOriginatedRow(
                     detail,
@@ -50,40 +53,40 @@ public class SupReportService : ISupReportService
                     owedToDept,
                     owedToHandler,
                     isVerified,
-                    verifiedAt,
-                    todayVn);
+                    verifiedAt);
 
-                ClassifyRow(row, onTime, overdueUnpaid, overduePaid);
+                if (row.IsPaid)
+                    paidItems.Add(row);
+                else
+                    unpaidItems.Add(row);
             }
         }
 
         var reportDept = docs.Select(x => x.OriginDepartmentCode).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x))
                          ?? WorkflowConstants.DeptPkh;
-        return BuildOriginatedReport(reportDept, onTime, overdueUnpaid, overduePaid);
+        return BuildOriginatedReport(reportDept, unpaidItems, paidItems);
     }
 
     public async Task<SupPqlnFullReportDto> GetPqlnSupReportAsync(Guid currentUserId)
     {
         var docs = await _docService.GetAllAsync(null, null, null, currentUserId);
-        var todayVn = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
 
         var receivedDocs = new List<PqlnReceivedDocumentReportRow>();
-        var onTimeOriginated = new List<SupDebtItemReportRow>();
-        var overdueUnpaidOriginated = new List<SupDebtItemReportRow>();
-        var overduePaidOriginated = new List<SupDebtItemReportRow>();
+        var unpaidOriginated = new List<SupDebtItemReportRow>();
+        var paidOriginated = new List<SupDebtItemReportRow>();
 
         foreach (var d in docs)
         {
-            var isStandardWorkflow = d.WorkflowType != WorkflowConstants.WorkflowDirectPdv
-                                     && d.Status != WorkflowConstants.StatusNames.PkhPendingSup;
+            var goesThroughPqln = d.WorkflowType != WorkflowConstants.WorkflowDirectPdv
+                                  && d.Status != WorkflowConstants.StatusNames.PkhPendingSup;
 
-            if (!isStandardWorkflow && d.TotalDebtItems == 0)
+            if (!goesThroughPqln && d.TotalDebtItems == 0)
                 continue;
 
             var detail = await _docService.GetByIdAsync(d.Id, currentUserId);
             if (detail == null) continue;
 
-            if (isStandardWorkflow)
+            if (goesThroughPqln)
             {
                 var salesItems = detail.DebtItems
                     .Where(i => WorkflowConstants.IsSalesDept(i.SourceDepartmentCode ?? detail.OriginDepartmentCode ?? WorkflowConstants.DeptPkh))
@@ -103,16 +106,13 @@ public class SupReportService : ISupReportService
                                 WorkflowConstants.DeptPqln,
                                 detail.PqlnReceiverName ?? "Chờ PQLN tiếp nhận",
                                 item.IsVerifiedByPqln,
-                                item.PqlnVerifiedAt,
-                                todayVn);
+                                item.PqlnVerifiedAt);
                         })
                         .ToList();
 
-                    var paidCount = itemRows.Count(x => x.IsPaid);
-                    var unpaidCount = itemRows.Count - paidCount;
-                    var isDocOverdue = DateOnly.TryParse(detail.DueDate, out var due)
-                                       && unpaidCount > 0
-                                       && todayVn > due;
+                    var totalQty = itemRows.Sum(x => x.Quantity);
+                    var paidQty = itemRows.Where(x => x.IsPaid).Sum(x => x.Quantity);
+                    var unpaidQty = totalQty - paidQty;
 
                     receivedDocs.Add(new PqlnReceivedDocumentReportRow(
                         detail.Id,
@@ -120,56 +120,62 @@ public class SupReportService : ISupReportService
                         detail.CustomerName,
                         detail.CustomerCif,
                         detail.CustomerType,
+                        detail.WorkflowType,
                         detail.Status,
-                        detail.DueDate,
-                        isDocOverdue,
+                        detail.IssueDate,
                         detail.CreatedByUserName ?? "—",
                         detail.PqlnReceiverName ?? "Chờ tiếp nhận",
                         itemRows.Count,
-                        paidCount,
-                        unpaidCount,
+                        totalQty,
+                        paidQty,
+                        unpaidQty,
                         itemRows));
                 }
             }
 
-            var pqlnItems = detail.DebtItems
-                .Where(i => i.SourceDepartmentCode == WorkflowConstants.DeptPqln);
-
-            foreach (var item in pqlnItems)
+            if (detail.WorkflowType == WorkflowConstants.WorkflowStandard)
             {
-                var row = BuildOriginatedRow(
-                    detail,
-                    item,
-                    WorkflowConstants.DeptPqln,
-                    detail.PqlnReceiverName ?? "Chưa phân công PQLN",
-                    WorkflowConstants.DeptPdv,
-                    detail.PdvReceiverName ?? "Chờ PDV tiếp nhận",
-                    item.IsVerifiedByPdv,
-                    item.PdvVerifiedAt,
-                    todayVn);
+                var pqlnItems = detail.DebtItems
+                    .Where(i => i.SourceDepartmentCode == WorkflowConstants.DeptPqln);
 
-                ClassifyRow(row, onTimeOriginated, overdueUnpaidOriginated, overduePaidOriginated);
+                foreach (var item in pqlnItems)
+                {
+                    var row = BuildOriginatedRow(
+                        detail,
+                        item,
+                        WorkflowConstants.DeptPqln,
+                        detail.PqlnReceiverName ?? "Chưa phân công PQLN",
+                        WorkflowConstants.DeptPdv,
+                        detail.PdvReceiverName ?? "Chờ PDV tiếp nhận",
+                        item.IsVerifiedByPdv,
+                        item.PdvVerifiedAt);
+
+                    if (row.IsPaid)
+                        paidOriginated.Add(row);
+                    else
+                        unpaidOriginated.Add(row);
+                }
             }
         }
 
         var orderedReceivedDocs = receivedDocs
-            .OrderByDescending(x => x.UnpaidPkhItems > 0)
-            .ThenByDescending(x => x.IsOverdue)
-            .ThenBy(x => x.DueDate)
+            .OrderByDescending(x => x.UnpaidPkhQuantity > 0)
+            .ThenByDescending(x => x.IssueDate)
+            .ThenBy(x => x.DocumentNumber)
             .ToList();
 
         var receivedReport = new PqlnReceivedReportDto(
             orderedReceivedDocs.Count,
             orderedReceivedDocs.Sum(x => x.TotalPkhItems),
-            orderedReceivedDocs.Sum(x => x.PaidPkhItems),
-            orderedReceivedDocs.Sum(x => x.UnpaidPkhItems),
+            orderedReceivedDocs.Sum(x => x.TotalPkhQuantity),
+            orderedReceivedDocs.Sum(x => x.PaidPkhQuantity),
+            orderedReceivedDocs.Sum(x => x.UnpaidPkhQuantity),
             orderedReceivedDocs);
 
         var originatedReport = BuildOriginatedReport(
             WorkflowConstants.DeptPqln,
-            onTimeOriginated,
-            overdueUnpaidOriginated,
-            overduePaidOriginated);
+            unpaidOriginated,
+            paidOriginated);
 
         return new SupPqlnFullReportDto(receivedReport, originatedReport);
     }
@@ -177,14 +183,15 @@ public class SupReportService : ISupReportService
     public async Task<SupPdvFullReportDto> GetPdvSupReportAsync(Guid currentUserId)
     {
         var docs = await _docService.GetAllAsync(null, null, null, currentUserId);
-        var todayVn = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
 
-        var pdvDocs = docs.Where(d => d.Status is
-            WorkflowConstants.StatusNames.PdvPendingReceive or
-            WorkflowConstants.StatusNames.PdvReceived or
-            WorkflowConstants.StatusNames.PdvEntryPosted or
-            WorkflowConstants.StatusNames.PdvEntryApproved or
-            WorkflowConstants.StatusNames.Completed).ToList();
+        var pdvDocs = docs.Where(d =>
+            d.WorkflowType != WorkflowConstants.WorkflowPkhPqln &&
+            d.Status is
+                WorkflowConstants.StatusNames.PdvPendingReceive or
+                WorkflowConstants.StatusNames.PdvReceived or
+                WorkflowConstants.StatusNames.PdvEntryPosted or
+                WorkflowConstants.StatusNames.PdvEntryApproved or
+                WorkflowConstants.StatusNames.Completed).ToList();
 
         var summaryRows = new List<PdvDocumentSummaryRow>();
         var allSalesRows = new List<SupDebtItemReportRow>();
@@ -198,16 +205,17 @@ public class SupReportService : ISupReportService
             var isDirectPdv = detail.WorkflowType == WorkflowConstants.WorkflowDirectPdv;
             var pdvReceiver = detail.PdvReceiverName ?? "Chờ PDV tiếp nhận";
 
-            // 1. Chứng từ nợ của Khối bán hàng (KHDN, KHBL, PGD LLQ, PGD Cửa Đông)
             var salesItemRows = detail.DebtItems
                 .Where(i => WorkflowConstants.IsSalesDept(i.SourceDepartmentCode ?? detail.OriginDepartmentCode ?? WorkflowConstants.DeptPkh))
                 .Select(item =>
                 {
                     var srcCode = item.SourceDepartmentCode ?? detail.OriginDepartmentCode ?? WorkflowConstants.DeptPkh;
-                    var isVerified = isDirectPdv ? item.IsVerifiedByPdv : item.IsVerifiedByPqln;
-                    var verifiedAt = isDirectPdv ? item.PdvVerifiedAt : item.PqlnVerifiedAt;
-                    var targetDept = isDirectPdv ? WorkflowConstants.DeptPdv : WorkflowConstants.DeptPqln;
-                    var targetHandler = isDirectPdv
+                    var targetCode = ResolveTargetDept(item, detail.WorkflowType);
+                    var isPdvTarget = targetCode == WorkflowConstants.DeptPdv;
+                    var isVerified = isPdvTarget ? item.IsVerifiedByPdv : item.IsVerifiedByPqln;
+                    var verifiedAt = isPdvTarget ? item.PdvVerifiedAt : item.PqlnVerifiedAt;
+                    var targetDept = isPdvTarget ? WorkflowConstants.DeptPdv : WorkflowConstants.DeptPqln;
+                    var targetHandler = isPdvTarget
                         ? pdvReceiver
                         : (detail.PqlnReceiverName ?? "Chờ PQLN tiếp nhận");
 
@@ -219,12 +227,10 @@ public class SupReportService : ISupReportService
                         targetDept,
                         targetHandler,
                         isVerified,
-                        verifiedAt,
-                        todayVn);
+                        verifiedAt);
                 })
                 .ToList();
 
-            // 2. Chứng từ nợ của PQLN
             var pqlnItemRows = detail.DebtItems
                 .Where(i => i.SourceDepartmentCode == WorkflowConstants.DeptPqln)
                 .Select(item => BuildOriginatedRow(
@@ -235,26 +241,19 @@ public class SupReportService : ISupReportService
                     WorkflowConstants.DeptPdv,
                     pdvReceiver,
                     item.IsVerifiedByPdv,
-                    item.PdvVerifiedAt,
-                    todayVn))
+                    item.PdvVerifiedAt))
                 .ToList();
 
             allSalesRows.AddRange(salesItemRows);
             allPqlnRows.AddRange(pqlnItemRows);
 
-            var salesPaid = salesItemRows.Count(x => x.IsPaid);
-            var salesUnpaid = salesItemRows.Count - salesPaid;
-            var pqlnPaid = pqlnItemRows.Count(x => x.IsPaid);
-            var pqlnUnpaid = pqlnItemRows.Count - pqlnPaid;
-            var totalUnpaid = salesUnpaid + pqlnUnpaid;
+            var salesTotalQty = salesItemRows.Sum(x => x.Quantity);
+            var salesPaidQty = salesItemRows.Where(x => x.IsPaid).Sum(x => x.Quantity);
+            var salesUnpaidQty = salesTotalQty - salesPaidQty;
 
-            var isDocOverdue = false;
-            var overdueDays = 0;
-            if (DateOnly.TryParse(detail.DueDate, out var dueDate) && totalUnpaid > 0 && todayVn > dueDate)
-            {
-                isDocOverdue = true;
-                overdueDays = todayVn.DayNumber - dueDate.DayNumber;
-            }
+            var pqlnTotalQty = pqlnItemRows.Sum(x => x.Quantity);
+            var pqlnPaidQty = pqlnItemRows.Where(x => x.IsPaid).Sum(x => x.Quantity);
+            var pqlnUnpaidQty = pqlnTotalQty - pqlnPaidQty;
 
             var creatorDisplay = !string.IsNullOrWhiteSpace(detail.OriginDepartmentCode)
                 ? $"{detail.CreatedByUserName ?? "—"} ({detail.OriginDepartmentCode})"
@@ -268,59 +267,66 @@ public class SupReportService : ISupReportService
                 detail.CustomerType,
                 detail.WorkflowType,
                 detail.Status,
-                detail.DueDate,
-                isDocOverdue,
-                overdueDays,
+                detail.IssueDate,
                 creatorDisplay,
                 isDirectPdv ? "— (Chuyển thẳng)" : (detail.PqlnReceiverName ?? "—"),
                 pdvReceiver,
-                salesItemRows.Count,
-                salesPaid,
-                salesUnpaid,
-                pqlnItemRows.Count,
-                pqlnPaid,
-                pqlnUnpaid));
+                salesTotalQty,
+                salesPaidQty,
+                salesUnpaidQty,
+                pqlnTotalQty,
+                pqlnPaidQty,
+                pqlnUnpaidQty));
         }
 
         var orderedSummaries = summaryRows
-            .OrderByDescending(x => (x.PkhUnpaidItems + x.PqlnUnpaidItems) > 0)
-            .ThenByDescending(x => x.IsOverdue)
-            .ThenByDescending(x => x.OverdueDays)
-            .ThenBy(x => x.DueDate)
+            .OrderByDescending(x => (x.PkhUnpaidQuantity + x.PqlnUnpaidQuantity) > 0)
+            .ThenByDescending(x => x.IssueDate)
             .ThenBy(x => x.DocumentNumber)
             .ToList();
 
         var orderedSales = allSalesRows
             .OrderBy(x => x.IsPaid)
-            .ThenByDescending(x => x.IsOverdue)
-            .ThenByDescending(x => x.OverdueDays)
-            .ThenBy(x => x.DueDate)
+            .ThenByDescending(x => x.IsSupplemented)
+            .ThenByDescending(x => x.IssueDate)
             .ThenBy(x => x.DocumentNumber)
             .ToList();
 
         var orderedPqln = allPqlnRows
             .OrderBy(x => x.IsPaid)
-            .ThenByDescending(x => x.IsOverdue)
-            .ThenByDescending(x => x.OverdueDays)
-            .ThenBy(x => x.DueDate)
+            .ThenByDescending(x => x.IsSupplemented)
+            .ThenByDescending(x => x.IssueDate)
             .ThenBy(x => x.DocumentNumber)
             .ToList();
 
-        var docsWithUnpaid = orderedSummaries.Count(x => (x.PkhUnpaidItems + x.PqlnUnpaidItems) > 0);
+        var docsWithUnpaid = orderedSummaries.Count(x => (x.PkhUnpaidQuantity + x.PqlnUnpaidQuantity) > 0);
 
         return new SupPdvFullReportDto(
             orderedSummaries.Count,
             docsWithUnpaid,
             orderedSummaries.Count - docsWithUnpaid,
-            orderedSales.Count,
-            orderedSales.Count(x => x.IsPaid),
-            orderedSales.Count(x => !x.IsPaid),
-            orderedPqln.Count,
-            orderedPqln.Count(x => x.IsPaid),
-            orderedPqln.Count(x => !x.IsPaid),
+            orderedSales.Sum(x => x.Quantity),
+            orderedSales.Where(x => x.IsPaid).Sum(x => x.Quantity),
+            orderedSales.Where(x => !x.IsPaid).Sum(x => x.Quantity),
+            orderedPqln.Sum(x => x.Quantity),
+            orderedPqln.Where(x => x.IsPaid).Sum(x => x.Quantity),
+            orderedPqln.Where(x => !x.IsPaid).Sum(x => x.Quantity),
             orderedSummaries,
             orderedSales,
             orderedPqln);
+    }
+
+    private static string ResolveTargetDept(DebtItemDto item, string workflowType)
+    {
+        if (workflowType == WorkflowConstants.WorkflowDirectPdv)
+            return WorkflowConstants.DeptPdv;
+        if (workflowType == WorkflowConstants.WorkflowPkhPqln)
+            return WorkflowConstants.DeptPqln;
+        if (!string.IsNullOrWhiteSpace(item.TargetDepartmentCode))
+            return item.TargetDepartmentCode.Trim().ToUpperInvariant();
+        if (string.Equals(item.SourceDepartmentCode, WorkflowConstants.DeptPqln, StringComparison.OrdinalIgnoreCase))
+            return WorkflowConstants.DeptPdv;
+        return WorkflowConstants.DeptPqln;
     }
 
     private static SupDebtItemReportRow BuildOriginatedRow(
@@ -331,36 +337,10 @@ public class SupReportService : ISupReportService
         string owedToDept,
         string owedToHandler,
         bool isVerified,
-        DateTime? verifiedAt,
-        DateOnly todayVn)
+        DateTime? verifiedAt)
     {
         var isPaid = item.IsSupplemented && isVerified;
-        var hasDue = DateOnly.TryParse(detail.DueDate, out var dueDate);
-
-        bool isOverdue = false;
-        int overdueDays = 0;
-
-        if (hasDue)
-        {
-            if (!isPaid)
-            {
-                if (todayVn > dueDate)
-                {
-                    isOverdue = true;
-                    overdueDays = todayVn.DayNumber - dueDate.DayNumber;
-                }
-            }
-            else
-            {
-                var completedUtc = verifiedAt ?? item.SupplementedAt ?? DateTime.UtcNow;
-                var completedDateVn = DateOnly.FromDateTime(completedUtc.AddHours(7));
-                if (completedDateVn > dueDate)
-                {
-                    isOverdue = true;
-                    overdueDays = completedDateVn.DayNumber - dueDate.DayNumber;
-                }
-            }
-        }
+        var qty = Math.Max(1, item.Quantity);
 
         return new SupDebtItemReportRow(
             detail.Id,
@@ -370,9 +350,10 @@ public class SupReportService : ISupReportService
             detail.CustomerType,
             detail.WorkflowType,
             detail.Status,
-            detail.DueDate,
+            detail.IssueDate,
             item.Id,
             item.ItemName,
+            qty,
             sourceDept,
             createdByName,
             owedToDept,
@@ -381,43 +362,38 @@ public class SupReportService : ISupReportService
             item.SupplementedAt,
             isVerified,
             verifiedAt,
-            isPaid,
-            isOverdue,
-            overdueDays);
-    }
-
-    private static void ClassifyRow(
-        SupDebtItemReportRow row,
-        List<SupDebtItemReportRow> onTime,
-        List<SupDebtItemReportRow> overdueUnpaid,
-        List<SupDebtItemReportRow> overduePaid)
-    {
-        if (!row.IsOverdue)
-            onTime.Add(row);
-        else if (!row.IsPaid)
-            overdueUnpaid.Add(row);
-        else
-            overduePaid.Add(row);
+            isPaid);
     }
 
     private static SupOriginatedDebtReportDto BuildOriginatedReport(
         string deptCode,
-        List<SupDebtItemReportRow> onTime,
-        List<SupDebtItemReportRow> overdueUnpaid,
-        List<SupDebtItemReportRow> overduePaid)
+        List<SupDebtItemReportRow> unpaidItems,
+        List<SupDebtItemReportRow> paidItems)
     {
-        var orderedOnTime = onTime.OrderBy(x => x.DueDate).ThenBy(x => x.DocumentNumber).ToList();
-        var orderedUnpaid = overdueUnpaid.OrderByDescending(x => x.OverdueDays).ThenBy(x => x.DocumentNumber).ToList();
-        var orderedPaid = overduePaid.OrderByDescending(x => x.OverdueDays).ThenBy(x => x.DocumentNumber).ToList();
+        var orderedUnpaid = unpaidItems
+            .OrderByDescending(x => x.IsSupplemented)
+            .ThenByDescending(x => x.IssueDate)
+            .ThenBy(x => x.DocumentNumber)
+            .ToList();
+
+        var orderedPaid = paidItems
+            .OrderByDescending(x => x.VerifiedAt)
+            .ThenBy(x => x.DocumentNumber)
+            .ToList();
+
+        var pendingVerify = orderedUnpaid.Where(x => x.IsSupplemented).ToList();
+        var notSupplemented = orderedUnpaid.Where(x => !x.IsSupplemented).ToList();
 
         return new SupOriginatedDebtReportDto(
             deptCode,
-            orderedOnTime.Count + orderedUnpaid.Count + orderedPaid.Count,
-            orderedOnTime.Count,
             orderedUnpaid.Count + orderedPaid.Count,
-            orderedUnpaid.Count,
+            orderedUnpaid.Sum(x => x.Quantity) + orderedPaid.Sum(x => x.Quantity),
             orderedPaid.Count,
-            orderedOnTime,
+            orderedPaid.Sum(x => x.Quantity),
+            pendingVerify.Count,
+            pendingVerify.Sum(x => x.Quantity),
+            notSupplemented.Count,
+            notSupplemented.Sum(x => x.Quantity),
             orderedUnpaid,
             orderedPaid);
     }
