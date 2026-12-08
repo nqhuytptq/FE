@@ -286,4 +286,6 @@ public class DebtDocumentService(
     public Task ReturnByCodeAsync(Guid id, string toDepartmentCode, string? n, Guid u) => workflow.ReturnByCodeAsync(id, toDepartmentCode, n, u);
     public Task ResubmitPkhAsync(Guid id, string? n, Guid u) => workflow.ResubmitPkhAsync(id, n, u);
     public Task RejectSupplementItemAsync(Guid documentId, Guid itemId, RejectSupplementItemRequest request, Guid userId) => itemsService.RejectSupplementItemAsync(documentId, itemId, request, userId);
+    public Task ReassignReceiverAsync(Guid id, Guid newReceiverId, string targetDepartmentCode, string? reason, Guid u)
+        => workflow.ReassignReceiverAsync(id, newReceiverId, targetDepartmentCode, reason, u);
 }

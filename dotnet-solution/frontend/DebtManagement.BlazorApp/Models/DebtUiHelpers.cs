@@ -45,6 +45,11 @@ public static class DebtUiHelpers
         RoleAdmin => "Quản trị viên",
         _ => role ?? ""
     };
+    public static string CirculationActionLabel(string? action) => action switch
+    {
+        "ReceiverReassigned" => "Đổi cán bộ tiếp nhận",
+        _ => ""
+    };
 
     public static DateTime ToVnTime(DateTime dt) =>
         dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime().AddHours(7) : dt.AddHours(7);

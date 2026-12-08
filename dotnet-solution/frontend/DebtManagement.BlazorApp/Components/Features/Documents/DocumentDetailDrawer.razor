@@ -4,6 +4,7 @@
 @using static DebtManagement.Shared.Constants.WorkflowConstants
 @inject BlazorSession Session
 @inject IDebtDocumentService DocService
+@inject IUserService UserService
 
 @if (selected != null)
 {
@@ -188,14 +189,36 @@
                         </div>
                         @if (!IsDirectPdv)
                         {
-                            <div class="col-md-6">
-                                <span class="text-muted">PQLN xử lý:</span> <b>@(selected.PqlnReceiverName ?? "Chưa nhận")</b>
+                            <div class="col-md-6 d-flex align-items-center flex-wrap gap-1">
+                                <span class="text-muted">PQLN xử lý:</span>
+                                <b>@(selected.PqlnReceiverName ?? "Chưa nhận")</b>
+                                @if (CanReassignPqln)
+                                {
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-success py-0 px-2 ms-1"
+                                            style="font-size: 11.5px; border-radius: 6px;"
+                                            title="Đổi nhân viên PQLN tiếp nhận"
+                                            @onclick='() => OpenReassignModalAsync("PQLN")'>
+                                        <i class="fa-solid fa-user-pen me-1"></i>Đổi người nhận
+                                    </button>
+                                }
                             </div>
                         }
                         @if (!IsPkhPqln)
                         {
-                            <div class="col-md-6">
-                                <span class="text-muted">PDV xử lý:</span> <b>@(selected.PdvReceiverName ?? "Chưa nhận")</b>
+                            <div class="col-md-6 d-flex align-items-center flex-wrap gap-1">
+                                <span class="text-muted">PDV xử lý:</span>
+                                <b>@(selected.PdvReceiverName ?? "Chưa nhận")</b>
+                                @if (CanReassignPdv)
+                                {
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-success py-0 px-2 ms-1"
+                                            style="font-size: 11.5px; border-radius: 6px;"
+                                            title="Đổi nhân viên PDV tiếp nhận"
+                                            @onclick='() => OpenReassignModalAsync("PDV")'>
+                                        <i class="fa-solid fa-user-pen me-1"></i>Đổi người nhận
+                                    </button>
+                                }
                             </div>
                         }
                     </div>
@@ -770,6 +793,102 @@
             </div>
         </div>
     </div>
+
+    @if (showReassignModal)
+    {
+        <div class="modal-backdrop fade show" style="z-index: 1060;"></div>
+        <div class="modal fade show d-block" tabindex="-1" style="z-index: 1065;" @onclick="CloseReassignModal">
+            <div class="modal-dialog modal-dialog-centered" @onclick:stopPropagation="true">
+                <div class="modal-content border-0 shadow-lg rounded-4">
+                    <div class="modal-header border-bottom-0 pt-4 px-4 pb-1">
+                        <h6 class="modal-title fw-bold" style="color: #006837;">
+                            <i class="fa-solid fa-user-pen me-2"></i>
+                            Thay đổi cán bộ tiếp nhận (@reassignDeptCode)
+                        </h6>
+                        <button type="button" class="btn-close" @onclick="CloseReassignModal" disabled="@isSubmitting"></button>
+                    </div>
+
+                    <div class="modal-body px-4 py-3">
+                        @if (!string.IsNullOrEmpty(reassignModalError))
+                        {
+                            <div class="alert alert-danger py-2 px-3 small rounded-3 mb-3">@reassignModalError</div>
+                        }
+
+                        <div class="p-2 px-3 rounded-3 mb-3 small" style="background: #f8fafc; border: 1px solid #e2e8f0;">
+                            Cán bộ đang tiếp nhận:
+                            <strong>@(reassignDeptCode == "PQLN" ? selected.PqlnReceiverName : selected.PdvReceiverName)</strong>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold small">
+                                Nhân viên tiếp nhận thay thế <span class="text-danger">*</span>
+                            </label>
+                            <select class="form-select" @bind="selectedNewReceiverId" disabled="@isSubmitting">
+                                <option value="">-- Chọn nhân viên (staff) phòng @reassignDeptCode --</option>
+                                @foreach (var staff in candidateReceivers)
+                                {
+                                    <option value="@staff.Id">@staff.Name (@staff.Email)</option>
+                                }
+                            </select>
+                            @if (candidateReceivers.Count == 0)
+                            {
+                                <div class="form-text text-warning">
+                                    Không còn nhân viên (staff) đang hoạt động nào khác trong phòng @reassignDeptCode.
+                                </div>
+                            }
+                        </div>
+
+                        <div class="mb-2">
+                            <label class="form-label fw-semibold small">
+                                Lý do điều chuyển <span class="text-danger">*</span>
+                            </label>
+                            <div class="d-flex flex-wrap gap-1 mb-2">
+                                <button type="button" class="btn btn-sm btn-light border py-0 px-2" style="font-size: 12px;"
+                                        @onclick='() => reassignReason = "Cán bộ đang nhận nghỉ phép đột xuất"'>
+                                    Nghỉ phép đột xuất
+                                </button>
+                                <button type="button" class="btn btn-sm btn-light border py-0 px-2" style="font-size: 12px;"
+                                        @onclick='() => reassignReason = "Cán bộ đi công tác / đào tạo"'>
+                                    Đi công tác
+                                </button>
+                                <button type="button" class="btn btn-sm btn-light border py-0 px-2" style="font-size: 12px;"
+                                        @onclick='() => reassignReason = "Điều phối cân đối khối lượng hồ sơ"'>
+                                    Điều phối công việc
+                                </button>
+                            </div>
+                            <textarea class="form-control"
+                                      rows="2"
+                                      placeholder="Nhập lý do thay đổi cán bộ tiếp nhận..."
+                                      @bind="reassignReason"
+                                      disabled="@isSubmitting"></textarea>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer border-top-0 pt-0 pb-4 px-4">
+                        <button type="button" class="btn btn-light px-3" @onclick="CloseReassignModal" disabled="@isSubmitting">
+                            Hủy
+                        </button>
+                        <button type="button"
+                                class="btn text-white fw-semibold px-4"
+                                style="background-color: #006837;"
+                                disabled="@(isSubmitting || candidateReceivers.Count == 0)"
+                                @onclick="ConfirmReassignAsync">
+                            @if (isSubmitting)
+                            {
+                                <span class="spinner-border spinner-border-sm me-2"></span>
+                                <span>Đang lưu...</span>
+                            }
+                            else
+                            {
+                                <i class="fa-solid fa-check me-2"></i>
+                                <span>Xác nhận đổi</span>
+                            }
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
 }
 
 @code {
@@ -811,6 +930,34 @@
     // Kịch bản B: Từ chối chứng từ bổ sung
     Guid? rejectingItemId;
     string rejectItemReason = "";
+
+    // Điều chuyển cán bộ tiếp nhận
+    bool showReassignModal;
+    string reassignDeptCode = "";
+    string selectedNewReceiverId = "";
+    string reassignReason = "";
+    string? reassignModalError;
+    List<AppUserDto> candidateReceivers = new();
+
+    bool CanReassignPqln => selected != null
+        && Session.CurrentUser != null
+        && (R(RoleAdmin) || (R(RoleManager) && Dept == "PQLN"))
+        && !IsDirectPdv
+        && selected.PqlnReceiverId != null
+        && St != "Completed"
+        && (St is "PqlnReceived" or "PqlnPendingSup" or "ReturnedToPqln" or "PqlnApproved"
+            || (St is "PdvPendingReceive" or "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved"
+                && selected.HasDebtDocuments
+                && selected.DebtItems.Any(x => !IsItemDone(x, selected.WorkflowType)
+                    && (string.Equals(x.SourceDepartmentCode, "PQLN", StringComparison.OrdinalIgnoreCase)
+                        || GetItemTargetCode(x, selected.WorkflowType) == "PQLN"))));
+
+    bool CanReassignPdv => selected != null
+        && Session.CurrentUser != null
+        && (R(RoleAdmin) || (R(RoleManager) && Dept == "PDV"))
+        && !IsPkhPqln
+        && selected.PdvReceiverId != null
+        && St is "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved";
 
     record ReturnTargetOption(string Code, string Label);
 
@@ -1035,6 +1182,7 @@
             CancelEditItem();
             CancelReturnPanel();
             CancelRejectItem();
+            CloseReassignModal();
             actionMessage = null;
             actionError = null;
         }
@@ -1049,6 +1197,7 @@
         CancelEditItem();
         CancelReturnPanel();
         CancelRejectItem();
+        CloseReassignModal();
         approvalNote = "";
         suppIds.Clear();
         verifyIds.Clear();
@@ -1080,6 +1229,8 @@
     string FormatHistoryActionLabel(CirculationHistoryDto h)
     {
         var note = (h.Notes ?? "").ToLower();
+        if (h.Action == "ReceiverReassigned" || note.StartsWith("đổi cán bộ tiếp nhận"))
+            return "Đổi cán bộ tiếp nhận";
         if (note.Contains("từ chối chứng từ")) return "Từ chối chứng từ";
         if (note.Contains("trả lại hồ sơ") || h.Action == "Returned") return "Trả lại hồ sơ";
         if (note.Contains("gửi lại sup")) return $"{OriginCode} gửi lại";
@@ -1103,6 +1254,10 @@
 
     string FormatHistoryDeptFlow(CirculationHistoryDto h)
     {
+        var note = (h.Notes ?? "").Trim().ToLower();
+        if (h.Action == "ReceiverReassigned")
+            return note.Contains("pqln") ? "Phòng Quản lý nợ" : "Phòng Dịch vụ khách hàng";
+
         if (h.FromDepartmentId.HasValue && h.ToDepartmentId.HasValue && h.FromDepartmentId != h.ToDepartmentId
             && !string.IsNullOrWhiteSpace(h.FromDepartmentName) && !string.IsNullOrWhiteSpace(h.ToDepartmentName))
         {
@@ -1110,7 +1265,6 @@
         }
 
         var originDisplayName = selected?.OriginDepartmentName ?? GetDepartmentDisplayName(OriginCode);
-        var note = (h.Notes ?? "").Trim().ToLower();
 
         if (note.Contains("khởi tạo")) return originDisplayName;
 
@@ -1176,6 +1330,61 @@
         }
 
         return originDisplayName;
+    }
+
+    async Task OpenReassignModalAsync(string deptCode)
+    {
+        if (selected == null) return;
+        reassignDeptCode = deptCode;
+        selectedNewReceiverId = "";
+        reassignReason = "";
+        reassignModalError = null;
+
+        var currentReceiverId = deptCode == "PQLN" ? selected.PqlnReceiverId : selected.PdvReceiverId;
+        var allUsers = await UserService.GetAllAsync();
+        candidateReceivers = allUsers
+            .Where(u => u.IsActive
+                     && string.Equals(u.DepartmentCode, deptCode, StringComparison.OrdinalIgnoreCase)
+                     && string.Equals(u.Role, RoleStaff, StringComparison.OrdinalIgnoreCase)
+                     && u.Id != currentReceiverId)
+            .OrderBy(u => u.Name)
+            .ToList();
+
+        showReassignModal = true;
+    }
+
+    void CloseReassignModal()
+    {
+        showReassignModal = false;
+        reassignModalError = null;
+        reassignReason = "";
+        selectedNewReceiverId = "";
+    }
+
+    async Task ConfirmReassignAsync()
+    {
+        if (selected == null || Session.CurrentUser == null) return;
+        reassignModalError = null;
+
+        if (!Guid.TryParse(selectedNewReceiverId, out var newReceiverGuid))
+        {
+            reassignModalError = "Vui lòng chọn nhân viên tiếp nhận thay thế.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(reassignReason))
+        {
+            reassignModalError = "Vui lòng nhập lý do điều chuyển.";
+            return;
+        }
+
+        var reasonText = reassignReason.Trim();
+        var targetCode = reassignDeptCode;
+
+        await Act(async () =>
+        {
+            await DocService.ReassignReceiverAsync(selected.Id, newReceiverGuid, targetCode, reasonText, Session.CurrentUser.Id);
+            CloseReassignModal();
+        });
     }
 
     void StartEditDocInfo()

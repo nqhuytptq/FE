@@ -352,7 +352,131 @@ public class DebtWorkflowService(
             ?? throw new InvalidOperationException("Phòng ban đích không tồn tại.");
         await ReturnByCodeAsync(id, targetDept.Code, n, u);
     }
+    public async Task ReassignReceiverAsync(Guid id, Guid newReceiverId, string targetDepartmentCode, string? reason, Guid u)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new InvalidOperationException("Vui lòng nhập lý do thay đổi cán bộ tiếp nhận.");
 
+        var (actor, actorDept) = await GetActorAsync(users, departments, u);
+        var targetCode = targetDepartmentCode.Trim().ToUpperInvariant();
+        if (targetCode is not ("PQLN" or "PDV"))
+            throw new InvalidOperationException("Chỉ hỗ trợ đổi cán bộ tiếp nhận tại phòng PQLN hoặc PDV.");
+
+        // a. Kiểm tra phân quyền: Chỉ SUP (manager) thuộc đúng phòng tiếp nhận hoặc Admin
+        var isAdmin = string.Equals(actor.Role, WorkflowConstants.RoleAdmin, StringComparison.OrdinalIgnoreCase);
+        var isDeptSup = string.Equals(actor.Role, WorkflowConstants.RoleManager, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(actorDept?.Code, targetCode, StringComparison.OrdinalIgnoreCase);
+
+        if (!isAdmin && !isDeptSup)
+            throw new UnauthorizedAccessException($"Chỉ LĐP (SUP) phòng {targetCode} hoặc Quản trị viên mới có quyền đổi cán bộ tiếp nhận.");
+
+        var d = await docs.GetDetailByIdAsync(id)
+            ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
+
+        if (d.Status == DocumentStatus.Completed)
+            throw new InvalidOperationException("Hồ sơ đã hoàn tất, không thể thay đổi cán bộ tiếp nhận.");
+
+        var wf = NormalizeWorkflowType(d.WorkflowType);
+        if (targetCode == "PQLN" && wf == WorkflowDirectPdv)
+            throw new InvalidOperationException("Hồ sơ luồng chuyển thẳng PDV không đi qua PQLN.");
+        if (targetCode == "PDV" && wf == WorkflowPkhPqln)
+            throw new InvalidOperationException("Hồ sơ luồng PKH - PQLN không đi qua PDV.");
+
+        var targetDept = await departments.GetByCodeAsync(targetCode)
+            ?? throw new InvalidOperationException($"Không tìm thấy phòng ban {targetCode}.");
+
+        // b. Kiểm tra điều kiện trạng thái hồ sơ được phép đổi
+        if (targetCode == "PQLN")
+        {
+            if (d.PqlnReceiverId == null)
+                throw new InvalidOperationException("Hồ sơ chưa có cán bộ PQLN tiếp nhận để thay đổi.");
+
+            var isDirectPqlnStage = d.Status is DocumentStatus.PqlnReceived
+                or DocumentStatus.PqlnPendingSup
+                or DocumentStatus.ReturnedToPqln
+                or DocumentStatus.PqlnApproved;
+
+            var pkh = await departments.GetByCodeAsync("PKH");
+            var pqln = await departments.GetByCodeAsync("PQLN");
+            var pdv = await departments.GetByCodeAsync("PDV");
+
+            var isForwardedWithPendingPqlnDebt = d.Status is DocumentStatus.PdvPendingReceive
+                or DocumentStatus.PdvReceived
+                or DocumentStatus.PdvEntryPosted
+                or DocumentStatus.PdvEntryApproved
+                && d.HasDebtDocuments
+                && d.DebtItems.Any(x => !IsItemCompleted(x, d.WorkflowType, pkh?.Id, pqln?.Id, pdv?.Id) && !x.IsVerifiedByPqln);
+
+            if (!isDirectPqlnStage && !isForwardedWithPendingPqlnDebt)
+                throw new InvalidOperationException("Trạng thái hồ sơ hiện tại không cho phép thay đổi cán bộ tiếp nhận PQLN.");
+        }
+        else
+        {
+            if (d.PdvReceiverId == null)
+                throw new InvalidOperationException("Hồ sơ chưa có cán bộ PDV tiếp nhận để thay đổi.");
+
+            var isAllowedPdvStage = d.Status is DocumentStatus.PdvReceived
+                or DocumentStatus.PdvEntryPosted
+                or DocumentStatus.PdvEntryApproved;
+
+            if (!isAllowedPdvStage)
+                throw new InvalidOperationException("Trạng thái hồ sơ hiện tại không cho phép thay đổi cán bộ tiếp nhận PDV.");
+        }
+
+        // a. Kiểm tra nhân sự thay thế: IsActive == true, đúng phòng ban, Role == staff, khác người hiện tại
+        var newReceiver = await users.GetByIdAsync(newReceiverId)
+            ?? throw new InvalidOperationException("Cán bộ được chọn không tồn tại.");
+
+        if (!newReceiver.IsActive)
+            throw new InvalidOperationException("Tài khoản cán bộ được chọn đang bị khóa.");
+
+        if (newReceiver.DepartmentId != targetDept.Id)
+            throw new InvalidOperationException($"Cán bộ được chọn không thuộc phòng {targetCode}.");
+
+        if (!string.Equals(newReceiver.Role, WorkflowConstants.RoleStaff, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Chỉ được phép chọn nhân viên (staff) trong phòng để tiếp nhận thay.");
+
+        // c. Bảo toàn mốc thời gian tiếp nhận & thông tin đi bút toán gốc
+        // c. Bảo toàn mốc thời gian tiếp nhận & thông tin đi bút toán gốc
+        string oldReceiverName;
+        if (targetCode == "PQLN")
+        {
+            var currentReceiverId = d.PqlnReceiverId
+                ?? throw new InvalidOperationException("Hồ sơ chưa có cán bộ PQLN tiếp nhận để thay đổi.");
+
+            if (currentReceiverId == newReceiver.Id)
+                throw new InvalidOperationException("Cán bộ được chọn đang là người tiếp nhận hồ sơ này.");
+
+            oldReceiverName = d.PqlnReceiver?.Name
+                ?? (await users.GetByIdAsync(currentReceiverId))?.Name
+                ?? "Chưa rõ";
+
+            d.PqlnReceiverId = newReceiver.Id;
+            d.PqlnReceiver = newReceiver;
+            // Giữ nguyên d.PqlnReceivedAt
+        }
+        else
+        {
+            var currentReceiverId = d.PdvReceiverId
+                ?? throw new InvalidOperationException("Hồ sơ chưa có cán bộ PDV tiếp nhận để thay đổi.");
+
+            if (currentReceiverId == newReceiver.Id)
+                throw new InvalidOperationException("Cán bộ được chọn đang là người tiếp nhận hồ sơ này.");
+
+            oldReceiverName = d.PdvReceiver?.Name
+                ?? (await users.GetByIdAsync(currentReceiverId))?.Name
+                ?? "Chưa rõ";
+
+            d.PdvReceiverId = newReceiver.Id;
+            d.PdvReceiver = newReceiver;
+            // Giữ nguyên d.PdvReceivedAt, d.EntryPostedById, d.EntryPostedAt
+        }
+
+        await docs.UpdateAsync(d);
+
+        var historyNote = $"Đổi cán bộ tiếp nhận {targetCode} từ {oldReceiverName} sang {newReceiver.Name} — Lý do: {reason.Trim()}";
+        await audit.AddHistoryAsync(id, targetDept.Id, targetDept.Id, CirculationAction.ReceiverReassigned, d.Status, u, historyNote);
+    }
     public async Task ReturnByCodeAsync(Guid id, string toDepartmentCode, string? n, Guid u)
     {
         if (string.IsNullOrWhiteSpace(n))
@@ -469,4 +593,5 @@ public class DebtWorkflowService(
         var historyNote = $"[{actorLabel} → {targetDept.Code}] Trả lại hồ sơ: {reason}";
         await audit.AddHistoryAsync(id, fromDeptId, targetDept.Id, CirculationAction.Returned, d.Status, u, historyNote);
     }
+
 }

@@ -137,7 +137,19 @@ public class DebtDocumentsController(IDebtDocumentService service) : ControllerB
         catch (UnauthorizedAccessException ex) { return StatusCode(403, new { error = ex.Message }); }
         catch (Exception ex) { return BadRequest(new { error = ex.Message }); }
     }
+    [HttpPost("{id:guid}/reassign-receiver")]
+    public async Task<IActionResult> ReassignReceiver(Guid id, [FromBody] ReassignReceiverRequest request)
+    {
+        try
+        {
+            await service.ReassignReceiverAsync(id, request.NewReceiverId, request.TargetDepartmentCode, request.Reason, CurrentUserId);
+            return NoContent();
+        }
+        catch (UnauthorizedAccessException ex) { return StatusCode(403, new { error = ex.Message }); }
+        catch (Exception ex) { return BadRequest(new { error = ex.Message }); }
+    }
 }
 
 public record ReturnDocumentRequest(Guid ToDepartmentId, string? Notes);
 public record ReturnByCodeRequest(string ToDepartmentCode, string? Notes);
+public record ReassignReceiverRequest(Guid NewReceiverId, string TargetDepartmentCode, string? Reason);

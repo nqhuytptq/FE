@@ -28,6 +28,8 @@ public interface IDebtDocumentService
     Task ReturnAsync(Guid id, Guid toDepartmentId, string? notes, Guid userId);
     Task ReturnByCodeAsync(Guid id, string toDepartmentCode, string? notes, Guid userId);
     Task ResubmitPkhAsync(Guid id, string? notes, Guid userId);
+
+    Task ReassignReceiverAsync(Guid id, Guid newReceiverId, string targetDepartmentCode, string? reason, Guid u);
     Task RejectSupplementItemAsync(Guid documentId, Guid itemId, RejectSupplementItemRequest request, Guid userId);
     Task DeleteAsync(Guid id);
 }

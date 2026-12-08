@@ -14,6 +14,7 @@ public enum CirculationAction
     Completed,           // ĐÃ HOÀN TẤT
     Rejected,            // Từ chối
     Returned,            // Trả về
+    ReceiverReassigned,  // Chuyển người nhận
     Edited               // Chỉnh sửa hồ sơ/chứng từ nợ
 }
 
