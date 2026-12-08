@@ -1,0 +1,271 @@
+.vcb-auth-page {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    margin: 0;
+    padding: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #f3faf5 0%, #eaf6ee 50%, #f5fbf7 100%);
+    overflow-y: auto;
+    z-index: 10;
+}
+
+.vcb-auth-bg-waves {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.vcb-auth-card {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 1140px;
+    min-height: 620px;
+    display: flex;
+    background: #ffffff;
+    border-radius: 26px;
+    box-shadow: 0 28px 70px rgba(8, 66, 36, 0.14), 0 6px 20px rgba(8, 66, 36, 0.06);
+    overflow: hidden;
+}
+
+.vcb-auth-visual {
+    position: relative;
+    flex: 0 0 52%;
+    min-height: 620px;
+    background: #004d2c;
+    overflow: hidden;
+}
+
+.vcb-auth-visual-brand {
+    position: absolute;
+    top: 32px;
+    left: 36px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.vcb-auth-visual-logo {
+    height: 38px;
+    width: auto;
+    object-fit: contain;
+    display: block;
+}
+
+.vcb-auth-visual-brand-text {
+    color: #ffffff;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+}
+
+.vcb-auth-visual-scene {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.vcb-auth-form-pane {
+    position: relative;
+    flex: 1 1 48%;
+    background: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 48px 56px 48px 32px;
+}
+
+.vcb-auth-form-box {
+    width: 100%;
+    max-width: 410px;
+}
+
+.vcb-auth-logo {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin-bottom: 28px;
+}
+
+.vcb-auth-logo-img {
+    height: 74px;
+    width: auto;
+    max-width: 280px;
+    object-fit: contain;
+    display: block;
+}
+
+.vcb-auth-header {
+    margin-bottom: 26px;
+}
+
+.vcb-auth-system-tag {
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: #0a7a42;
+    background: #eef8f2;
+    border: 1px solid #ccebd8;
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 12px;
+}
+
+.vcb-auth-header h2 {
+    font-size: 28px;
+    font-weight: 700;
+    color: #006837;
+    margin: 0 0 8px 0;
+    letter-spacing: -0.4px;
+    outline: none;
+}
+
+.vcb-auth-header p {
+    font-size: 14.5px;
+    color: #6b7280;
+    margin: 0;
+    line-height: 1.5;
+}
+
+.vcb-auth-field-group {
+    margin-bottom: 18px;
+}
+
+.vcb-auth-field-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.vcb-auth-field-icon {
+    position: absolute;
+    left: 16px;
+    color: #6b7280;
+    font-size: 15.5px;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+}
+
+.vcb-auth-input {
+    width: 100%;
+    height: 52px;
+    padding: 0 16px 0 46px;
+    font-size: 15px;
+    color: #111827;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.vcb-auth-input:-webkit-autofill,
+.vcb-auth-input:-webkit-autofill:hover,
+.vcb-auth-input:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
+    -webkit-text-fill-color: #111827;
+}
+
+.vcb-auth-input::placeholder {
+    color: #9ca3af;
+}
+
+.vcb-auth-input:focus {
+    border-color: #0a7a42;
+    box-shadow: 0 0 0 3px rgba(10, 122, 66, 0.12);
+}
+
+.vcb-auth-input-pw {
+    padding-right: 46px;
+}
+
+.vcb-auth-pw-toggle {
+    position: absolute;
+    right: 14px;
+    background: transparent;
+    border: none;
+    color: #6b7280;
+    font-size: 15.5px;
+    padding: 4px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.vcb-auth-pw-toggle:hover {
+    color: #111827;
+}
+
+.vcb-auth-submit-btn {
+    width: 100%;
+    height: 52px;
+    margin-top: 10px;
+    border: none;
+    border-radius: 12px;
+    background: linear-gradient(90deg, #006837 0%, #2a9d3f 55%, #7ac143 100%);
+    color: #ffffff;
+    font-size: 16px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 10px 24px rgba(10, 122, 66, 0.25);
+    transition: transform 0.12s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.vcb-auth-submit-btn:hover:not(:disabled) {
+    filter: brightness(1.03);
+    box-shadow: 0 12px 28px rgba(10, 122, 66, 0.34);
+    transform: translateY(-1px);
+}
+
+.vcb-auth-submit-btn:active:not(:disabled) {
+    transform: translateY(0);
+}
+
+.vcb-auth-submit-btn:disabled {
+    opacity: 0.72;
+    cursor: not-allowed;
+}
+
+.vcb-auth-shield {
+    margin-top: 26px;
+    text-align: center;
+    color: #cbd5e1;
+    font-size: 19px;
+}
+
+@media (max-width: 960px) {
+    .vcb-auth-page {
+        padding: 20px;
+    }
+
+    .vcb-auth-card {
+        flex-direction: column;
+        max-width: 480px;
+        min-height: auto;
+    }
+
+    .vcb-auth-visual {
+        flex: none;
+        min-height: 200px;
+    }
+
+    .vcb-auth-form-pane {
+        padding: 36px 32px;
+    }
+}

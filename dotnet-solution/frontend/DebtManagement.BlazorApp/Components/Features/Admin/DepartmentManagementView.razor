@@ -1,0 +1,596 @@
+@using DebtManagement.Application.Interfaces
+@using DebtManagement.Domain.Entities
+@using DebtManagement.Shared.DTOs
+@using Microsoft.EntityFrameworkCore
+@using static DebtManagement.Shared.Constants.WorkflowConstants
+@using static DebtManagement.BlazorApp.Models.DebtUiHelpers
+
+@inject IDepartmentRepository DepartmentRepo
+@inject BlazorSession Session
+
+@if (!string.IsNullOrEmpty(deptSuccess))
+{
+    <div class="alert alert-success py-2 small mb-3 rounded-3 d-flex justify-content-between align-items-center">
+        <span><i class="fa-solid fa-circle-check me-2"></i>@deptSuccess</span>
+        <button type="button" class="btn-close btn-sm" @onclick="() => deptSuccess = null"></button>
+    </div>
+}
+@if (!string.IsNullOrEmpty(deptError))
+{
+    <div class="alert alert-danger py-2 small mb-3 rounded-3 d-flex justify-content-between align-items-center">
+        <span><i class="fa-solid fa-circle-exclamation me-2"></i>@deptError</span>
+        <button type="button" class="btn-close btn-sm" @onclick="() => deptError = null"></button>
+    </div>
+}
+
+<div class="vcb-surface mb-4" style="border-radius: 16px;">
+    @* Header *@
+    <div class="p-4 pb-3 d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div class="d-flex align-items-baseline gap-2">
+            <h5 class="fw-bold mb-0" style="font-size: 18px; color: #111827;">Danh sách phòng ban</h5>
+            <span class="text-muted fw-medium" style="font-size: 15px;">@allDepartments.Count</span>
+        </div>
+
+        <div class="d-flex align-items-center gap-2">
+            <button type="button"
+                    class="btn btn-sm bg-white border rounded-3 px-3 d-inline-flex align-items-center gap-2 fw-medium"
+                    style="height: 38px; font-size: 13.5px; color: #1f2937;"
+                    disabled="@isLoading"
+                    @onclick="LoadDepartmentsAsync">
+                <i class="fa-solid fa-rotate"></i>
+                <span>Tải lại</span>
+            </button>
+
+            <button type="button"
+                    class="vcb-btn-primary px-3 d-inline-flex align-items-center gap-1"
+                    style="height: 38px; font-size: 13.5px; border-radius: 10px;"
+                    @onclick="OpenCreateForm">
+                <span>+ Thêm phòng ban</span>
+            </button>
+        </div>
+    </div>
+
+    @* Thanh tìm kiếm *@
+    <div class="px-4 pb-3">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="vcb-input-wrap flex-grow-1" style="min-width: 260px; max-width: 460px;">
+                <span class="vcb-input-icon" style="font-size: 14px; color: #9ca3af;">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                </span>
+                <input class="vcb-input"
+                       style="height: 40px; font-size: 13.5px; border-radius: 12px;"
+                       @bind="searchKeyword"
+                       @bind:event="oninput"
+                       placeholder="Tìm mã phòng ban, tên phòng hoặc mô tả..." />
+            </div>
+        </div>
+    </div>
+
+    @* Bảng danh sách *@
+    <div class="table-responsive">
+        <table class="table vcb-table mb-0 align-middle">
+            <thead>
+                <tr style="background: #f9fafb; border-top: 1px solid #f1f3f5;">
+                    <th class="ps-4 text-muted fw-semibold" style="width: 65px; font-size: 12.5px; text-transform: none;">STT</th>
+                    <th class="text-muted fw-semibold" style="width: 160px; font-size: 12.5px; text-transform: none;">Mã phòng</th>
+                    <th class="text-muted fw-semibold" style="width: 280px; font-size: 12.5px; text-transform: none;">Tên phòng ban</th>
+                    <th class="text-muted fw-semibold" style="font-size: 12.5px; text-transform: none;">Mô tả</th>
+                    <th class="text-center text-muted fw-semibold" style="width: 110px; font-size: 12.5px; text-transform: none;">Thứ tự</th>
+                    <th class="text-center text-muted fw-semibold" style="width: 130px; font-size: 12.5px; text-transform: none;">Cán bộ</th>
+                    <th class="pe-4 text-end text-muted fw-semibold" style="width: 130px; font-size: 12.5px; text-transform: none;">Thao tác</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (isLoading)
+                {
+                    <tr>
+                        <td colspan="7" class="text-center text-muted py-4 small">
+                            <span class="spinner-border spinner-border-sm text-success me-2"></span>
+                            Đang tải danh sách phòng ban...
+                        </td>
+                    </tr>
+                }
+                else if (PagedDepartments.Count == 0)
+                {
+                    <tr>
+                        <td colspan="7" class="text-center text-muted py-4 small">
+                            Không tìm thấy phòng ban nào phù hợp.
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    @for (int i = 0; i < PagedDepartments.Count; i++)
+                    {
+                        var dept = PagedDepartments[i];
+                        var rowNum = (SafePage - 1) * pageSize + i + 1;
+                        var isSystemCore = CoreDepartmentCodes.Contains(dept.Code);
+
+                        <tr>
+                            <td class="ps-4 text-muted" style="font-size: 13.5px;">@rowNum</td>
+                            <td>
+                                <span class="vcb-um-dept-badge">@dept.Code</span>
+                            </td>
+                            <td>
+                            </td>
+                            <td class="text-muted" style="font-size: 13px;">
+                                @(string.IsNullOrWhiteSpace(dept.Description) ? "—" : dept.Description)
+                            </td>
+                            <td class="text-center text-muted" style="font-size: 13.5px;">@dept.SortOrder</td>
+                            <td class="text-center">
+                                <span class="d-inline-flex align-items-center gap-1 px-2 py-1 rounded-pill fw-medium"
+                                      style="background: #f3f4f6; color: #374151; font-size: 12.5px;">
+                                    <i class="fa-regular fa-user"></i>
+                                    <span>@dept.UserCount</span>
+                                </span>
+                            </td>
+                            <td class="pe-4 text-end">
+                                <div class="d-inline-flex align-items-center gap-1">
+                                    <button type="button"
+                                            class="vcb-um-icon-btn"
+                                            title="Chỉnh sửa phòng ban"
+                                            @onclick="() => OpenEditForm(dept)">
+                                        <i class="fa-solid fa-pen" style="font-size: 13px;"></i>
+                                    </button>
+                                    <button type="button"
+                                            class="vcb-um-icon-btn text-danger"
+                                            title="Xóa phòng ban"
+                                            @onclick="() => OpenDeleteConfirm(dept)">
+                                        <i class="fa-solid fa-trash-can" style="font-size: 13px;"></i>
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @* Footer phân trang *@
+    @{
+        var dStart = FilteredDepartments.Count == 0 ? 0 : (SafePage - 1) * pageSize + 1;
+        var dEnd = Math.Min(SafePage * pageSize, FilteredDepartments.Count);
+    }
+    <div class="px-4 py-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2"
+         style="font-size: 13px; background: #fcfcfd; border-radius: 0 0 16px 16px;">
+        <div class="d-flex align-items-center gap-2 text-muted">
+            <span>Hiển thị <b>@dStart–@dEnd</b> / <b>@FilteredDepartments.Count</b> phòng ban</span>
+            <span>·</span>
+            <select class="form-select form-select-sm"
+                    style="width: 112px; border-radius: 8px;"
+                    value="@pageSize"
+                    @onchange="OnPageSizeChanged">
+                @foreach (var opt in PageSizeOptions)
+                {
+                    <option value="@opt">@opt / trang</option>
+                }
+            </select>
+        </div>
+
+        @if (TotalPages > 1)
+        {
+            <div class="d-flex align-items-center gap-1">
+                <button type="button"
+                        class="btn btn-sm bg-white border rounded-3 px-2"
+                        disabled="@(SafePage <= 1)"
+                        @onclick="() => currentPage = SafePage - 1">
+                    ‹ Trước
+                </button>
+
+                @foreach (var p in GetVisiblePages(SafePage, TotalPages))
+                {
+                    if (p == null)
+                    {
+                        <span class="px-1 text-muted">…</span>
+                    }
+                    else
+                    {
+                        var pageNum = p.Value;
+                        <button type="button"
+                                class="btn btn-sm rounded-3 px-2 fw-semibold @(pageNum == SafePage ? "text-white" : "bg-white border text-dark")"
+                                style="@(pageNum == SafePage ? "background: #046c3d; min-width: 32px;" : "min-width: 32px;")"
+                                @onclick="() => currentPage = pageNum">
+                            @pageNum
+                        </button>
+                    }
+                }
+
+                <button type="button"
+                        class="btn btn-sm bg-white border rounded-3 px-2"
+                        disabled="@(SafePage >= TotalPages)"
+                        @onclick="() => currentPage = SafePage + 1">
+                    Sau ›
+                </button>
+            </div>
+        }
+    </div>
+</div>
+
+@* MODAL THÊM / SỬA PHÒNG BAN *@
+@if (showFormModal)
+{
+    <div class="vcb-um-modal-backdrop" @onclick="CloseFormModal">
+        <div class="vcb-um-modal" @onclick:stopPropagation="true">
+            <button type="button" class="vcb-um-modal-close" @onclick="CloseFormModal">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <h5 class="fw-bold mb-1" style="font-size: 20px; color: #111827;">
+                @(editingId == null ? "Thêm phòng ban mới" : "Chỉnh sửa phòng ban")
+            </h5>
+            <p class="text-muted mb-4" style="font-size: 13.5px;">
+                @(editingId == null
+                    ? "Khai báo phòng ban hoặc phòng giao dịch mới trong hệ thống."
+                    : "Cập nhật thông tin hiển thị và thứ tự sắp xếp của phòng ban.")
+            </p>
+
+            @if (!string.IsNullOrEmpty(modalError))
+            {
+                <div class="alert alert-danger py-2 small mb-3 rounded-3">@modalError</div>
+            }
+
+            <div class="row g-3 mb-3">
+                <div class="col-8">
+                    <label class="form-label fw-semibold mb-1" style="font-size: 13.5px; color: #1f2937;">
+                        Mã phòng ban <span class="text-danger">*</span>
+                    </label>
+                    <input class="vcb-um-input text-uppercase"
+                           maxlength="30"
+                           @bind="formCode"
+                           disabled="@isSubmitting"
+                           placeholder="VD: HCNSNQ, PKT, PGD_TH..." />
+                </div>
+
+                <div class="col-4">
+                    <label class="form-label fw-semibold mb-1" style="font-size: 13.5px; color: #1f2937;">
+                        Thứ tự
+                    </label>
+                    <input type="number"
+                           class="vcb-um-input"
+                           @bind="formSortOrder"
+                           disabled="@isSubmitting" />
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold mb-1" style="font-size: 13.5px; color: #1f2937;">
+                    Tên phòng ban <span class="text-danger">*</span>
+                </label>
+                <input class="vcb-um-input"
+                       maxlength="150"
+                       @bind="formName"
+                       disabled="@isSubmitting"
+                       placeholder="VD: Phòng Hành chính Nhân sự Ngân quỹ" />
+            </div>
+
+            <div class="mb-4">
+                <label class="form-label fw-semibold mb-1" style="font-size: 13.5px; color: #1f2937;">
+                    Mô tả / Ghi chú
+                </label>
+                <textarea class="form-control"
+                          style="border-radius: 12px; font-size: 14px;"
+                          rows="3"
+                          maxlength="500"
+                          @bind="formDescription"
+                          disabled="@isSubmitting"
+                          placeholder="Chức năng nhiệm vụ hoặc địa bàn phòng giao dịch..."></textarea>
+            </div>
+
+            <div class="pt-3 border-top d-flex justify-content-end gap-2">
+                <button type="button"
+                        class="btn bg-white border px-4 fw-medium"
+                        style="height: 40px; border-radius: 12px; font-size: 14px;"
+                        disabled="@isSubmitting"
+                        @onclick="CloseFormModal">
+                    Hủy
+                </button>
+                <button type="button"
+                        class="btn text-white px-4 fw-semibold d-inline-flex align-items-center gap-2"
+                        style="height: 40px; border-radius: 12px; background: #046c3d; font-size: 14px;"
+                        disabled="@isSubmitting"
+                        @onclick="SaveDepartmentAsync">
+                    <span><i class="fa-solid fa-check"></i></span>
+                    <span>@(editingId == null ? "Thêm phòng ban" : "Lưu thay đổi")</span>
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@* MODAL XÁC NHẬN XÓA *@
+@if (deletingDept != null)
+{
+    <div class="vcb-um-modal-backdrop" @onclick="CloseDeleteConfirm">
+        <div class="vcb-um-modal" style="max-width: 440px;" @onclick:stopPropagation="true">
+            <button type="button" class="vcb-um-modal-close" @onclick="CloseDeleteConfirm">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <h5 class="fw-bold mb-2 text-danger" style="font-size: 19px;">
+                <i class="fa-solid fa-triangle-exclamation me-2"></i>Xác nhận xóa phòng ban
+            </h5>
+
+            @if (!string.IsNullOrEmpty(deleteError))
+            {
+                <div class="alert alert-danger py-2 small mb-3 rounded-3">@deleteError</div>
+            }
+
+            <p class="mb-2" style="font-size: 14px; color: #1f2937;">
+                Bạn có chắc chắn muốn xóa phòng ban <b>@deletingDept.Name</b> (<code>@deletingDept.Code</code>)?
+            </p>
+            <p class="text-muted small mb-4">
+                Hệ thống chỉ cho phép xóa khi phòng ban không còn cán bộ trực thuộc và chưa phát sinh hồ sơ chứng từ nợ.
+            </p>
+
+            <div class="pt-3 border-top d-flex justify-content-end gap-2">
+                <button type="button"
+                        class="btn bg-white border px-4 fw-medium"
+                        style="height: 40px; border-radius: 12px; font-size: 14px;"
+                        disabled="@isSubmitting"
+                        @onclick="CloseDeleteConfirm">
+                    Đóng
+                </button>
+                <button type="button"
+                        class="btn btn-danger px-4 fw-semibold d-inline-flex align-items-center gap-2"
+                        style="height: 40px; border-radius: 12px; font-size: 14px;"
+                        disabled="@isSubmitting"
+                        @onclick="ConfirmDeleteAsync">
+                    <span><i class="fa-solid fa-trash-can"></i></span>
+                    <span>Xác nhận xóa</span>
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    static readonly HashSet<string> CoreDepartmentCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        DeptKhdn, DeptKhbl, DeptPgdLlq, DeptPgdCd, DeptPqln, DeptPdv, DeptPkt, DeptPkh
+    };
+
+    List<DepartmentDto> allDepartments = new();
+    string searchKeyword = "";
+    bool isLoading;
+    bool isSubmitting;
+
+    string? deptSuccess;
+    string? deptError;
+
+    bool showFormModal;
+    Guid? editingId;
+    string formCode = "";
+    string formName = "";
+    string? formDescription;
+    int formSortOrder = 1;
+    string? modalError;
+
+    DepartmentDto? deletingDept;
+    string? deleteError;
+
+    int currentPage = 1;
+    int pageSize = 10;
+
+    List<DepartmentDto> FilteredDepartments => allDepartments
+        .Where(d =>
+        {
+            if (string.IsNullOrWhiteSpace(searchKeyword)) return true;
+            var q = searchKeyword.Trim().ToLower();
+            return d.Code.ToLower().Contains(q)
+                || d.Name.ToLower().Contains(q)
+                || (!string.IsNullOrWhiteSpace(d.Description) && d.Description.ToLower().Contains(q));
+        })
+        .ToList();
+
+    int TotalPages => Math.Max(1, (int)Math.Ceiling((double)FilteredDepartments.Count / pageSize));
+    int SafePage => Math.Min(Math.Max(1, currentPage), TotalPages);
+
+    List<DepartmentDto> PagedDepartments => FilteredDepartments
+        .Skip((SafePage - 1) * pageSize)
+        .Take(pageSize)
+        .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDepartmentsAsync();
+    }
+
+    async Task LoadDepartmentsAsync()
+    {
+        isLoading = true;
+        deptError = null;
+        try
+        {
+            allDepartments = await DepartmentRepo.GetAllWithStatsAsync();
+        }
+        catch (Exception ex)
+        {
+            deptError = $"Không thể tải danh sách phòng ban: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    void OnPageSizeChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var size) && size > 0)
+        {
+            pageSize = size;
+            currentPage = 1;
+        }
+    }
+
+    void OpenCreateForm()
+    {
+        editingId = null;
+        formCode = "";
+        formName = "";
+        formDescription = null;
+        formSortOrder = allDepartments.Count > 0 ? allDepartments.Max(d => d.SortOrder) + 1 : 1;
+        modalError = null;
+        deptSuccess = null;
+        deptError = null;
+        showFormModal = true;
+    }
+
+    void OpenEditForm(DepartmentDto dept)
+    {
+        editingId = dept.Id;
+        formCode = dept.Code;
+        formName = dept.Name;
+        formDescription = dept.Description;
+        formSortOrder = dept.SortOrder;
+        modalError = null;
+        deptSuccess = null;
+        deptError = null;
+        showFormModal = true;
+    }
+
+    void CloseFormModal()
+    {
+        if (isSubmitting) return;
+        showFormModal = false;
+        editingId = null;
+        modalError = null;
+    }
+
+    async Task SaveDepartmentAsync()
+    {
+        if (isSubmitting) return;
+        modalError = null;
+
+        var code = formCode.Trim().ToUpperInvariant();
+        var name = formName.Trim();
+
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            modalError = "Vui lòng nhập mã phòng ban.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            modalError = "Vui lòng nhập tên phòng ban.";
+            return;
+        }
+
+        isSubmitting = true;
+        try
+        {
+            if (await DepartmentRepo.ExistsByCodeAsync(code, editingId))
+            {
+                modalError = $"Mã phòng ban '{code}' đã tồn tại trên hệ thống.";
+                return;
+            }
+
+            if (await DepartmentRepo.ExistsByNameAsync(name, editingId))
+            {
+                modalError = $"Tên phòng ban '{name}' đã tồn tại trên hệ thống.";
+                return;
+            }
+
+            if (editingId == null)
+            {
+                await DepartmentRepo.AddAsync(new Department
+                {
+                    Id = Guid.NewGuid(),
+                    Code = code,
+                    Name = name,
+                    Description = string.IsNullOrWhiteSpace(formDescription) ? null : formDescription.Trim(),
+                    SortOrder = formSortOrder,
+                    CreatedAt = DateTime.UtcNow
+                });
+                deptSuccess = $"Đã thêm phòng ban '{name}' ({code}) thành công.";
+            }
+            else
+            {
+                var entity = await DepartmentRepo.GetByIdAsync(editingId.Value);
+                if (entity == null)
+                {
+                    modalError = "Không tìm thấy phòng ban cần cập nhật.";
+                    return;
+                }
+
+                entity.Code = code;
+                entity.Name = name;
+                entity.Description = string.IsNullOrWhiteSpace(formDescription) ? null : formDescription.Trim();
+                entity.SortOrder = formSortOrder;
+
+                await DepartmentRepo.UpdateAsync(entity);
+                deptSuccess = $"Đã cập nhật phòng ban '{name}' ({code}).";
+            }
+
+            showFormModal = false;
+            editingId = null;
+            allDepartments = await DepartmentRepo.GetAllWithStatsAsync();
+        }
+        catch (Exception ex)
+        {
+            modalError = $"Lỗi khi lưu phòng ban: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    void OpenDeleteConfirm(DepartmentDto dept)
+    {
+        deletingDept = dept;
+        deleteError = null;
+        deptSuccess = null;
+        deptError = null;
+    }
+
+    void CloseDeleteConfirm()
+    {
+        if (isSubmitting) return;
+        deletingDept = null;
+        deleteError = null;
+    }
+
+    async Task ConfirmDeleteAsync()
+    {
+        if (deletingDept == null || isSubmitting) return;
+        deleteError = null;
+        isSubmitting = true;
+
+        try
+        {
+            var blocker = await DepartmentRepo.GetDeleteBlockerReasonAsync(deletingDept.Id);
+            if (!string.IsNullOrEmpty(blocker))
+            {
+                deleteError = blocker;
+                return;
+            }
+
+            var entity = await DepartmentRepo.GetByIdAsync(deletingDept.Id);
+            if (entity == null)
+            {
+                deleteError = "Phòng ban không tồn tại hoặc đã bị xóa.";
+                return;
+            }
+
+            var removedName = deletingDept.Name;
+            await DepartmentRepo.DeleteAsync(entity);
+
+            deletingDept = null;
+            allDepartments = await DepartmentRepo.GetAllWithStatsAsync();
+            deptSuccess = $"Đã xóa phòng ban '{removedName}'.";
+        }
+        catch (DbUpdateException)
+        {
+            deleteError = "Không thể xóa phòng ban vì dữ liệu đang được tham chiếu trong lịch sử luân chuyển hoặc chứng từ nợ.";
+        }
+        catch (Exception ex)
+        {
+            deleteError = $"Lỗi khi xóa phòng ban: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+}

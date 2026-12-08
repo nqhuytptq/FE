@@ -1,4 +1,5 @@
 using DebtManagement.Domain.Entities;
+using DebtManagement.Shared.DTOs;
 
 namespace DebtManagement.Application.Interfaces;
 
@@ -26,9 +27,17 @@ public interface IDebtDocumentRepository
 
 public interface IDepartmentRepository
 {
-    Task<IReadOnlyList<Department>> GetAllAsync();
+    Task<List<Department>> GetAllAsync();
     Task<Department?> GetByIdAsync(Guid id);
     Task<Department?> GetByCodeAsync(string code);
+
+    Task<List<DepartmentDto>> GetAllWithStatsAsync(string? keyword = null);
+    Task<bool> ExistsByCodeAsync(string code, Guid? excludeId = null);
+    Task<bool> ExistsByNameAsync(string name, Guid? excludeId = null);
+    Task<string?> GetDeleteBlockerReasonAsync(Guid id);
+    Task<Department> AddAsync(Department department);
+    Task UpdateAsync(Department department);
+    Task DeleteAsync(Department department);
 }
 
 public interface IUserRepository

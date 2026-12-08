@@ -1,6 +1,6 @@
 namespace DebtManagement.Shared.DTOs;
 
-public record DepartmentDto(Guid Id, string Name, string Code, string? Description, int SortOrder);
+public record DepartmentDto(Guid Id, string Name, string Code, string? Description, int SortOrder, int UserCount = 0);
 public record AppUserDto(Guid Id, string Name, string Email, string Role, Guid? DepartmentId, string? DepartmentName, string? DepartmentCode, bool IsActive, DateTime CreatedAt);
 public record CreateUserRequest(string Name, string Email, string Password, Guid DepartmentId, string Role);
 public record UpdateUserRequest(string Name, Guid DepartmentId, string Role, bool IsActive, string? Password);
