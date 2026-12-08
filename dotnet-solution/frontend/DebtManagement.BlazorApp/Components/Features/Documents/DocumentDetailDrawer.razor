@@ -10,9 +10,9 @@
 {
     var pkhItems = selected.DebtItems.Where(x => IsSalesDept(x.SourceDepartmentCode ?? OriginCode)).ToList();
     var pqlnItems = selected.DebtItems.Where(x => x.SourceDepartmentCode == "PQLN").ToList();
-    var totalQty = selected.DebtItems.Sum(x => Math.Max(1, x.Quantity));
-    var completedQty = selected.DebtItems.Where(x => IsItemDone(x, selected.WorkflowType)).Sum(x => Math.Max(1, x.Quantity));
-    var totalPct = totalQty == 0 ? 100 : (int)Math.Round(100.0 * completedQty / totalQty);
+    var totalItems = selected.DebtItems.Count;
+    var completedItems = selected.DebtItems.Count(x => IsItemDone(x, selected.WorkflowType));
+    var totalPct = totalItems == 0 ? 100 : (int)Math.Round(100.0 * completedItems / totalItems);
     var activeStepLabels = GetStepLabels(selected.WorkflowType);
     var stepIdx = CurrentStepIndex(selected.Status, selected.WorkflowType);
 
@@ -178,7 +178,7 @@
                             <b>@(IsDirectPdv
                                 ? $"Chuyển thẳng PDV ({OriginCode} → PDV)"
                                 : (IsPkhPqln
-                                    ? $"Chuyển PQLN duyệt ({OriginCode} → PQLN)"
+                                    ? $"Chuyển PQLN xử lý ({OriginCode} → PQLN)"
                                     : $"Tiêu chuẩn ({OriginCode} → PQLN → PDV)"))</b>
                         </div>
                         <div class="col-md-6">
@@ -238,7 +238,7 @@
                             }
                             else
                             {
-                                <span>@completedQty/@totalQty chứng từ đã đủ</span>
+                                <span>@completedItems/@totalItems chứng từ đã đủ</span>
                             }
                         </span>
                     </div>
@@ -261,7 +261,7 @@
                                     CHỨNG TỪ @OriginCode
                                 </span>
                                 <span class="text-muted fw-semibold" style="font-size: 12.5px;">
-                                    @pkhItems.Where(x => IsItemDone(x, selected.WorkflowType)).Sum(x => Math.Max(1, x.Quantity))/@pkhItems.Sum(x => Math.Max(1, x.Quantity))
+                                    @pkhItems.Count(x => IsItemDone(x, selected.WorkflowType))/@pkhItems.Count
                                 </span>
                             </div>
 
@@ -430,8 +430,8 @@
                                         CHỨNG TỪ PQLN
                                     </span>
                                     <span class="text-muted fw-semibold" style="font-size: 12.5px;">
-                                        @pqlnItems.Where(x => x.IsSupplemented && x.IsVerifiedByPdv).Sum(x => Math.Max(1, x.Quantity))/@pqlnItems.Sum(x => Math.Max(1, x.Quantity))
-                                    </span>
+                                    @pqlnItems.Where(x => x.IsSupplemented && x.IsVerifiedByPdv).Sum(x => Math.Max(1, x.Quantity))/@pqlnItems.Sum(x => Math.Max(1, x.Quantity))
+                                </span>
                                 </div>
 
                                 @if (pqlnItems.Count == 0 && !CanManagePqlnItem)
@@ -734,20 +734,13 @@
                 }
                 else if (CanSubmitPqln)
                 {
-                    <input class="form-control" @bind="approvalNote" placeholder="Ghi chú trình SUP PQLN..." />
-                    <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="SubmitPqln">
-                        <i class="fa-solid fa-share me-1"></i> Trình SUP PQLN
-                    </button>
-                }
-                else if (CanApprovePqln)
-                {
                     var unsupCount = selected.DebtItems.Count(x => !IsItemDone(x, selected.WorkflowType));
                     var pqlnBtnLabel = IsPkhPqln
-                        ? (unsupCount > 0 ? "Duyệt hồ sơ PQLN" : "Duyệt PQLN & hoàn tất")
-                        : "Duyệt hồ sơ PQLN →";
+                        ? (unsupCount > 0 ? "Hoàn tất xử lý PQLN" : "Hoàn tất hồ sơ")
+                        : "Hoàn tất PQLN & chuyển PDV →";
 
-                    <input class="form-control" @bind="approvalNote" placeholder="Ghi chú duyệt PQLN..." />
-                    <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="ApprovePqln">
+                    <input class="form-control" @bind="approvalNote" placeholder="Ghi chú xử lý PQLN..." />
+                    <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="SubmitPqln">
                         <i class="fa-solid fa-check me-1"></i> @pqlnBtnLabel
                     </button>
                 }
@@ -760,19 +753,12 @@
                 }
                 else if (CanPostEntry)
                 {
+                    var unsupCount = selected.DebtItems.Count(x => !IsItemDone(x, selected.WorkflowType));
+                    var entryBtnLabel = unsupCount > 0 ? "Xác nhận đi bút toán" : "Đi bút toán & hoàn tất";
+
                     <input class="form-control" @bind="approvalNote" placeholder="Ghi chú đi bút toán..." />
                     <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="PostEntry">
-                        Xác nhận đi bút toán →
-                    </button>
-                }
-                else if (CanApprovePdv)
-                {
-                    var unsupCount = selected.DebtItems.Count(x => !IsItemDone(x, selected.WorkflowType));
-                    var btnLabel = unsupCount > 0 ? "Duyệt bút toán" : "Duyệt bút toán & hoàn tất";
-
-                    <input class="form-control" @bind="approvalNote" placeholder="Ghi chú duyệt bút toán PDV..." />
-                    <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="ApprovePdv">
-                        <i class="fa-solid fa-check me-1"></i> @btnLabel
+                        <i class="fa-solid fa-check me-1"></i> @entryBtnLabel
                     </button>
                 }
                 else
@@ -965,10 +951,8 @@
     [
         "Khởi tạo",
         "SUP duyệt",
-        "PQLN đang xử lý",
-        "SUP PQLN duyệt",
-        "PDV đang xử lý",
-        "SUP PDV duyệt",
+        "PQLN xử lý",
+        "PDV xử lý",
         "Hoàn tất"
     ];
 
@@ -976,8 +960,7 @@
     [
         "Khởi tạo",
         "SUP duyệt",
-        "PDV đang xử lý",
-        "SUP PDV duyệt",
+        "PDV xử lý",
         "Hoàn tất"
     ];
 
@@ -985,8 +968,7 @@
     [
         "Khởi tạo",
         "SUP duyệt",
-        "PQLN đang xử lý",
-        "SUP PQLN duyệt",
+        "PQLN xử lý",
         "Hoàn tất"
     ];
 
@@ -1003,16 +985,16 @@
         {
             "PkhPendingSup" or "ReturnedToPkh" => 1,
             "PdvPendingReceive" => 2,
-            "PdvReceived" or "PdvEntryPosted" => 3,
-            "PdvEntryApproved" or "Completed" => 5,
+            "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved" => 3,
+            "Completed" => 4,
             _ => 1
         },
         WorkflowPkhPqln => status switch
         {
             "PkhPendingSup" or "ReturnedToPkh" => 1,
             "PqlnPendingReceive" => 2,
-            "PqlnReceived" or "PqlnPendingSup" or "ReturnedToPqln" => 3,
-            "PqlnApproved" or "Completed" => 5,
+            "PqlnReceived" or "PqlnPendingSup" or "ReturnedToPqln" or "PqlnApproved" => 3,
+            "Completed" => 4,
             _ => 1
         },
         _ => status switch
@@ -1020,9 +1002,8 @@
             "PkhPendingSup" or "ReturnedToPkh" => 1,
             "PqlnPendingReceive" => 2,
             "PqlnReceived" or "PqlnPendingSup" or "ReturnedToPqln" => 3,
-            "PdvPendingReceive" => 4,
-            "PdvReceived" or "PdvEntryPosted" => 5,
-            "PdvEntryApproved" or "Completed" => 7,
+            "PdvPendingReceive" or "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved" => 4,
+            "Completed" => 5,
             _ => 1
         }
     };
@@ -1061,10 +1042,8 @@
                           && string.Equals(OriginCode, Dept, StringComparison.OrdinalIgnoreCase);
     bool CanReceivePqln => selected != null && !IsDirectPdv && Dept == "PQLN" && R("staff") && St == "PqlnPendingReceive";
     bool CanSubmitPqln => selected != null && !IsDirectPdv && Dept == "PQLN" && R("staff") && (St is "PqlnReceived" or "ReturnedToPqln") && selected.PqlnReceiverId == Session.CurrentUser?.Id;
-    bool CanApprovePqln => selected != null && !IsDirectPdv && Dept == "PQLN" && R("manager") && St == "PqlnPendingSup";
     bool CanReceivePdv => selected != null && !IsPkhPqln && Dept == "PDV" && R("staff") && St == "PdvPendingReceive";
     bool CanPostEntry => selected != null && !IsPkhPqln && Dept == "PDV" && R("staff") && St == "PdvReceived" && selected.PdvReceiverId == Session.CurrentUser?.Id;
-    bool CanApprovePdv => selected != null && !IsPkhPqln && Dept == "PDV" && R("manager") && St == "PdvEntryPosted";
 
     bool CanEditDocumentInfo => selected != null && Session.CurrentUser != null && R("staff")
         && ((IsSalesActor && selected.CreatedByUserId == Session.CurrentUser.Id && St is "PkhPendingSup" or "ReturnedToPkh")
@@ -1083,28 +1062,18 @@
                 list.Add(new(Dept, $"Trả về nhân viên {Dept}"));
             }
 
-            if (!IsDirectPdv && Dept == "PQLN")
+            if (!IsDirectPdv && Dept == "PQLN"
+                && R("staff") && (St == "PqlnPendingReceive" || (St is "PqlnReceived" or "ReturnedToPqln" && selected.PqlnReceiverId == Session.CurrentUser.Id)))
             {
-                if (R("staff") && (St == "PqlnPendingReceive" || (St is "PqlnReceived" or "ReturnedToPqln" && selected.PqlnReceiverId == Session.CurrentUser.Id)))
-                    list.Add(new(OriginCode, $"Trả về {OriginCode}"));
-
-                if (R("manager") && St == "PqlnPendingSup")
-                {
-                    list.Add(new("PQLN", "Trả về nhân viên PQLN"));
-                    list.Add(new(OriginCode, $"Trả về {OriginCode}"));
-                }
+                list.Add(new(OriginCode, $"Trả về {OriginCode}"));
             }
 
-            if (!IsPkhPqln && Dept == "PDV")
+            if (!IsPkhPqln && Dept == "PDV"
+                && R("staff") && (St == "PdvPendingReceive" || (St == "PdvReceived" && selected.PdvReceiverId == Session.CurrentUser.Id)))
             {
-                var pdvCanReturn = (R("staff") && (St == "PdvPendingReceive" || (St == "PdvReceived" && selected.PdvReceiverId == Session.CurrentUser.Id)))
-                                || (R("manager") && St == "PdvEntryPosted");
-                if (pdvCanReturn)
-                {
-                    if (!IsDirectPdv)
-                        list.Add(new("PQLN", "Trả về PQLN"));
-                    list.Add(new(OriginCode, IsDirectPdv ? $"Trả về {OriginCode}" : $"Trả thẳng về {OriginCode}"));
-                }
+                if (!IsDirectPdv)
+                    list.Add(new("PQLN", "Trả về PQLN"));
+                list.Add(new(OriginCode, IsDirectPdv ? $"Trả về {OriginCode}" : $"Trả thẳng về {OriginCode}"));
             }
 
             return list;
@@ -1149,7 +1118,7 @@
                                      && !x.IsVerifiedByPdv);
 
     bool CanManagePkhItem => selected != null && IsSalesActor && R("staff") && (St is "PkhPendingSup" or "ReturnedToPkh") && selected.CreatedByUserId == Session.CurrentUser?.Id;
-    bool CanManagePqlnItem => selected != null && !IsDirectPdv && !IsPkhPqln && Dept == "PQLN" && R("staff") && (St is "PqlnReceived" or "PqlnPendingSup" or "ReturnedToPqln") && selected.PqlnReceiverId == Session.CurrentUser?.Id;
+    bool CanManagePqlnItem => selected != null && !IsDirectPdv && !IsPkhPqln && Dept == "PQLN" && R("staff") && (St is "PqlnReceived" or "ReturnedToPqln") && selected.PqlnReceiverId == Session.CurrentUser?.Id;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -1215,13 +1184,13 @@
         "PqlnReceived" => $"Đang được {d.PqlnReceiverName ?? "cán bộ PQLN"} thụ lý",
         "ReturnedToPqln" => $"Hồ sơ bị trả về PQLN để {d.PqlnReceiverName ?? "cán bộ PQLN"} xử lý lại",
         "PqlnPendingSup" => "Đang chờ Lãnh đạo PQLN (SUP PQLN) phê duyệt",
-        "PqlnApproved" => "SUP PQLN đã duyệt — Hồ sơ sẽ tự động hoàn tất khi đủ chứng từ nợ",
+        "PqlnApproved" => "PQLN đã hoàn tất xử lý — Hồ sơ sẽ tự động hoàn tất khi đủ chứng từ nợ",
         "PdvPendingReceive" => d.WorkflowType == WorkflowDirectPdv
             ? $"Đã duyệt {OriginCode} — Đang chờ cán bộ PDV tiếp nhận"
-            : "Đã duyệt PQLN — Đang chờ cán bộ PDV tiếp nhận",
+            : "PQLN đã hoàn tất xử lý — Đang chờ cán bộ PDV tiếp nhận",
         "PdvReceived" => $"Đang được {d.PdvReceiverName ?? "cán bộ PDV"} thụ lý & đi bút toán",
         "PdvEntryPosted" => "Đã đi bút toán — Đang chờ Lãnh đạo PDV duyệt",
-        "PdvEntryApproved" => "SUP PDV đã duyệt bút toán — Hồ sơ sẽ tự động hoàn tất khi đủ chứng từ nợ",
+        "PdvEntryApproved" => "PDV đã đi bút toán — Hồ sơ sẽ tự động hoàn tất khi đủ chứng từ nợ",
         "Completed" => "Hồ sơ đã hoàn tất toàn bộ quy trình",
         _ => "Hồ sơ đang ở bước xử lý khác"
     };
@@ -1240,6 +1209,7 @@
         if (note.Contains("sup duyệt")) return "SUP duyệt";
         if (note.Contains("tiếp nhận") && note.Contains("pqln")) return "PQLN tiếp nhận";
         if (note.Contains("tiếp nhận") && note.Contains("pdv")) return "PDV tiếp nhận";
+        if (note.Contains("chuyển hồ sơ sang pdv") || note.Contains("hoàn tất xử lý") && note.Contains("pqln")) return "PQLN hoàn tất & chuyển PDV";
         if (note.Contains("gửi sup pqln") || note.Contains("trình sup pqln")) return "Trình SUP PQLN";
         if (note.Contains("bút toán") && note.Contains("duyệt")) return "SUP PDV duyệt";
         if (note.Contains("bút toán")) return "Đi bút toán";
@@ -1294,7 +1264,7 @@
             return "Phòng Dịch vụ khách hàng";
 
         if (h.Action is "PqlnReceived" or "PqlnSubmittedSup")
-            return "Phòng Quản lý nợ";
+            return IsPkhPqln ? "Phòng Quản lý nợ" : "Phòng Quản lý nợ → Phòng Dịch vụ khách hàng";
 
         if (h.Action is "PdvReceived" or "PdvEntryPosted" or "PdvSupApprovedEntry" or "Completed")
             return IsPkhPqln ? "Phòng Quản lý nợ" : "Phòng Dịch vụ khách hàng";
@@ -1302,32 +1272,6 @@
         if (note.Contains("pdv") || note.Contains("bút toán")) return "Phòng Dịch vụ khách hàng";
         if (note.Contains("pqln")) return "Phòng Quản lý nợ";
         if (note.Contains("pkh") || note.Contains("khdn") || note.Contains("khbl") || note.Contains("pgd_")) return originDisplayName;
-
-        if (selected != null)
-        {
-            var supApprovals = selected.CirculationHistory
-                .Where(x => (x.Notes ?? "").ToLower().Contains("sup duyệt") || x.Action is "PkhSupApproved" or "PqlnSupApproved")
-                .OrderBy(x => x.CreatedAt)
-                .ToList();
-
-            if (IsDirectPdv)
-            {
-                if (supApprovals.Count >= 1 && h.CreatedAt > supApprovals[0].CreatedAt)
-                    return "Phòng Dịch vụ khách hàng";
-            }
-            else if (IsPkhPqln)
-            {
-                if (supApprovals.Count >= 1 && h.CreatedAt > supApprovals[0].CreatedAt)
-                    return "Phòng Quản lý nợ";
-            }
-            else
-            {
-                if (supApprovals.Count >= 2 && h.CreatedAt > supApprovals[1].CreatedAt)
-                    return "Phòng Dịch vụ khách hàng";
-                if (supApprovals.Count >= 1 && h.CreatedAt > supApprovals[0].CreatedAt)
-                    return "Phòng Quản lý nợ";
-            }
-        }
 
         return originDisplayName;
     }
@@ -1679,9 +1623,18 @@
         approvalNote = "";
     });
     Task ReceivePqln() => Act(() => DocService.PqlnTakeOwnershipAsync(selected!.Id, Session.CurrentUser!.Id));
-    Task SubmitPqln() => Act(async () => { await DocService.PqlnSubmitSupAsync(selected!.Id, NoteOr("Kiểm tra và gửi SUP PQLN phê duyệt"), Session.CurrentUser!.Id); approvalNote = ""; });
-    Task ApprovePqln() => Act(async () => { await DocService.PqlnSupApproveAsync(selected!.Id, NoteOr("SUP PQLN duyệt hồ sơ"), Session.CurrentUser!.Id); approvalNote = ""; });
+    Task SubmitPqln() => Act(async () =>
+    {
+        var fallback = IsPkhPqln
+            ? "Hoàn tất xử lý hồ sơ tại PQLN"
+            : "Hoàn tất xử lý PQLN và chuyển hồ sơ sang PDV";
+        await DocService.PqlnSubmitSupAsync(selected!.Id, NoteOr(fallback), Session.CurrentUser!.Id);
+        approvalNote = "";
+    });
     Task ReceivePdv() => Act(() => DocService.PdvTakeOwnershipAsync(selected!.Id, Session.CurrentUser!.Id));
-    Task PostEntry() => Act(async () => { await DocService.PdvPostEntryAsync(selected!.Id, NoteOr("Thực hiện đi bút toán"), Session.CurrentUser!.Id); approvalNote = ""; });
-    Task ApprovePdv() => Act(async () => { await DocService.PdvSupApproveAsync(selected!.Id, NoteOr("SUP PDV kiểm tra và duyệt bút toán"), Session.CurrentUser!.Id); approvalNote = ""; });
+    Task PostEntry() => Act(async () =>
+    {
+        await DocService.PdvPostEntryAsync(selected!.Id, NoteOr("Thực hiện đi bút toán"), Session.CurrentUser!.Id);
+        approvalNote = "";
+    });
 }

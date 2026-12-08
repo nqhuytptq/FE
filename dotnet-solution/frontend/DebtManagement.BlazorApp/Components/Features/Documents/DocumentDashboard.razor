@@ -362,7 +362,7 @@ else
             if (!string.IsNullOrEmpty(filterDept) && d.CurrentDepartmentCode != filterDept) return false;
 
             if (FilterStatus == "pending" && d.Status is not ("PkhPendingSup" or "PqlnPendingReceive" or "PqlnPendingSup" or "PdvPendingReceive")) return false;
-            if (FilterStatus == "processing" && d.Status is not ("PqlnReceived" or "PdvReceived" or "PdvEntryPosted")) return false;
+            if (FilterStatus == "processing" && d.Status is not ("PqlnReceived" or "PqlnPendingSup" or "PqlnApproved" or "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved")) return false;
             if (FilterStatus == "supplement" && !(d.TotalDebtItems > d.SupplementedDebtItems)) return false;
             if (FilterStatus == "returned" && d.Status is not ("ReturnedToPkh" or "ReturnedToPqln")) return false;
             if (FilterStatus == "completed" && d.Status != "Completed") return false;
@@ -386,12 +386,16 @@ else
 
     async Task SetFilterStateAsync(string tab, string status)
     {
+        companyDocPage = 1;
+        individualDocPage = 1;
         await QuickTabChanged.InvokeAsync(tab);
         await FilterStatusChanged.InvokeAsync(status);
     }
 
     async Task OnFilterStatusChanged(ChangeEventArgs e)
     {
+        companyDocPage = 1;
+        individualDocPage = 1;
         await FilterStatusChanged.InvokeAsync(e.Value?.ToString() ?? "");
     }
 

@@ -62,7 +62,7 @@ public class DebtItemVerificationService(
             (dept.Code == WorkflowConstants.DeptPqln
              && isStaff
              && NormalizeWorkflowType(d.WorkflowType) == WorkflowStandard
-             && d.Status is DocumentStatus.PqlnReceived or DocumentStatus.PqlnPendingSup or DocumentStatus.ReturnedToPqln
+             && d.Status is DocumentStatus.PqlnReceived or DocumentStatus.ReturnedToPqln
              && d.PqlnReceiverId == u)
         );
 
@@ -135,7 +135,7 @@ public class DebtItemVerificationService(
             (dept.Code == WorkflowConstants.DeptPqln
              && isStaff
              && NormalizeWorkflowType(document.WorkflowType) == WorkflowStandard
-             && document.Status is DocumentStatus.PqlnReceived or DocumentStatus.PqlnPendingSup or DocumentStatus.ReturnedToPqln
+             && document.Status is DocumentStatus.PqlnReceived or DocumentStatus.ReturnedToPqln
              && document.PqlnReceiverId == userId
              && item.SourceDepartmentId == dept.Id)
         );

@@ -124,10 +124,11 @@ public class KpiCalculationService(
         foreach (var doc in docs)
         {
             if (NormalizeWorkflowType(doc.WorkflowType) == WorkflowConstants.WorkflowPkhPqln) continue;
-            if (!doc.SupPdvApprovedEntryAt.HasValue) continue;
+            var milestoneAt = doc.EntryPostedAt ?? doc.SupPdvApprovedEntryAt;
+            if (!milestoneAt.HasValue) continue;
             if (doc.DebtItems.Count == 0) continue;
 
-            var supPdvApproveDate = ToVnDate(doc.SupPdvApprovedEntryAt.Value);
+            var supPdvApproveDate = ToVnDate(milestoneAt.Value);
             if (supPdvApproveDate > periodEnd) continue;
 
             foreach (var item in doc.DebtItems)
@@ -396,7 +397,7 @@ public class KpiCalculationService(
 
         var detailRows = new List<string[]>
         {
-            new[] { "Kỳ", "Số văn bản", "Khách hàng", "Chứng từ nợ", "Luồng", "Ngày tạo HS", "Ngày SUP PDV duyệt BT", "Ngày trả xong CT", "Ngày nợ của phòng nợ", "Ngày chờ xác nhận", "Số ngày nợ tính KPI", "Điểm trừ II.2", "Phòng chịu lỗi", "Chuyển tiếp kỳ trước", "Loại trừ", "Ghi chú" }
+            new[] { "Kỳ", "Số văn bản", "Khách hàng", "Chứng từ nợ", "Luồng", "Ngày tạo HS", "Ngày PDV đi bút toán", "Ngày trả xong CT", "Ngày nợ của phòng nợ", "Ngày chờ xác nhận", "Số ngày nợ tính KPI", "Điểm trừ II.2", "Phòng chịu lỗi", "Chuyển tiếp kỳ trước", "Loại trừ", "Ghi chú" }
         };
 
         foreach (var p in periods)
