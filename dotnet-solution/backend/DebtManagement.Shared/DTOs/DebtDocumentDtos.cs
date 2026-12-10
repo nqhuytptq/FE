@@ -79,8 +79,17 @@ public record DebtDocumentDto(
     string? ReturnedByUserName = null,
     string? ReturnedFromDepartmentCode = null,
     string? OriginDepartmentCode = null,
-    string? OriginDepartmentName = null);
-
+    string? OriginDepartmentName = null,
+    Guid? PdvFinalVerifierId = null,
+    string? PdvFinalVerifierName = null,
+    DateTime? PktTransferredAt = null,
+    DateTime? PktConfirmedAt = null,
+    string? PktRejectReason = null,
+    DateTime? PktRejectedAt = null,
+    string? PktRejectedByName = null,
+    Guid? PktReceiverId = null,
+    string? PktReceiverName = null,
+    DateTime? PktReceivedAt = null);
 public record DebtDocumentDetailDto(
     Guid Id,
     string DocumentNumber,
@@ -131,8 +140,19 @@ public record DebtDocumentDetailDto(
     string? ReturnedFromDepartmentCode = null,
     int HiddenDebtItemsCount = 0,
     string? OriginDepartmentCode = null,
-    string? OriginDepartmentName = null);
-
+    string? OriginDepartmentName = null,
+    Guid? PdvFinalVerifierId = null,
+    string? PdvFinalVerifierName = null,
+    DateTime? PktTransferredAt = null,
+    string? PktTransferredByName = null,
+    DateTime? PktConfirmedAt = null,
+    string? PktConfirmedByName = null,
+    string? PktRejectReason = null,
+    DateTime? PktRejectedAt = null,
+    string? PktRejectedByName = null,
+    Guid? PktReceiverId = null,
+    string? PktReceiverName = null,
+    DateTime? PktReceivedAt = null);
 public record CirculationHistoryDto(
     Guid Id, Guid? FromDepartmentId, string? FromDepartmentName,
     Guid? ToDepartmentId, string? ToDepartmentName,
@@ -179,4 +199,5 @@ public class UpdateDebtDocumentRequest
 public record ActionWithNotesRequest(string? Notes);
 public record VerifySupplementItemsRequest(List<Guid> ItemIds, string? Notes = null);
 public record VerifyPqlnSupplementItemsRequest(List<Guid> ItemIds, string? Notes = null);
-public record RejectSupplementItemRequest(string Reason); 
+public record RejectSupplementItemRequest(string Reason);
+public record RejectPktReceiveRequest(string Reason);

@@ -32,4 +32,8 @@ public interface IDebtDocumentService
     Task ReassignReceiverAsync(Guid id, Guid newReceiverId, string targetDepartmentCode, string? reason, Guid u);
     Task RejectSupplementItemAsync(Guid documentId, Guid itemId, RejectSupplementItemRequest request, Guid userId);
     Task DeleteAsync(Guid id);
+    Task PdvTransferToPktAsync(Guid id, string? notes, Guid userId);
+    Task PktConfirmReceiveAsync(Guid id, string? notes, Guid userId);
+    Task PktRejectReceiveAsync(Guid id, string reason, Guid userId);
+    Task PktTakeOwnershipAsync(Guid id, Guid userId);
 }

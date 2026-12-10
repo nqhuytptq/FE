@@ -30,7 +30,7 @@
             class="vcb-kpi-btn @(QuickTab == "active" && string.IsNullOrEmpty(FilterStatus) ? "active" : "")"
             @onclick='() => SetFilterStateAsync("active", "")'>
         <div>
-            <div class="kpi-num">@Docs.Count(d => d.Status != "Completed")</div>
+            <div class="kpi-num">@ActiveDocsCount</div>
             <div class="kpi-lbl">Đang xử lý</div>
         </div>
         <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;">⏱</div>
@@ -40,7 +40,7 @@
             class="vcb-kpi-btn @(QuickTab == "completed" ? "active" : "")"
             @onclick='() => SetFilterStateAsync("completed", "")'>
         <div>
-            <div class="kpi-num">@Docs.Count(d => d.Status == "Completed")</div>
+            <div class="kpi-num">@CompletedDocsCount</div>
             <div class="kpi-lbl">Hoàn tất</div>
         </div>
         <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-check"></i></div>
@@ -82,6 +82,10 @@
                     <option value="PGD_CD">PGD Cửa Đông</option>
                     <option value="PQLN">PQLN</option>
                     <option value="PDV">PDV</option>
+                    @if (CanSeePkt)
+                    {
+                        <option value="PKT">PKT</option>
+                    }
                 </select>
 
                 <select class="form-select form-select-sm rounded-3" style="width: 162px; height: 35px;"
@@ -119,13 +123,13 @@
             <button type="button" class="vcb-tab-btn @(QuickTab == "active" && string.IsNullOrEmpty(FilterStatus) ? "active" : "")"
                     @onclick='() => SetFilterStateAsync("active", "")'>
                 <span>Đang xử lý</span>
-                <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">@Docs.Count(d => d.Status != "Completed")</span>
+                <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">@ActiveDocsCount</span>
             </button>
 
             <button type="button" class="vcb-tab-btn @(QuickTab == "completed" ? "active" : "")"
                     @onclick='() => SetFilterStateAsync("completed", "")'>
                 <span>Hoàn tất</span>
-                <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">@Docs.Count(d => d.Status == "Completed")</span>
+                <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">@CompletedDocsCount</span>
             </button>
 
             <button type="button" class="vcb-tab-btn @(QuickTab == "all" && string.IsNullOrEmpty(FilterStatus) ? "active" : "")"
@@ -149,7 +153,7 @@
             <div class="text-muted small mb-3">Hiện không có hồ sơ hay chứng từ nào đang chờ thao tác của bạn.</div>
             <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3"
                     @onclick='() => QuickTabChanged.InvokeAsync("active")'>
-                Xem hồ sơ đang theo dõi (@Docs.Count(d => d.Status != "Completed"))
+                Xem hồ sơ đang theo dõi (@ActiveDocsCount)
             </button>
         }
         else
@@ -346,8 +350,15 @@ else
     int individualDocPage = 1;
     int individualPageSize = 10;
 
+    string? ViewerDept => Session.CurrentUser?.DepartmentCode;
+    string? ViewerRole => Session.CurrentUser?.Role;
+    bool CanSeePkt => CanSeePktWorkflow(ViewerDept, ViewerRole);
+
+    int ActiveDocsCount => Docs.Count(d => EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole) != "Completed");
+    int CompletedDocsCount => Docs.Count(d => EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole) == "Completed");
+
     string? MyActionText(DebtDocumentDto d)
-        => GetMyActionLabel(d, Session.CurrentUser?.Id, Session.CurrentUser?.DepartmentCode, Session.CurrentUser?.Role);
+        => GetMyActionLabel(d, Session.CurrentUser?.Id, ViewerDept, ViewerRole);
 
     bool IsForMe(DebtDocumentDto d) => MyActionText(d) != null;
     int MyActionCount => Docs.Count(IsForMe);
@@ -355,17 +366,23 @@ else
     List<DebtDocumentDto> FilteredDocs => Docs
         .Where(d =>
         {
+            var effStatus = EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole);
+
             if (QuickTab == "mine" && !IsForMe(d)) return false;
-            if (QuickTab == "active" && d.Status == "Completed") return false;
-            if (QuickTab == "completed" && d.Status != "Completed") return false;
+            if (QuickTab == "active" && effStatus == "Completed") return false;
+            if (QuickTab == "completed" && effStatus != "Completed") return false;
 
-            if (!string.IsNullOrEmpty(filterDept) && d.CurrentDepartmentCode != filterDept) return false;
+            if (!string.IsNullOrEmpty(filterDept))
+            {
+                var effDept = (!CanSeePkt && IsPktTransitionStatus(d.Status)) ? DeptPdv : d.CurrentDepartmentCode;
+                if (effDept != filterDept) return false;
+            }
 
-            if (FilterStatus == "pending" && d.Status is not ("PkhPendingSup" or "PqlnPendingReceive" or "PqlnPendingSup" or "PdvPendingReceive")) return false;
-            if (FilterStatus == "processing" && d.Status is not ("PqlnReceived" or "PqlnPendingSup" or "PqlnApproved" or "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved")) return false;
+            if (FilterStatus == "pending" && effStatus is not ("PkhPendingSup" or "PqlnPendingReceive" or "PqlnPendingSup" or "PdvPendingReceive" or "PktPendingReceive")) return false;
+            if (FilterStatus == "processing" && effStatus is not ("PqlnReceived" or "PqlnPendingSup" or "PqlnApproved" or "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved" or "PdvPendingTransferPkt")) return false;
             if (FilterStatus == "supplement" && !(d.TotalDebtItems > d.SupplementedDebtItems)) return false;
-            if (FilterStatus == "returned" && d.Status is not ("ReturnedToPkh" or "ReturnedToPqln")) return false;
-            if (FilterStatus == "completed" && d.Status != "Completed") return false;
+            if (FilterStatus == "returned" && effStatus is not ("ReturnedToPkh" or "ReturnedToPqln" or "PktRejected")) return false;
+            if (FilterStatus == "completed" && effStatus != "Completed") return false;
 
             if (!string.IsNullOrWhiteSpace(searchText))
             {
@@ -441,7 +458,9 @@ else
                 {
                     var actionLabel = MyActionText(d);
                     var isMyTurn = actionLabel != null;
-                    var isReturned = d.Status is "ReturnedToPkh" or "ReturnedToPqln";
+                    var effStatus = EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole);
+                    var isReturned = effStatus is "ReturnedToPkh" or "ReturnedToPqln" or "PktRejected";
+                    var effDeptCode = (!CanSeePkt && IsPktTransitionStatus(d.Status)) ? DeptPdv : d.CurrentDepartmentCode;
                     var pct = d.TotalDebtItems == 0 ? 100 : (int)Math.Round(100.0 * d.SupplementedDebtItems / d.TotalDebtItems);
 
                     <tr class="@(isMyTurn ? "vcb-row-action" : "")" style="cursor: pointer;" @onclick="() => OnSelectDocument.InvokeAsync(d.Id)">
@@ -480,11 +499,17 @@ else
                                     ↩ Trả từ @(d.ReturnedFromDepartmentCode ?? "—"): @d.ReturnReason
                                 </div>
                             }
+                            @if (CanSeePkt && d.Status == "PktRejected" && !string.IsNullOrWhiteSpace(d.PktRejectReason))
+                            {
+                                <div class="text-danger mt-1" style="font-size: 11.5px;">
+                                    ↩ PKT từ chối nhận: @d.PktRejectReason
+                                </div>
+                            }
                         </td>
 
                         <td>
                             <div class="fw-semibold" style="font-size: 13.5px;">
-                                @CurrentHandlerText(d)
+                                @CurrentHandlerText(d, ViewerDept, ViewerRole)
                             </div>
                             <div class="text-muted mt-1" style="font-size: 12px;">
                                 Tạo (@(d.OriginDepartmentCode ?? "PKH")): @(d.CreatedByUserName ?? "—")
@@ -493,11 +518,11 @@ else
 
                         <td>
                             <div class="d-flex flex-wrap align-items-center gap-1">
-                                <span class="vcb-dept-pill">@d.CurrentDepartmentCode</span>
-                                <span class="vcb-status-pill @StatusPillClass(d.Status)"
+                                <span class="vcb-dept-pill">@effDeptCode</span>
+                                <span class="vcb-status-pill @StatusPillClass(d.Status, ViewerDept, ViewerRole)"
                                       style="@(isReturned ? "background:#fde8e8;color:#b91c1c;border-color:#f8b4b4;" : "")">
                                     <span class="dot" style="@(isReturned ? "background:#dc2626;" : "")"></span>
-                                    @StatusLabel(d.Status)
+                                    @StatusLabel(d.Status, ViewerDept, ViewerRole)
                                 </span>
                             </div>
                         </td>

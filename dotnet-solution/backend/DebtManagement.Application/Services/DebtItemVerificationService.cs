@@ -14,9 +14,10 @@ public class DebtItemVerificationService(
 {
     private async Task TryAutoCompleteDocumentAsync(DebtDocument d, Guid actorUserId, string actorDeptCode, DateTime completedAt)
     {
+        var wf = NormalizeWorkflowType(d.WorkflowType);
         var isReadyToAutoComplete =
             d.Status == DocumentStatus.PdvEntryApproved ||
-            (NormalizeWorkflowType(d.WorkflowType) == WorkflowPkhPqln && d.Status == DocumentStatus.PqlnApproved);
+            (wf == WorkflowPkhPqln && d.Status == DocumentStatus.PqlnApproved);
 
         if (!isReadyToAutoComplete)
             return;
@@ -29,6 +30,24 @@ public class DebtItemVerificationService(
         var allCompleted = latestItems.All(x => IsItemCompleted(x, d.WorkflowType, pkh?.Id, pqln?.Id, pdv?.Id));
         if (!allCompleted)
             return;
+
+        if (wf == WorkflowStandard && string.Equals(actorDeptCode, WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase))
+        {
+            d.Status = DocumentStatus.PdvPendingTransferPkt;
+            d.PdvFinalVerifierId = actorUserId;
+            d.CompletedAt ??= completedAt;
+            await docs.UpdateAsync(d);
+
+            await audit.AddHistoryAsync(
+                d.Id,
+                d.CurrentDepartmentId,
+                d.CurrentDepartmentId,
+                CirculationAction.Completed,
+                DocumentStatus.PdvPendingTransferPkt,
+                actorUserId,
+                "Đã xác nhận đủ toàn bộ chứng từ nợ — Chờ cán bộ PDV chuyển toàn bộ hồ sơ sang PKT");
+            return;
+        }
 
         d.Status = DocumentStatus.Completed;
         d.CompletedAt = completedAt;

@@ -148,6 +148,36 @@ public class DebtDocumentsController(IDebtDocumentService service) : ControllerB
         catch (UnauthorizedAccessException ex) { return StatusCode(403, new { error = ex.Message }); }
         catch (Exception ex) { return BadRequest(new { error = ex.Message }); }
     }
+    [HttpPost("{id:guid}/pdv-transfer-pkt")]
+    public async Task<IActionResult> PdvTransferToPkt(Guid id, [FromBody] ActionWithNotesRequest request)
+    {
+        try { await service.PdvTransferToPktAsync(id, request?.Notes, CurrentUserId); return NoContent(); }
+        catch (UnauthorizedAccessException ex) { return StatusCode(403, new { error = ex.Message }); }
+        catch (Exception ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpPost("{id:guid}/pkt-confirm-receive")]
+    public async Task<IActionResult> PktConfirmReceive(Guid id, [FromBody] ActionWithNotesRequest request)
+    {
+        try { await service.PktConfirmReceiveAsync(id, request?.Notes, CurrentUserId); return NoContent(); }
+        catch (UnauthorizedAccessException ex) { return StatusCode(403, new { error = ex.Message }); }
+        catch (Exception ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpPost("{id:guid}/pkt-reject-receive")]
+    public async Task<IActionResult> PktRejectReceive(Guid id, [FromBody] RejectPktReceiveRequest request)
+    {
+        try { await service.PktRejectReceiveAsync(id, request.Reason, CurrentUserId); return NoContent(); }
+        catch (UnauthorizedAccessException ex) { return StatusCode(403, new { error = ex.Message }); }
+        catch (Exception ex) { return BadRequest(new { error = ex.Message }); }
+    }
+    [HttpPost("{id:guid}/pkt-receive")]
+    public async Task<IActionResult> PktTakeOwnership(Guid id)
+    {
+        try { await service.PktTakeOwnershipAsync(id, CurrentUserId); return NoContent(); }
+        catch (UnauthorizedAccessException ex) { return StatusCode(403, new { error = ex.Message }); }
+        catch (Exception ex) { return BadRequest(new { error = ex.Message }); }
+    }
 }
 
 public record ReturnDocumentRequest(Guid ToDepartmentId, string? Notes);

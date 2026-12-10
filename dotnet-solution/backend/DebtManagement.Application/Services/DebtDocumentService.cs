@@ -98,6 +98,17 @@ public class DebtDocumentService(
             return Hist(h, maskedNote);
         }).ToList();
 
+        var pdvFinalVerifierName = d.PdvFinalVerifier?.Name
+            ?? (d.PdvFinalVerifierId.HasValue ? (await users.GetByIdAsync(d.PdvFinalVerifierId.Value))?.Name : null);
+        var pktTransferredByName = d.PktTransferredById.HasValue
+            ? (await users.GetByIdAsync(d.PktTransferredById.Value))?.Name
+            : null;
+        var pktConfirmedByName = d.PktConfirmedById.HasValue
+            ? (await users.GetByIdAsync(d.PktConfirmedById.Value))?.Name
+            : null;
+        var pktReceiverName = d.PktReceiver?.Name
+            ?? (d.PktReceiverId.HasValue ? (await users.GetByIdAsync(d.PktReceiverId.Value))?.Name : null);
+
         return new(
             d.Id, d.DocumentNumber, d.CustomerName, d.CustomerCif,
             NormalizeCustomerType(d.CustomerType),
@@ -120,7 +131,12 @@ public class DebtDocumentService(
             (await docs.GetEditLogsAsync(id)).Select(Log).ToList(),
             d.ReturnReason, d.ReturnedAt, d.ReturnedByUserId, d.ReturnedByUserName, d.ReturnedFromDepartmentCode,
             hiddenItemNames.Count,
-            originCode, originName);
+            originCode, originName,
+            d.PdvFinalVerifierId, pdvFinalVerifierName,
+            d.PktTransferredAt, pktTransferredByName,
+            d.PktConfirmedAt, pktConfirmedByName,
+            d.PktRejectReason, d.PktRejectedAt, d.PktRejectedByName,
+            d.PktReceiverId, pktReceiverName, d.PktReceivedAt);
     }
 
     private static string? MaskHiddenNotes(string? notes, IReadOnlyList<string> hiddenNames)
@@ -288,4 +304,8 @@ public class DebtDocumentService(
     public Task RejectSupplementItemAsync(Guid documentId, Guid itemId, RejectSupplementItemRequest request, Guid userId) => itemsService.RejectSupplementItemAsync(documentId, itemId, request, userId);
     public Task ReassignReceiverAsync(Guid id, Guid newReceiverId, string targetDepartmentCode, string? reason, Guid u)
         => workflow.ReassignReceiverAsync(id, newReceiverId, targetDepartmentCode, reason, u);
+    public Task PdvTransferToPktAsync(Guid id, string? n, Guid u) => workflow.PdvTransferToPktAsync(id, n, u);
+    public Task PktTakeOwnershipAsync(Guid id, Guid u) => workflow.PktTakeOwnershipAsync(id, u);
+    public Task PktConfirmReceiveAsync(Guid id, string? n, Guid u) => workflow.PktConfirmReceiveAsync(id, n, u);
+    public Task PktRejectReceiveAsync(Guid id, string reason, Guid u) => workflow.PktRejectReceiveAsync(id, reason, u);
 }

@@ -12,10 +12,13 @@ private static IQueryable<DebtDocument> Base(AppDbContext db) => db.DebtDocument
         .Include(d => d.CreatedByUser).ThenInclude(u => u!.Department)
         .Include(d => d.PqlnReceiver)
         .Include(d => d.PdvReceiver)
+        .Include(d => d.PdvFinalVerifier)
         .Include(d => d.DebtItems).ThenInclude(i => i.SupplementedByUser)
-        .Include(d => d.DebtItems).ThenInclude(i => i.SourceDepartment)
-        .Include(d => d.DebtItems).ThenInclude(i => i.TargetDepartment)
-        .Include(d => d.DebtItems).ThenInclude(i => i.CreatedByUser);
+        .Include(i => i.DebtItems).ThenInclude(i => i.SourceDepartment)
+        .Include(i => i.DebtItems).ThenInclude(i => i.TargetDepartment)
+        .Include(d => d.PdvFinalVerifier)
+        .Include(d => d.PktReceiver)
+        .Include(i => i.DebtItems).ThenInclude(i => i.CreatedByUser);
 
     public async Task<IReadOnlyList<DebtDocument>> GetAllAsync(
         string? status = null, Guid? departmentId = null, string? search = null)

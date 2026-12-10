@@ -260,7 +260,11 @@ internal static class DebtDocumentRules
             visibleItems.Count(x => IsItemCompleted(x, d.WorkflowType, pkhDeptId, pqlnDeptId, pdvDeptId)),
             d.CreatedAt, d.UpdatedAt,
             d.ReturnReason, d.ReturnedAt, d.ReturnedByUserId, d.ReturnedByUserName, d.ReturnedFromDepartmentCode,
-            originCode, originName);
+            originCode, originName,
+            d.PdvFinalVerifierId, d.PdvFinalVerifier?.Name,
+            d.PktTransferredAt, d.PktConfirmedAt,
+            d.PktRejectReason, d.PktRejectedAt, d.PktRejectedByName,
+            d.PktReceiverId, d.PktReceiver?.Name, d.PktReceivedAt);
     }
 
     public static DebtItemDto Item(

@@ -380,11 +380,10 @@ html, body {
     from { transform: translateX(30px); opacity: 0.7; }
     to   { transform: translateX(0); opacity: 1; }
 }
-
 .vcb-drawer-header {
     background: linear-gradient(115deg, #064e2b 0%, #15874c 100%);
     color: #fff;
-    padding: 24px 30px;
+    padding: 24px 72px 24px 30px; /* Chừa khoảng trống bên phải 72px để tên KH dài không tràn vào nút */
     position: relative;
 }
 
@@ -394,6 +393,7 @@ html, body {
     right: 22px;
     width: 36px;
     height: 36px;
+    z-index: 10; /* Nổi hẳn lên trên thẻ div có opacity: 0.92 */
     border-radius: 9px;
     border: none;
     background: rgba(255, 255, 255, 0.18);
@@ -405,6 +405,13 @@ html, body {
     cursor: pointer;
 }
 
+.vcb-drawer-close:hover {
+    background: rgba(255, 255, 255, 0.28);
+}
+
+.vcb-drawer-close i {
+    pointer-events: none;
+}
 .vcb-drawer-body {
     flex: 1;
     overflow-y: auto;

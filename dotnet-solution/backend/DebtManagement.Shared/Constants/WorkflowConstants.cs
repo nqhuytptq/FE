@@ -86,5 +86,10 @@ public static class WorkflowConstants
         public const string Completed = "Completed";
         public const string ReturnedToPkh = "ReturnedToPkh";
         public const string ReturnedToPqln = "ReturnedToPqln";
+        public const string PdvPendingTransferPkt = "PdvPendingTransferPkt";
+        public const string PktPendingReceive = "PktPendingReceive";
+        public const string PktRejected = "PktRejected";
+        public const string PktReceived = "PktReceived";
+        
     }
 }

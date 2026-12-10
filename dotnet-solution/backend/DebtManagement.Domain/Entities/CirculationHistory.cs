@@ -15,7 +15,11 @@ public enum CirculationAction
     Rejected,            // Từ chối
     Returned,            // Trả về
     ReceiverReassigned,  // Chuyển người nhận
-    Edited               // Chỉnh sửa hồ sơ/chứng từ nợ
+    Edited,               // Chỉnh sửa hồ sơ/chứng từ nợ
+    PdvTransferredToPkt, // NV PDV chuyển bộ hồ sơ sang PKT
+    PktReceived,         // NV PKT tiếp nhận bộ hồ sơ
+    PktConfirmedReceive, // NV PKT xác nhận đã nhận đủ bộ hồ sơ
+    PktRejectedReceive,  // NV PKT từ chối nhận bộ hồ sơ
 }
 
 public class CirculationHistory

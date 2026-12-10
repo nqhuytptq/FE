@@ -32,45 +32,85 @@ public static class DebtUiHelpers
         _ => "Tiêu chuẩn"
     };
 
-    public static string StatusLabel(string status) => status switch
+    public static bool CanSeePktWorkflow(string? deptCode, string? role = null)
     {
-        "PkhPendingSup" => "Chờ SUP duyệt",
-        "ReturnedToPkh" => "Trả về phòng tạo",
-        "PqlnPendingReceive" => "Chờ PQLN nhận",
-        "PqlnReceived" => "PQLN đang xử lý",
-        "ReturnedToPqln" => "Trả về PQLN",
-        "PqlnPendingSup" => "Chờ SUP PQLN duyệt",
-        "PqlnApproved" => "PQLN đã xử lý · Chờ CT",
-        "PdvPendingReceive" => "Chờ PDV nhận",
-        "PdvReceived" => "PDV đang xử lý",
-        "PdvEntryPosted" => "Chờ SUP PDV duyệt",
-        "PdvEntryApproved" => "Đã đi bút toán · Chờ CT",
-        "Completed" => "Hoàn tất",
-        _ => status
-    };
+        if (string.IsNullOrWhiteSpace(deptCode) && string.IsNullOrWhiteSpace(role))
+            return true;
 
-    public static string StatusPillClass(string status) => status switch
-    {
-        "PkhPendingSup" or "PqlnPendingReceive" or "PdvPendingReceive" => "pill-amber",
-        "PqlnReceived" or "PqlnPendingSup" or "PqlnApproved"
-            or "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved" => "pill-blue",
-        "Completed" => "pill-green",
-        _ => "pill-amber"
-    };
+        if (string.Equals(role, "admin", StringComparison.OrdinalIgnoreCase))
+            return true;
 
-    public static string CurrentHandlerText(DebtDocumentDto d) => d.Status switch
+        return string.Equals(deptCode, DeptPdv, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(deptCode, DeptPkt, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsPktTransitionStatus(string? status) =>
+        status is "PdvPendingTransferPkt" or "PktPendingReceive" or "PktReceived" or "PktRejected";
+
+    public static string EffectiveStatusForViewer(string status, string? deptCode, string? role = null) =>
+        !CanSeePktWorkflow(deptCode, role) && IsPktTransitionStatus(status)
+            ? "Completed"
+            : status;
+
+    public static string StatusLabel(string status, string? deptCode = null, string? role = null)
     {
-        "PkhPendingSup" => $"SUP {d.OriginDepartmentCode ?? DeptPkh}",
-        "ReturnedToPkh" => d.CreatedByUserName ?? "—",
-        "PqlnPendingReceive" => "Chờ PQLN nhận",
-        "PqlnReceived" or "ReturnedToPqln" or "PqlnApproved" => d.PqlnReceiverName ?? "—",
-        "PqlnPendingSup" => "SUP PQLN",
-        "PdvPendingReceive" => "Chờ PDV nhận",
-        "PdvReceived" or "PdvEntryApproved" => d.PdvReceiverName ?? "—",
-        "PdvEntryPosted" => "SUP PDV",
-        "Completed" => "Đã hoàn tất",
-        _ => "—"
-    };
+        var eff = EffectiveStatusForViewer(status, deptCode, role);
+        return eff switch
+        {
+            "PkhPendingSup" => "Chờ SUP duyệt",
+            "ReturnedToPkh" => "Trả về phòng tạo",
+            "PqlnPendingReceive" => "Chờ PQLN nhận",
+            "PqlnReceived" => "PQLN đang xử lý",
+            "ReturnedToPqln" => "Trả về PQLN",
+            "PqlnPendingSup" => "Chờ SUP PQLN duyệt",
+            "PqlnApproved" => "PQLN đã xử lý · Chờ CT",
+            "PdvPendingReceive" => "Chờ PDV nhận",
+            "PdvReceived" => "PDV đang xử lý",
+            "PdvEntryPosted" => "Chờ SUP PDV duyệt",
+            "PdvEntryApproved" => "Đã đi bút toán · Chờ CT",
+            "PdvPendingTransferPkt" => "Đủ CT · Chờ chuyển PKT",
+            "PktPendingReceive" => "Chờ PKT nhận hồ sơ",
+            "PktReceived" => "PKT đang xử lý",
+            "PktRejected" => "PKT từ chối nhận",
+            "Completed" => "Hoàn tất",
+            _ => eff
+        };
+    }
+
+    public static string StatusPillClass(string status, string? deptCode = null, string? role = null)
+    {
+        var eff = EffectiveStatusForViewer(status, deptCode, role);
+        return eff switch
+        {
+            "PkhPendingSup" or "PqlnPendingReceive" or "PdvPendingReceive" or "PktPendingReceive" => "pill-amber",
+            "PqlnReceived" or "PqlnPendingSup" or "PqlnApproved"
+                or "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved"
+                or "PdvPendingTransferPkt" or "PktReceived" => "pill-blue",
+            "Completed" => "pill-green",
+            _ => "pill-amber"
+        };
+    }
+
+    public static string CurrentHandlerText(DebtDocumentDto d, string? deptCode = null, string? role = null)
+    {
+        var eff = EffectiveStatusForViewer(d.Status, deptCode, role);
+        return eff switch
+        {
+            "PkhPendingSup" => $"SUP {d.OriginDepartmentCode ?? DeptPkh}",
+            "ReturnedToPkh" => d.CreatedByUserName ?? "—",
+            "PqlnPendingReceive" => "Chờ PQLN nhận",
+            "PqlnReceived" or "ReturnedToPqln" or "PqlnApproved" => d.PqlnReceiverName ?? "—",
+            "PqlnPendingSup" => "SUP PQLN",
+            "PdvPendingReceive" => "Chờ PDV nhận",
+            "PdvReceived" or "PdvEntryApproved" => d.PdvReceiverName ?? "—",
+            "PdvPendingTransferPkt" or "PktRejected" => d.PdvFinalVerifierName ?? d.PdvReceiverName ?? "—",
+            "PktPendingReceive" => "Chờ PKT nhận",
+            "PktReceived" => d.PktReceiverName ?? "—",
+            "PdvEntryPosted" => "SUP PDV",
+            "Completed" => "Đã hoàn tất",
+            _ => "—"
+        };
+    }
 
     public static string? GetMyActionLabel(DebtDocumentDto d, Guid? userId, string? deptCode, string? role)
     {
@@ -118,6 +158,16 @@ public static class DebtUiHelpers
         {
             if (d.Status == "PdvPendingReceive")
                 return "Tiếp nhận";
+
+            var finalVerifier = d.PdvFinalVerifierId ?? d.PdvReceiverId;
+            if (finalVerifier == userId)
+            {
+                if (d.Status == "PdvPendingTransferPkt")
+                    return "Chuyển PKT";
+                if (d.Status == "PktRejected")
+                    return "Chuyển lại PKT";
+            }
+
             if (d.PdvReceiverId == userId)
             {
                 if (d.Status == "PdvReceived")
@@ -125,6 +175,15 @@ public static class DebtUiHelpers
                 if (d.TotalDebtItems > d.SupplementedDebtItems)
                     return "Xác nhận CT";
             }
+            return null;
+        }
+
+        if (dept == DeptPkt)
+        {
+            if (d.Status == "PktPendingReceive")
+                return "Tiếp nhận";
+            if (d.Status == "PktReceived" && d.PktReceiverId == userId)
+                return "Xác nhận PKT";
             return null;
         }
 

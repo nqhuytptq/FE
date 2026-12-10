@@ -100,6 +100,21 @@ mb.Entity<DebtDocument>(e =>
              .HasForeignKey(d => d.PdvReceiverId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(d => d.DocumentNumber).IsUnique();
             e.HasIndex(d => d.Status);
+            e.Property(d => d.PdvFinalVerifierId).HasColumnName("pdv_final_verifier_id");
+            e.Property(d => d.PktTransferredAt).HasColumnName("pkt_transferred_at");
+            e.Property(d => d.PktTransferredById).HasColumnName("pkt_transferred_by_id");
+            e.Property(d => d.PktConfirmedAt).HasColumnName("pkt_confirmed_at");
+            e.Property(d => d.PktConfirmedById).HasColumnName("pkt_confirmed_by_id");
+            e.Property(d => d.PktRejectReason).HasColumnName("pkt_reject_reason").HasMaxLength(2000);
+            e.Property(d => d.PktRejectedAt).HasColumnName("pkt_rejected_at");
+            e.Property(d => d.PktRejectedById).HasColumnName("pkt_rejected_by_id");
+            e.Property(d => d.PktRejectedByName).HasColumnName("pkt_rejected_by_name").HasMaxLength(100);
+            e.HasOne(d => d.PdvFinalVerifier).WithMany()
+             .HasForeignKey(d => d.PdvFinalVerifierId).OnDelete(DeleteBehavior.SetNull);
+             e.Property(d => d.PktReceiverId).HasColumnName("pkt_receiver_id");
+            e.Property(d => d.PktReceivedAt).HasColumnName("pkt_received_at");
+            e.HasOne(d => d.PktReceiver).WithMany()
+             .HasForeignKey(d => d.PktReceiverId).OnDelete(DeleteBehavior.SetNull);
         });
 
         mb.Entity<DebtItem>(e =>

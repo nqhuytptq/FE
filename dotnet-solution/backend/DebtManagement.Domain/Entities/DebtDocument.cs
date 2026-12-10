@@ -15,7 +15,11 @@ public enum DocumentStatus
     Completed,              // ĐÃ HOÀN TẤT
     Rejected,               // Từ chối
     ReturnedToPkh,          // Hồ sơ bị trả lại phòng PKH
-    ReturnedToPqln          // Hồ sơ bị trả lại phòng PQLN
+    ReturnedToPqln,          // Hồ sơ bị trả lại phòng PQLN
+    PdvPendingTransferPkt,  // Đủ CT nợ, chờ cán bộ cuối của PDV chuyển sang PKT
+    PktPendingReceive,      // Đã chuyển sang PKT, chờ nhân viên PKT tiếp nhận
+    PktReceived,            // Nhân viên PKT đã tiếp nhận, đang kiểm tra bộ hồ sơ
+    PktRejected,            // PKT từ chối nhận bộ hồ sơ, trả về PDV
 }
 
 public enum CustomerType
@@ -72,6 +76,21 @@ public class DebtDocument
 
     public DateTime? CompletedAt { get; set; }          // Hoàn thành hồ sơ
     public Guid? CompletedByUserId { get; set; }
+    // --- Bàn giao hồ sơ PDV -> PKT (Luồng tiêu chuẩn) ---
+    public Guid? PdvFinalVerifierId { get; set; }       // Cán bộ cuối cùng của PDV xác nhận đủ CT / đi bút toán
+    public DateTime? PktTransferredAt { get; set; }     // Thời điểm PDV chuyển hồ sơ sang PKT
+    public Guid? PktTransferredById { get; set; }
+    public DateTime? PktConfirmedAt { get; set; }       // Thời điểm PKT xác nhận đã nhận đủ bộ hồ sơ
+    public Guid? PktConfirmedById { get; set; }
+    public string? PktRejectReason { get; set; }        // Lý do PKT từ chối nhận
+    public DateTime? PktRejectedAt { get; set; }
+    public Guid? PktRejectedById { get; set; }
+    public string? PktRejectedByName { get; set; }
+    public Guid? PktReceiverId { get; set; }            // Nhân viên PKT tiếp nhận bộ hồ sơ
+    public DateTime? PktReceivedAt { get; set; }        // Thời điểm nhân viên PKT tiếp nhận
+    public AppUser? PktReceiver { get; set; }
+
+    public AppUser? PdvFinalVerifier { get; set; }
 
     // --- Thông tin trả lại hiện hành ---
     public string? ReturnReason { get; set; }
