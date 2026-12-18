@@ -3,6 +3,7 @@
 @using static DebtManagement.Shared.Constants.WorkflowConstants
 @inject BlazorSession Session
 @inject IDebtDocumentService DocService
+@inject ISystemSettingService SettingService
 
 <div class="vcb-surface p-4 mb-4 border-success">
     <div class="d-flex justify-content-between align-items-center mb-3">
@@ -72,8 +73,20 @@
     </div>
 
     <div class="form-check mb-2">
-        <input class="form-check-input" type="checkbox" @bind="newHasDebt" id="hd" />
-        <label class="form-check-label fw-semibold small" for="hd">Có chứng từ nợ kèm theo</label>
+        <input class="form-check-input"
+               type="checkbox"
+               @bind="newHasDebt"
+               @bind:after="OnHasDebtChanged"
+               id="hd"
+               disabled="@requireDebtItemOnCreate" />
+        <label class="form-check-label fw-semibold small" for="hd">
+            Có chứng từ nợ kèm theo
+            @if (requireDebtItemOnCreate)
+            {
+                <span class="text-danger">*</span>
+                <span class="text-muted fw-normal ms-1">(Bắt buộc theo cài đặt hệ thống)</span>
+            }
+        </label>
     </div>
     @if (newHasDebt)
     {
@@ -102,7 +115,11 @@
                 <button type="button" class="btn btn-outline-danger" @onclick="() => newItems.Remove(it)">Xóa</button>
             </div>
         }
-        <button type="button" class="btn btn-sm btn-outline-success mb-2" @onclick="AddDebtItemRow">+ Thêm chứng từ nợ</button>
+
+        @if (allowMultipleDebtItems || newItems.Count == 0)
+        {
+            <button type="button" class="btn btn-sm btn-outline-success mb-2" @onclick="AddDebtItemRow">+ Thêm chứng từ nợ</button>
+        }
     }
     <div class="mt-2 d-flex gap-2">
         <button class="vcb-btn-primary px-4" style="height: 38px;" @onclick="CreateDocAsync">Lưu & Gửi SUP PKH</button>
@@ -120,8 +137,33 @@
     string newWorkflowType = WorkflowStandard;
     string newIssue = DateTime.UtcNow.AddHours(7).ToString("yyyy-MM-dd");
     bool newHasDebt;
+    bool allowMultipleDebtItems;
+    bool requireDebtItemOnCreate;
     List<CreateDebtItemRequest> newItems = new();
     string? createError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        allowMultipleDebtItems = await SettingService.IsMultipleDebtItemsAllowedAsync();
+        requireDebtItemOnCreate = await SettingService.IsDebtItemRequiredOnCreateAsync();
+
+        if (requireDebtItemOnCreate)
+        {
+            newHasDebt = true;
+            if (newItems.Count == 0)
+            {
+                AddDebtItemRow();
+            }
+        }
+    }
+
+    void OnHasDebtChanged()
+    {
+        if (newHasDebt && newItems.Count == 0)
+        {
+            AddDebtItemRow();
+        }
+    }
 
     void SetWorkflowType(string wf)
     {
@@ -139,6 +181,8 @@
 
     void AddDebtItemRow()
     {
+        if (!allowMultipleDebtItems && newItems.Count >= 1) return;
+
         newItems.Add(new CreateDebtItemRequest
         {
             Quantity = 1,
@@ -154,21 +198,56 @@
             return;
         }
 
-        if (newHasDebt)
-        {
-            foreach (var it in newItems.Where(x => !string.IsNullOrWhiteSpace(x.ItemName)))
-            {
-                if (it.Quantity <= 0)
-                {
-                    createError = $"Số lượng của chứng từ \"{it.ItemName}\" phải lớn hơn 0.";
-                    return;
-                }
-            }
-        }
-
         try
         {
+            allowMultipleDebtItems = await SettingService.IsMultipleDebtItemsAllowedAsync();
+            requireDebtItemOnCreate = await SettingService.IsDebtItemRequiredOnCreateAsync();
+
+            if (requireDebtItemOnCreate && !newHasDebt)
+            {
+                newHasDebt = true;
+                if (newItems.Count == 0)
+                {
+                    AddDebtItemRow();
+                }
+                createError = "Hệ thống đang bắt buộc tích chọn \"Có chứng từ nợ kèm theo\". Vui lòng nhập ít nhất 1 chứng từ nợ trước khi gửi.";
+                return;
+            }
+
+            var validItems = newHasDebt
+                ? newItems.Where(x => !string.IsNullOrWhiteSpace(x.ItemName)).ToList()
+                : [];
+
+            if (requireDebtItemOnCreate && validItems.Count == 0)
+            {
+                if (newItems.Count == 0)
+                {
+                    AddDebtItemRow();
+                }
+                createError = "Hệ thống đang bật bắt buộc có chứng từ nợ. Vui lòng nhập ít nhất 1 chứng từ nợ trước khi gửi.";
+                return;
+            }
+
+            if (newHasDebt)
+            {
+                foreach (var it in validItems)
+                {
+                    if (it.Quantity <= 0)
+                    {
+                        createError = $"Số lượng của chứng từ \"{it.ItemName}\" phải lớn hơn 0.";
+                        return;
+                    }
+                }
+            }
+
+            if (!allowMultipleDebtItems && validItems.Count > 1)
+            {
+                createError = "Hệ thống đang bật chế độ chỉ cho phép tối đa 1 chứng từ nợ trên mỗi hồ sơ.";
+                return;
+            }
+
             var nowVn = DateTime.UtcNow.AddHours(7);
+
             await DocService.CreateAsync(new CreateDebtDocumentRequest
             {
                 CustomerName = newName.Trim(),
@@ -177,8 +256,8 @@
                 WorkflowType = newWorkflowType,
                 IssueDate = newIssue,
                 Priority = "normal",
-                HasDebtDocuments = newHasDebt,
-                DebtItems = newHasDebt ? newItems : []
+                HasDebtDocuments = newHasDebt && validItems.Count > 0,
+                DebtItems = validItems
             }, Session.CurrentUser!.Id);
 
             newName = "";
@@ -187,7 +266,15 @@
             newWorkflowType = WorkflowStandard;
             newIssue = nowVn.ToString("yyyy-MM-dd");
             newItems.Clear();
-            newHasDebt = false;
+            if (requireDebtItemOnCreate)
+            {
+                newHasDebt = true;
+                AddDebtItemRow();
+            }
+            else
+            {
+                newHasDebt = false;
+            }
             createError = null;
             await OnCreated.InvokeAsync();
         }

@@ -22,6 +22,12 @@ public class KpiConfig
     public int SlaPqlnDays { get; set; } = 3;
     public int SlaPdvDays { get; set; } = 3;
     public int DirectPdvTotalSlaDays { get; set; } = 9;
+
+    public int SlaPkhToPqlnDays { get; set; } = 6;
+    public int SlaPkhToPdvDays { get; set; } = 9;
+    public int SlaPqlnToPdvDays { get; set; } = 3;
+    public int SlaPdvToPktDays { get; set; } = 3;
+
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -31,7 +37,6 @@ public class KpiPeriod
     public int Year { get; set; }
     public int Month { get; set; }
     public int WorkingDaysInMonth { get; set; }
-    public DateOnly CutoffDate { get; set; }
     public string Status { get; set; } = "Draft"; // Draft | Finalized
     public DateTime CalculatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? FinalizedAt { get; set; }

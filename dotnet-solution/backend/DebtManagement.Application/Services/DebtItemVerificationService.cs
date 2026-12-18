@@ -10,7 +10,8 @@ public class DebtItemVerificationService(
     IDebtDocumentRepository docs,
     IDepartmentRepository departments,
     IUserRepository users,
-    IDocumentAuditService audit) : IDebtItemVerificationService
+    IDocumentAuditService audit,
+    ISystemSettingService settings) : IDebtItemVerificationService
 {
     private async Task TryAutoCompleteDocumentAsync(DebtDocument d, Guid actorUserId, string actorDeptCode, DateTime completedAt)
     {
@@ -112,8 +113,10 @@ public class DebtItemVerificationService(
             }).ToList();
 
         if (items.Count == 0) throw new InvalidOperationException("Vui lòng nhập ít nhất một chứng từ");
-
+        if (!await settings.IsMultipleDebtItemsAllowedAsync() && (d.DebtItems.Count + items.Count) > 1)
+             throw new InvalidOperationException("Hệ thống đang bật chế độ chỉ cho phép tối đa 1 chứng từ nợ trên mỗi hồ sơ.");
         await docs.AddDebtItemsAsync(items);
+
         d.HasDebtDocuments = true;
         await docs.UpdateAsync(d);
 

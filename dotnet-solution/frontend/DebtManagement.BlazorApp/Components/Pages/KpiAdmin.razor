@@ -11,6 +11,61 @@
 
 <PageTitle>Chấm điểm KPI Chứng từ nợ</PageTitle>
 
+<style>
+    .vcb-doc-code {
+        display: inline-block;
+        padding: 1px 6px;
+        font-size: 11.5px;
+        font-weight: 600;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        background: #f1f5f9;
+        color: #334155;
+        border: 1px solid #e2e8f0;
+        border-radius: 4px;
+    }
+    .vcb-flow-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 7px;
+        font-size: 11px;
+        font-weight: 600;
+        background: #fef2f2;
+        color: #b91c1c;
+        border: 1px solid #fecaca;
+        border-radius: 999px;
+    }
+    .vcb-officer-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 12px;
+        margin-top: 4px;
+        font-size: 12px;
+        color: #64748b;
+    }
+    .vcb-row-clickable {
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+    }
+    .vcb-row-clickable:hover {
+        background-color: #f1f8f4 !important;
+    }
+    .vcb-row-clickable:hover .vcb-detail-hint {
+        opacity: 1 !important;
+    }
+    .vcb-date-chip {
+        display: inline-block;
+        padding: 1px 7px;
+        font-size: 11px;
+        font-weight: 500;
+        background: #fff5f5;
+        color: #b42318;
+        border: 1px solid #f5c2c7;
+        border-radius: 6px;
+        margin: 2px 4px 2px 0;
+    }
+</style>
+
 @if (!Session.IsInitialized)
 {
     <div class="d-flex justify-content-center align-items-center" style="min-height: 70vh;">
@@ -34,7 +89,7 @@ else
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
             <h4 class="fw-bold mb-1" style="letter-spacing: -0.3px;">Chấm điểm KPI Chứng từ nợ (Phần II)</h4>
-            <p class="text-muted small mb-0">Tổng hợp điểm trừ số lượng & thời gian nợ chứng từ theo phòng PKH, PQLN, PDV.</p>
+            <p class="text-muted small mb-0">Tổng hợp điểm trừ số lượng &amp; thời gian nợ chứng từ theo phòng PKH, PQLN, PDV.</p>
         </div>
     </div>
 
@@ -49,14 +104,14 @@ else
 
     <div class="vcb-surface mb-3 p-2 px-3">
         <div class="vcb-tabs">
-            <button type="button" class="vcb-tab-btn @(activeTab == "report" ? "active" : "")" @onclick='() => activeTab = "report"'>
-                <i class="fa-solid fa-chart-column"></i> Bảng điểm & Cộng dồn
+            <button type="button" class="vcb-tab-btn @(activeTab == "report" ? "active" : "")" @onclick="SwitchToReportAsync">
+                <i class="fa-solid fa-chart-column"></i> Bảng điểm &amp; Cộng dồn
             </button>
-            <button type="button" class="vcb-tab-btn @(activeTab == "reconcile" ? "active" : "")" @onclick='() => SwitchToReconcileAsync()'>
-                <i class="fa-solid fa-balance-scale"></i> Đối soát & Chốt kỳ tháng
+            <button type="button" class="vcb-tab-btn @(activeTab == "reconcile" ? "active" : "")" @onclick="SwitchToReconcileAsync">
+                <i class="fa-solid fa-balance-scale"></i> Đối soát &amp; Chốt kỳ tháng
             </button>
             <button type="button" class="vcb-tab-btn @(activeTab == "config" ? "active" : "")" @onclick='() => activeTab = "config"'>
-                <i class="fa-solid fa-gear"></i> Cấu hình & Lịch nghỉ lễ
+                <i class="fa-solid fa-gear"></i> Cấu hình &amp; Lịch nghỉ lễ
             </button>
         </div>
     </div>
@@ -69,71 +124,125 @@ else
                 <div>
                     <label class="form-label small fw-semibold mb-1">Từ tháng</label>
                     <div class="d-flex gap-1">
-                        <select class="form-select form-select-sm" style="width: 85px;" @bind="fromMonth">
+                        <select class="form-select form-select-sm" style="width: 118px;"
+                                @bind="fromMonth" @bind:after="OnFromRangeChanged">
                             @for (int m = 1; m <= 12; m++)
                             {
                                 <option value="@m">Tháng @m</option>
                             }
                         </select>
-                        <input type="number" class="form-control form-control-sm" style="width: 82px;" @bind="fromYear" />
+                        <input type="number" class="form-control form-control-sm" style="width: 82px;" min="2000" max="2100"
+                               @bind="fromYear" @bind:after="OnFromRangeChanged" />
                     </div>
                 </div>
                 <div>
                     <label class="form-label small fw-semibold mb-1">Đến tháng</label>
                     <div class="d-flex gap-1">
-                        <select class="form-select form-select-sm" style="width: 85px;" @bind="toMonth">
+                        <select class="form-select form-select-sm" style="width: 118px;"
+                                @bind="toMonth" @bind:after="OnToRangeChanged">
                             @for (int m = 1; m <= 12; m++)
                             {
-                                <option value="@m">Tháng @m</option>
+                                var isInvalidMonth = toYear < fromYear || (toYear == fromYear && m < fromMonth);
+                                <option value="@m" disabled="@isInvalidMonth">Tháng @m</option>
                             }
                         </select>
-                        <input type="number" class="form-control form-control-sm" style="width: 82px;" @bind="toYear" />
+                        <input type="number" class="form-control form-control-sm" style="width: 82px;" min="@fromYear" max="2100"
+                               @bind="toYear" @bind:after="OnToRangeChanged" />
                     </div>
                 </div>
                 <button type="button" class="vcb-btn-primary px-3" style="height: 33px;" disabled="@isBusy" @onclick="LoadReportAsync">
                     <i class="fa-solid fa-magnifying-glass"></i> Xem báo cáo
                 </button>
+                @if (!IsDefaultLastMonthFilter)
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary px-3" style="height: 33px;" disabled="@isBusy" @onclick="ResetToLastMonthAsync">
+                        Tháng gần nhất
+                    </button>
+                }
                 <button type="button" class="btn btn-sm btn-outline-success fw-semibold px-3" style="height: 33px;" disabled="@(isBusy || cumulativeReport == null)" @onclick="ExportExcelAsync">
                     <i class="fa-solid fa-file-excel me-1"></i> Xuất Excel (.xlsx)
                 </button>
             </div>
         </div>
 
+        @* BẢNG 1: TỔNG HỢP ĐIỂM TRỪ CỘNG DỒN (MẶC ĐỊNH THÁNG GẦN NHẤT HOẶC KHOẢNG LỌC) *@
         @if (cumulativeReport != null)
         {
+            var singleMonthSummary = cumulativeReport.MonthlyBreakdown.Count == 1
+                ? cumulativeReport.MonthlyBreakdown[0]
+                : null;
+
             <div class="vcb-surface mb-3">
-                <div class="p-3 px-4 border-bottom fw-bold" style="background: #f8fbf9;">
-                    Tổng hợp điểm trừ cộng dồn (@cumulativeReport.FromMonth.ToString("D2")/@cumulativeReport.FromYear – @cumulativeReport.ToMonth.ToString("D2")/@cumulativeReport.ToYear)
+                <div class="p-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="background: #f8fbf9;">
+                    <div class="fw-bold">
+                        @if (IsDefaultLastMonthFilter)
+                        {
+                            <span>Tổng hợp điểm trừ cộng dồn — Tháng gần nhất (@cumulativeReport.FromMonth.ToString("D2")/@cumulativeReport.FromYear)</span>
+                        }
+                        else if (cumulativeReport.FromYear == cumulativeReport.ToYear && cumulativeReport.FromMonth == cumulativeReport.ToMonth)
+                        {
+                            <span>Tổng hợp điểm trừ cộng dồn — Tháng @cumulativeReport.FromMonth.ToString("D2")/@cumulativeReport.FromYear</span>
+                        }
+                        else
+                        {
+                            <span>Tổng hợp điểm trừ cộng dồn (@cumulativeReport.FromMonth.ToString("D2")/@cumulativeReport.FromYear – @cumulativeReport.ToMonth.ToString("D2")/@cumulativeReport.ToYear)</span>
+                        }
+                        @if (singleMonthSummary != null)
+                        {
+                            <span class="text-muted fw-normal small ms-2">(@singleMonthSummary.WorkingDaysInMonth ngày làm việc)</span>
+                        }
+                        <span class="text-muted fw-normal small ms-2">· <i class="fa-regular fa-hand-pointer"></i> Bấm vào dòng phòng để xem chi tiết</span>
+                    </div>
+                    @if (singleMonthSummary != null)
+                    {
+                        <span class="badge rounded-pill @(singleMonthSummary.Status == "Finalized" ? "bg-success" : "bg-warning text-dark")">
+                            @(singleMonthSummary.Status == "Finalized" ? "Đã chốt" : "Bản nháp")
+                        </span>
+                    }
                 </div>
+
                 @if (cumulativeReport.MonthlyBreakdown.Count == 0)
                 {
                     <div class="p-4 text-center text-muted small">
-                        Chưa có kỳ nào được tính toán trong khoảng thời gian này. Hãy sang tab <b>Đối soát & Chốt kỳ tháng</b> để bấm tính toán dữ liệu tháng.
+                        Chưa có kỳ nào được tính toán trong khoảng thời gian này. Hãy sang tab <b>Đối soát &amp; Chốt kỳ tháng</b> để bấm tính toán dữ liệu tháng.
                     </div>
                 }
                 else
                 {
                     <div class="table-responsive">
-                        <table class="table vcb-table mb-0">
+                        <table class="table vcb-table align-middle mb-0" style="font-variant-numeric: tabular-nums;">
+                            <colgroup>
+                                <col style="width: 24%; min-width: 265px;" />
+                                <col style="width: 9%; min-width: 95px;" />
+                                <col style="width: 8%; min-width: 85px;" />
+                                <col style="width: 17%; min-width: 175px;" />
+                                <col style="width: 7%; min-width: 75px;" />
+                                <col style="width: 8%; min-width: 90px;" />
+                                <col style="width: 17%; min-width: 175px;" />
+                                <col style="width: 10%; min-width: 100px;" />
+                            </colgroup>
                             <thead>
-                                <tr>
+                                <tr class="align-middle">
                                     <th>PHÒNG</th>
-                                    <th class="text-end">NGÀY PHÁT SINH NỢ</th>
-                                    <th class="text-end">NGÀY LÀM VIỆC</th>
-                                    <th class="text-end">TRỪ SL CT (II.1)</th>
-                                    <th class="text-end">SỐ CT TRỄ</th>
-                                    <th class="text-end">TỔNG NGÀY TRỄ</th>
-                                    <th class="text-end">TRỪ THỜI GIAN (II.2)</th>
-                                    <th class="text-end">TỔNG ĐIỂM TRỪ</th>
+                                    <th class="text-end">NGÀY PHÁT<br />SINH NỢ</th>
+                                    <th class="text-end">NGÀY LÀM<br />VIỆC</th>
+                                    <th class="text-end">SỐ ĐIỂM TRỪ THEO<br />SỐ LƯỢNG CHỨNG TỪ NỢ</th>
+                                    <th class="text-end">SỐ CT<br />TRỄ</th>
+                                    <th class="text-end">TỔNG NGÀY<br />TRỄ</th>
+                                    <th class="text-end">SỐ ĐIỂM TRỪ THEO<br />THỜI GIAN NỢ CHỨNG TỪ</th>
+                                    <th class="text-end">TỔNG ĐIỂM<br />TRỪ</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 @foreach (var s in cumulativeReport.CumulativeScores)
                                 {
-                                    <tr>
-                                        <td>
+                                    <tr class="vcb-row-clickable"
+                                        title="Bấm để xem chi tiết cách tính điểm của @s.DepartmentName"
+                                        @onclick="() => OpenCumulativeDeptModalAsync(s.DepartmentCode, s.DepartmentName)">
+                                        <td class="text-nowrap">
                                             <span class="vcb-dept-pill">@s.DepartmentCode</span>
                                             <span class="fw-semibold ms-2">@s.DepartmentName</span>
+                                            <i class="fa-solid fa-up-right-from-square text-success ms-2 small opacity-25 vcb-detail-hint"></i>
                                         </td>
                                         <td class="text-end">@s.DistinctLateDays</td>
                                         <td class="text-end">@s.WorkingDaysInMonth</td>
@@ -149,49 +258,164 @@ else
                     </div>
                 }
             </div>
+        }
 
-            @foreach (var m in cumulativeReport.MonthlyBreakdown)
-            {
-                <div class="vcb-surface mb-3">
-                    <div class="p-3 px-4 border-bottom d-flex justify-content-between align-items-center">
-                        <div class="fw-bold">
-                            Tháng @m.Month.ToString("D2")/@m.Year
-                            <span class="text-muted fw-normal small ms-2">(@m.WorkingDaysInMonth ngày làm việc)</span>
-                        </div>
-                        <span class="badge rounded-pill @(m.Status == "Finalized" ? "bg-success" : "bg-warning text-dark")">
-                            @(m.Status == "Finalized" ? "Đã chốt" : "Bản nháp")
-                        </span>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table vcb-table mb-0 small">
-                            <thead>
-                                <tr>
-                                    <th>PHÒNG</th>
-                                    <th class="text-end">NGÀY NỢ (II.1)</th>
-                                    <th class="text-end">TRỪ II.1</th>
-                                    <th class="text-end">CT TRỄ (II.2)</th>
-                                    <th class="text-end">NGÀY TRỄ</th>
-                                    <th class="text-end">TRỪ II.2</th>
-                                    <th class="text-end">TỔNG TRỪ</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (var s in m.DepartmentScores)
-                                {
-                                    <tr>
-                                        <td><b>@s.DepartmentCode</b> · @s.DepartmentName</td>
-                                        <td class="text-end">@s.DistinctLateDays / @s.WorkingDaysInMonth</td>
-                                        <td class="text-end">-@s.CountPenalty.ToString("0.####")</td>
-                                        <td class="text-end">@s.ViolationItemCount</td>
-                                        <td class="text-end">@s.TotalDelayWorkingDays</td>
-                                        <td class="text-end">-@s.DelayPenalty.ToString("0.####")</td>
-                                        <td class="text-end fw-bold text-danger">-@s.TotalPenalty.ToString("0.####")</td>
-                                    </tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
+        @* BẢNG 2 (Ở DƯỚI): BẢNG TẠM TÍNH THÁNG ĐANG LÀM VIỆC *@
+        <div class="vcb-surface mb-3">
+            <div class="p-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="background: #fffdf5;">
+                <div class="fw-bold">
+                    Bảng tạm tính tháng đang làm việc — Tháng @workingMonth.ToString("D2")/@workingYear
+                    @if (currentWorkingPeriod != null)
+                    {
+                        <span class="text-muted fw-normal small ms-2">(@currentWorkingPeriod.WorkingDaysInMonth ngày làm việc)</span>
+                    }
                 </div>
+                <div class="d-flex align-items-center gap-2">
+                    @if (currentWorkingPeriod == null)
+                    {
+                        <span class="badge rounded-pill bg-secondary">Chưa tính tạm tính</span>
+                        <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" disabled="@isBusy" @onclick="RefreshCurrentWorkingPeriodAsync">
+                            ↻ Tính tạm tính
+                        </button>
+                    }
+                    else if (currentWorkingPeriod.Status == "Finalized")
+                    {
+                        <span class="badge rounded-pill bg-success">Đã chốt</span>
+                    }
+                    else
+                    {
+                        <span class="badge rounded-pill bg-warning text-dark">Tạm tính (Bản nháp)</span>
+                        <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" disabled="@isBusy" @onclick="RefreshCurrentWorkingPeriodAsync">
+                            ↻ Cập nhật tạm tính
+                        </button>
+                    }
+                </div>
+            </div>
+
+            @if (currentWorkingPeriod == null)
+            {
+                <div class="p-4 text-center text-muted small">
+                    Chưa có dữ liệu tạm tính cho tháng <b>@workingMonth.ToString("D2")/@workingYear</b>. Bấm <b>Tính tạm tính</b> để tổng hợp số liệu phát sinh đến thời điểm hiện tại.
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table vcb-table align-middle mb-0 small" style="font-variant-numeric: tabular-nums;">
+                        <colgroup>
+                            <col style="width: 26%; min-width: 265px;" />
+                            <col style="width: 9%; min-width: 85px;" />
+                            <col style="width: 19%; min-width: 175px;" />
+                            <col style="width: 8%; min-width: 75px;" />
+                            <col style="width: 9%; min-width: 85px;" />
+                            <col style="width: 19%; min-width: 175px;" />
+                            <col style="width: 10%; min-width: 95px;" />
+                        </colgroup>
+                        <thead>
+                            <tr class="align-middle">
+                                <th>PHÒNG</th>
+                                <th class="text-end">NGÀY NỢ</th>
+                                <th class="text-end">SỐ ĐIỂM TRỪ THEO<br />SỐ LƯỢNG CHỨNG TỪ NỢ</th>
+                                <th class="text-end">CT TRỄ</th>
+                                <th class="text-end">NGÀY TRỄ</th>
+                                <th class="text-end">SỐ ĐIỂM TRỪ THEO<br />THỜI GIAN NỢ CHỨNG TỪ</th>
+                                <th class="text-end">TỔNG TRỪ</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var s in currentWorkingPeriod.DepartmentScores)
+                            {
+                                <tr class="vcb-row-clickable"
+                                    title="Bấm để xem chi tiết tạm tính của @s.DepartmentName"
+                                    @onclick="() => OpenSingleMonthDeptModalAsync(workingYear, workingMonth, s.DepartmentCode, s.DepartmentName, currentWorkingPeriod)">
+                                    <td class="text-nowrap">
+                                        <b>@s.DepartmentCode</b> · @s.DepartmentName
+                                        <i class="fa-solid fa-up-right-from-square text-success ms-2 opacity-25 vcb-detail-hint"></i>
+                                    </td>
+                                    <td class="text-end">@s.DistinctLateDays / @s.WorkingDaysInMonth</td>
+                                    <td class="text-end">-@s.CountPenalty.ToString("0.####")</td>
+                                    <td class="text-end">@s.ViolationItemCount</td>
+                                    <td class="text-end">@s.TotalDelayWorkingDays</td>
+                                    <td class="text-end">-@s.DelayPenalty.ToString("0.####")</td>
+                                    <td class="text-end fw-bold text-danger">-@s.TotalPenalty.ToString("0.####")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+
+        @* CHI TIẾT TỪNG THÁNG KHI NGƯỜI DÙNG LỌC NHIỀU THÁNG *@
+        @if (cumulativeReport != null && cumulativeReport.MonthlyBreakdown.Count > 1)
+        {
+            var extraMonths = cumulativeReport.MonthlyBreakdown
+                .Where(m => !(m.Year == workingYear && m.Month == workingMonth))
+                .ToList();
+
+            @if (extraMonths.Count > 0)
+            {
+                <div class="small fw-semibold text-muted mb-2 mt-4">
+                    Chi tiết từng tháng trong khoảng lọc (@cumulativeReport.FromMonth.ToString("D2")/@cumulativeReport.FromYear – @cumulativeReport.ToMonth.ToString("D2")/@cumulativeReport.ToYear)
+                </div>
+
+                @foreach (var m in extraMonths)
+                {
+                    <div class="vcb-surface mb-3">
+                        <div class="p-3 px-4 border-bottom d-flex justify-content-between align-items-center">
+                            <div class="fw-bold">
+                                Tháng @m.Month.ToString("D2")/@m.Year
+                                <span class="text-muted fw-normal small ms-2">(@m.WorkingDaysInMonth ngày làm việc)</span>
+                            </div>
+                            <span class="badge rounded-pill @(m.Status == "Finalized" ? "bg-success" : "bg-warning text-dark")">
+                                @(m.Status == "Finalized" ? "Đã chốt" : "Bản nháp")
+                            </span>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table vcb-table align-middle mb-0 small" style="font-variant-numeric: tabular-nums;">
+                                <colgroup>
+                                    <col style="width: 26%; min-width: 265px;" />
+                                    <col style="width: 9%; min-width: 85px;" />
+                                    <col style="width: 19%; min-width: 175px;" />
+                                    <col style="width: 8%; min-width: 75px;" />
+                                    <col style="width: 9%; min-width: 85px;" />
+                                    <col style="width: 19%; min-width: 175px;" />
+                                    <col style="width: 10%; min-width: 95px;" />
+                                </colgroup>
+                                <thead>
+                                    <tr class="align-middle">
+                                        <th>PHÒNG</th>
+                                        <th class="text-end">NGÀY NỢ</th>
+                                        <th class="text-end">SỐ ĐIỂM TRỪ THEO<br />SỐ LƯỢNG CHỨNG TỪ NỢ</th>
+                                        <th class="text-end">CT TRỄ</th>
+                                        <th class="text-end">NGÀY TRỄ</th>
+                                        <th class="text-end">SỐ ĐIỂM TRỪ THEO<br />THỜI GIAN NỢ CHỨNG TỪ</th>
+                                        <th class="text-end">TỔNG TRỪ</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var s in m.DepartmentScores)
+                                    {
+                                        <tr class="vcb-row-clickable"
+                                            title="Bấm để xem chi tiết tháng @m.Month.ToString("D2")/@m.Year của @s.DepartmentName"
+                                            @onclick="() => OpenSingleMonthDeptModalAsync(m.Year, m.Month, s.DepartmentCode, s.DepartmentName)">
+                                            <td class="text-nowrap">
+                                                <b>@s.DepartmentCode</b> · @s.DepartmentName
+                                                <i class="fa-solid fa-up-right-from-square text-success ms-2 opacity-25 vcb-detail-hint"></i>
+                                            </td>
+                                            <td class="text-end">@s.DistinctLateDays / @s.WorkingDaysInMonth</td>
+                                            <td class="text-end">-@s.CountPenalty.ToString("0.####")</td>
+                                            <td class="text-end">@s.ViolationItemCount</td>
+                                            <td class="text-end">@s.TotalDelayWorkingDays</td>
+                                            <td class="text-end">-@s.DelayPenalty.ToString("0.####")</td>
+                                            <td class="text-end fw-bold text-danger">-@s.TotalPenalty.ToString("0.####")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                }
             }
         }
     }
@@ -205,7 +429,7 @@ else
                     <div>
                         <label class="form-label small fw-semibold mb-1">Chọn tháng đối soát</label>
                         <div class="d-flex gap-1">
-                            <select class="form-select form-select-sm" style="width: 100px;" @bind="recMonth">
+                            <select class="form-select form-select-sm" style="width: 118px;" @bind="recMonth">
                                 @for (int m = 1; m <= 12; m++)
                                 {
                                     <option value="@m">Tháng @m</option>
@@ -249,7 +473,6 @@ else
             {
                 <div class="mt-3 pt-2 border-top d-flex flex-wrap gap-4 small text-muted">
                     <span>Số ngày làm việc tháng: <b class="text-dark">@periodDetail.WorkingDaysInMonth ngày</b></span>
-                    <span>Mốc chốt phát sinh (Cutoff): <b class="text-dark">@periodDetail.CutoffDate.ToString("dd/MM/yyyy")</b></span>
                     <span>Số dòng đối soát: <b class="text-dark">@periodDetail.Violations.Count</b></span>
                 </div>
             }
@@ -261,14 +484,16 @@ else
                 @foreach (var s in periodDetail.DepartmentScores)
                 {
                     <div class="col-md-4">
-                        <div class="vcb-surface p-3 h-100">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
+                        <div class="vcb-surface p-3 h-100 vcb-row-clickable"
+                                title="Bấm để xem chi tiết điểm và xuất Excel của @s.DepartmentName"
+                                @onclick="() => OpenSingleMonthDeptModalAsync(recYear, recMonth, s.DepartmentCode, s.DepartmentName, periodDetail)">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="vcb-dept-pill">@s.DepartmentCode</span>
                                 <span class="fw-bold text-danger">-@s.TotalPenalty.ToString("0.####") điểm</span>
                             </div>
                             <div class="small text-muted">
-                                II.1: @s.DistinctLateDays ngày nợ (-@s.CountPenalty.ToString("0.####")) ·
-                                II.2: @s.ViolationItemCount CT / @s.TotalDelayWorkingDays ngày trễ (-@s.DelayPenalty.ToString("0.####"))
+                                <div>Số điểm trừ theo số lượng chứng từ nợ: <b class="text-dark">-@s.CountPenalty.ToString("0.####")</b> (@s.DistinctLateDays ngày nợ)</div>
+                                <div>Số điểm trừ theo thời gian nợ chứng từ: <b class="text-dark">-@s.DelayPenalty.ToString("0.####")</b> (@s.ViolationItemCount CT / @s.TotalDelayWorkingDays ngày trễ)</div>
                             </div>
                         </div>
                     </div>
@@ -291,10 +516,10 @@ else
                         <table class="table vcb-table mb-0 small">
                             <thead>
                                 <tr>
-                                    <th>VĂN BẢN / CHỨNG TỪ</th>
-                                    <th>MỐC TÍNH NỢ / HOÀN TẤT</th>
+                                    <th>CHỨNG TỪ NỢ &amp; HỒ SƠ LIÊN QUAN</th>
+                                    <th>MỐC SLA / HOÀN TẤT</th>
                                     <th>THỜI GIAN GIỮ (NGÀY LV)</th>
-                                    <th>TRỄ & ĐIỂM II.2</th>
+                                    <th>TRỄ &amp; SỐ ĐIỂM TRỪ THEO THỜI GIAN NỢ CHỨNG TỪ</th>
                                     <th>PHÒNG CHỊU LỖI</th>
                                     <th>LOẠI TRỪ / GHI CHÚ</th>
                                     <th class="text-end">LƯU</th>
@@ -305,19 +530,50 @@ else
                                 {
                                     var isLocked = periodDetail.Status == "Finalized";
                                     var editState = GetEditState(v);
+                                    var parsed = ParseViolationDisplay(v);
+                                    var officer = ParseOfficerDisplay(v.OfficerName);
                                     <tr class="@(v.IsExcluded ? "opacity-50" : "")">
-                                        <td>
-                                            <div class="fw-bold">@v.DocumentNumber</div>
-                                            <div>@v.CustomerName</div>
-                                            <div class="text-muted"><i class="fa-solid fa-file-lines me-1"></i> @v.ItemName</div>
-                                            @if (v.IsCarriedOver)
+                                        <td class="py-2">
+                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                <span class="fw-bold text-dark" style="font-size: 13px;">@parsed.CleanItemName</span>
+                                                @if (!string.IsNullOrWhiteSpace(parsed.OwedToDept))
+                                                {
+                                                    <span class="vcb-flow-pill">
+                                                        @(v.FinalDepartmentCode != parsed.OwedToDept
+                                                            ? $"{v.FinalDepartmentCode} → {parsed.OwedToDept}"
+                                                            : $"Nợ {parsed.OwedToDept}")
+                                                    </span>
+                                                }
+                                                @if (v.IsCarriedOver)
+                                                {
+                                                    <span class="badge bg-info-subtle text-info-emphasis fw-normal">Kỳ trước chuyển sang</span>
+                                                }
+                                            </div>
+                                            <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                                                <span class="vcb-doc-code">@v.DocumentNumber</span>
+                                                <span class="text-muted">·</span>
+                                                <span class="fw-semibold text-secondary">@v.CustomerName</span>
+                                            </div>
+                                            @if (!string.IsNullOrWhiteSpace(officer.Primary) || !string.IsNullOrWhiteSpace(officer.PkhCreator))
                                             {
-                                                <span class="badge bg-info-subtle text-info-emphasis mt-1">Chuyển tiếp kỳ trước</span>
+                                                <div class="vcb-officer-line">
+                                                    @if (!string.IsNullOrWhiteSpace(officer.Primary))
+                                                    {
+                                                        <span>
+                                                            <i class="fa-solid fa-user-tie me-1"></i>Phụ trách (@v.FinalDepartmentCode):
+                                                            <span class="fw-semibold text-dark">@officer.Primary</span>
+                                                        </span>
+                                                    }
+                                                    @if (!string.IsNullOrWhiteSpace(officer.PkhCreator))
+                                                    {
+                                                        <span><span class="me-1">|</span>Lập HS (PKH): @officer.PkhCreator</span>
+                                                    }
+                                                </div>
                                             }
                                         </td>
                                         <td>
-                                            <div>PS: <b>@v.IssueDate.ToString("dd/MM/yyyy")</b></div>
-                                            <div>SUP PDV duyệt L1: <b>@v.SlaDueDate.ToString("dd/MM/yyyy")</b></div>
+                                            <div>Bắt đầu SLA: <b>@v.IssueDate.ToString("dd/MM/yyyy")</b></div>
+                                            <div>Hạn SLA: <b>@v.SlaDueDate.ToString("dd/MM/yyyy")</b></div>
                                             <div>HT: <b>@(v.ActualCompletedDate?.ToString("dd/MM/yyyy") ?? "Chưa xong")</b></div>
                                         </td>
                                         <td>
@@ -382,62 +638,140 @@ else
     {
         <div class="row g-3">
             <div class="col-lg-6">
-                <div class="vcb-surface p-3 px-4 h-100">
-                    <h6 class="fw-bold mb-3">Tham số công thức & SLA</h6>
+                <div class="vcb-surface p-3 px-4 h-100 d-flex flex-column">
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <h6 class="fw-bold mb-0">
+                            <i class="fa-solid fa-sliders text-success me-2"></i>Tham số công thức &amp; SLA
+                        </h6>
+                    </div>
+
                     @if (configModel != null)
                     {
-                        <div class="row g-2 small">
-                            <div class="col-md-6">
-                                <label class="form-label mb-1">Ngày hiệu lực</label>
-                                <input type="date" class="form-control form-control-sm" @bind="cfgEffectiveFrom" />
+                        <div class="small">
+                            <div class="p-3 rounded-3 border mb-3" style="background: #f8fafc; border-color: #dde3ea !important;">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 pb-2 mb-2 border-bottom" style="border-color: #e6ebf1 !important;">
+                                    <span class="fw-semibold text-dark">
+                                        <b>Tham số chung &amp; Công thức tính điểm</b>
+                                    </span>
+                                    <span class="text-muted" style="font-size: 11px;">Áp dụng chung toàn chi nhánh</span>
+                                </div>
+
+                                <div class="row g-2">
+                                    <div class="col-md-6">
+                                        <label class="form-label fw-medium text-secondary mb-1">Ngày hiệu lực</label>
+                                        <input type="date" class="form-control form-control-sm bg-white" @bind="cfgEffectiveFrom" />
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label fw-medium text-secondary mb-1">Mốc hoàn tất chứng từ</label>
+                                        <select class="form-select form-select-sm bg-white" @bind="cfgMilestone">
+                                            <option value="CompletedAt">CompletedAt (Ngày bổ sung đã XN)</option>
+                                            <option value="EntryPostedAt">EntryPostedAt (Đi bút toán)</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="col-md-4 d-flex flex-column justify-content-end">
+                                        <label class="form-label fw-medium text-secondary mb-1">Số điểm trừ theo số lượng chứng từ nợ tối đa/tháng</label>
+                                        <div class="input-group input-group-sm">
+                                            <input type="number" step="0.01" class="form-control bg-white" @bind="cfgMaxCountPenalty" />
+                                            <span class="input-group-text text-muted bg-white">điểm</span>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4 d-flex flex-column justify-content-end">
+                                        <label class="form-label fw-medium text-secondary mb-1">Hệ số số điểm trừ theo thời gian nợ chứng từ</label>
+                                        <div class="input-group input-group-sm">
+                                            <input type="number" step="0.001" class="form-control bg-white" @bind="cfgDelayRate" />
+                                            <span class="input-group-text text-muted bg-white">điểm</span>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4 d-flex flex-column justify-content-end">
+                                        <label class="form-label fw-medium text-secondary mb-1">Chu kỳ (ngày làm việc)</label>
+                                        <div class="input-group input-group-sm">
+                                            <input type="number" min="1" class="form-control bg-white" @bind="cfgDelayCycle" />
+                                            <span class="input-group-text text-muted bg-white">ngày</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label fw-medium text-secondary mb-1">Cách tính làm tròn số điểm trừ theo thời gian nợ chứng từ</label>
+                                        <select class="form-select form-select-sm bg-white" @bind="cfgRounding">
+                                            <option value="Linear">Tuyến tính: (Số ngày trễ / 5) * 0.01</option>
+                                            <option value="Floor">Block 5 ngày làm tròn xuống (Floor)</option>
+                                            <option value="Ceiling">Block 5 ngày làm tròn lên (Ceiling)</option>
+                                        </select>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label mb-1">Mốc hoàn tất chứng từ</label>
-                                <select class="form-select form-select-sm" @bind="cfgMilestone">
-                                    <option value="CompletedAt">CompletedAt (Duyệt hoàn tất)</option>
-                                    <option value="EntryPostedAt">EntryPostedAt (Đi bút toán)</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label mb-1">Điểm trừ tối đa II.1/tháng</label>
-                                <input type="number" step="0.01" class="form-control form-control-sm" @bind="cfgMaxCountPenalty" />
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label mb-1">Hệ số trừ II.2</label>
-                                <input type="number" step="0.001" class="form-control form-control-sm" @bind="cfgDelayRate" />
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label mb-1">Chu kỳ (ngày làm việc)</label>
-                                <input type="number" class="form-control form-control-sm" @bind="cfgDelayCycle" />
-                            </div>
-                            <div class="col-md-12">
-                                <label class="form-label mb-1">Cách tính làm tròn II.2</label>
-                                <select class="form-select form-select-sm" @bind="cfgRounding">
-                                    <option value="Linear">Tuyến tính: (Số ngày trễ / 5) * 0.01</option>
-                                    <option value="Floor">Block 5 ngày làm tròn xuống (Floor)</option>
-                                    <option value="Ceiling">Block 5 ngày làm tròn lên (Ceiling)</option>
-                                </select>
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label mb-1">SLA PKH (ngày)</label>
-                                <input type="number" class="form-control form-control-sm" @bind="cfgSlaPkh" />
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label mb-1">SLA PQLN (ngày)</label>
-                                <input type="number" class="form-control form-control-sm" @bind="cfgSlaPqln" />
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label mb-1">SLA PDV (ngày)</label>
-                                <input type="number" class="form-control form-control-sm" @bind="cfgSlaPdv" />
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label mb-1">Tổng SLA thẳng PDV</label>
-                                <input type="number" class="form-control form-control-sm" @bind="cfgDirectPdvTotal" />
+
+                            <div class="row g-2">
+                                <div class="col-12">
+                                    <div class="p-2 px-3 rounded-3 border" style="background: #f8fbf9; border-color: #dcebe2 !important;">
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-2">
+                                            <span class="fw-semibold text-success">
+                                                <b>Luồng Tiêu chuẩn (PKH → PQLN → PDV → PKT)</b>
+                                            </span>
+                                            <span class="text-muted" style="font-size: 11px;">Tính từ lúc PDV đi bút toán</span>
+                                        </div>
+                                        <div class="row g-2">
+                                            <div class="col-md-4">
+                                                <label class="form-label text-secondary mb-1">SLA PKH → PQLN</label>
+                                                <div class="input-group input-group-sm">
+                                                    <input type="number" min="1" class="form-control bg-white" @bind="cfgSlaPkhToPqln" />
+                                                    <span class="input-group-text text-muted bg-white">ngày</span>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label text-secondary mb-1">SLA PQLN → PDV</label>
+                                                <div class="input-group input-group-sm">
+                                                    <input type="number" min="1" class="form-control bg-white" @bind="cfgSlaPqlnToPdv" />
+                                                    <span class="input-group-text text-muted bg-white">ngày</span>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label text-secondary mb-1">SLA PDV → PKT</label>
+                                                <div class="input-group input-group-sm">
+                                                    <input type="number" min="1" class="form-control bg-white" @bind="cfgSlaPdvToPkt" />
+                                                    <span class="input-group-text text-muted bg-white">ngày</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <div class="p-2 px-3 rounded-3 border h-100" style="background: #f8fbf9; border-color: #dcebe2 !important;">
+                                        <div class="fw-semibold text-success mb-1">
+                                            <b>Luồng Chuyển thẳng (PKH → PDV)</b>
+                                        </div>
+                                        <div class="text-muted mb-2" style="font-size: 11px;">Tính từ lúc PDV đi bút toán</div>
+                                        <label class="form-label text-secondary mb-1">SLA PKH → PDV</label>
+                                        <div class="input-group input-group-sm">
+                                            <input type="number" min="1" class="form-control bg-white" @bind="cfgSlaPkhToPdv" />
+                                            <span class="input-group-text text-muted bg-white">ngày</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <div class="p-2 px-3 rounded-3 border h-100" style="background: #f8fbf9; border-color: #dcebe2 !important;">
+                                        <div class="fw-semibold text-success mb-1">
+                                            <b>Luồng QLN duyệt (PKH → PQLN)</b>
+                                        </div>
+                                        <div class="text-muted mb-2" style="font-size: 11px;">Tính từ lúc PQLN duyệt xong</div>
+                                        <label class="form-label text-secondary mb-1">SLA PKH → PQLN</label>
+                                        <div class="input-group input-group-sm">
+                                            <input type="number" min="1" class="form-control bg-white" @bind="cfgSlaPkhToPqln" />
+                                            <span class="input-group-text text-muted bg-white">ngày</span>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                        <button type="button" class="vcb-btn-primary px-3 mt-3" style="height: 36px;" disabled="@isBusy" @onclick="SaveConfigAsync">
-                            <i class="fa-solid fa-floppy-disk me-1"></i> Lưu cấu hình KPI
-                        </button>
+
+                        <div class="mt-3 pt-2">
+                            <button type="button" class="vcb-btn-primary px-3" style="height: 36px;" disabled="@isBusy" @onclick="SaveConfigAsync">
+                                <i class="fa-solid fa-floppy-disk me-1"></i> Lưu cấu hình KPI
+                            </button>
+                        </div>
                     }
                 </div>
             </div>
@@ -468,7 +802,7 @@ else
 
                     @if (holidays.Count == 0)
                     {
-                        <div class="text-muted small py-3 text-center">Chưa khai báo ngày nghỉ lễ / làm bù riêng (hệ thống đang tự loại Thứ 7 & Chủ nhật).</div>
+                        <div class="text-muted small py-3 text-center">Chưa khai báo ngày nghỉ lễ / làm bù riêng (hệ thống đang tự loại Thứ 7 &amp; Chủ nhật).</div>
                     }
                     else
                     {
@@ -506,6 +840,373 @@ else
             </div>
         </div>
     }
+
+    @* POPUP CHI TIẾT ĐIỂM TRỪ THEO PHÒNG *@
+    @if (showDeptModal && deptModalData != null)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background: rgba(15, 23, 42, 0.55); z-index: 1055;" @onclick="CloseDeptModal">
+            <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" style="max-width: 1260px;" @onclick:stopPropagation="true">
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header py-3 px-4" style="background: #f8fbf9; border-bottom: 1px solid #dcebe2;">
+                        <div>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <span class="vcb-dept-pill">@deptModalData.DepartmentCode</span>
+                                <h5 class="modal-title fw-bold mb-0">@deptModalData.DepartmentName</h5>
+                                @if (!isModalLoading && deptModalData.Months.Count == 1)
+                                {
+                                    var mInfo = deptModalData.Months[0];
+                                    if (mInfo.Status == "Finalized")
+                                    {
+                                        <span class="badge rounded-pill bg-success">
+                                            <i class="fa-solid fa-lock me-1"></i>Đã chốt@(mInfo.FinalizedAt.HasValue ? $" ({mInfo.FinalizedAt.Value.AddHours(7):dd/MM/yyyy HH:mm})" : "")
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge rounded-pill bg-warning text-dark">Tạm tính (Bản nháp)</span>
+                                    }
+                                }
+                                else if (!isModalLoading && deptModalData.IsMultiMonth)
+                                {
+                                    <span class="badge rounded-pill bg-info-subtle text-info-emphasis">Tổng hợp @deptModalData.Months.Count kỳ</span>
+                                }
+                            </div>
+                            <div class="small text-muted mt-1">
+                                Bảng kê chi tiết tính điểm trừ KPI · Kỳ: <b class="text-dark">@deptModalData.PeriodLabel</b>
+                                @if (!isModalLoading && deptModalData.Months.Count == 1)
+                                {
+                                    var m0 = deptModalData.Months[0];
+                                    <span class="ms-2">· Chốt số liệu đến: <b class="text-dark">@GetPeriodEvalEndDate(m0.Year, m0.Month).ToString("dd/MM/yyyy")</b></span>
+                                }
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 ms-auto">
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-success fw-semibold px-3"
+                                    disabled="@(isModalLoading || isExportingDeptExcel)"
+                                    @onclick="ExportDeptModalExcelAsync">
+                                <i class="fa-solid fa-file-excel me-1"></i>
+                                @(isExportingDeptExcel ? "Đang xuất..." : "Xuất Excel (.xlsx)")
+                            </button>
+                            <button type="button" class="btn-close m-0" aria-label="Đóng" @onclick="CloseDeptModal"></button>
+                        </div>
+                    </div>
+
+                    <div class="modal-body p-4" style="font-variant-numeric: tabular-nums;">
+                        @if (isModalLoading)
+                        {
+                            <div class="py-5 text-center">
+                                <span class="spinner-border text-success"></span>
+                                <div class="small text-muted mt-2">Đang tải dữ liệu chứng từ chi tiết...</div>
+                            </div>  
+                        }
+                        else
+                        {
+                            @* MỤC 1: SỐ ĐIỂM TRỪ THEO SỐ LƯỢNG CHỨNG TỪ NỢ *@
+                            <div class="mb-4">
+                                <div class="fw-bold mb-2 text-dark">
+                                    1. Số điểm trừ theo số lượng chứng từ nợ
+                                </div>
+                                <div class="table-responsive border rounded-2">
+                                    <table class="table table-bordered align-middle mb-0 small">
+                                        <thead style="background: #f8fafc;">
+                                            <tr class="text-center align-middle">
+                                                @if (deptModalData.IsMultiMonth)
+                                                {
+                                                    <th style="width: 11%;">Kỳ tháng</th>
+                                                }
+                                                <th style="width: 15%;">Số ngày làm việc<br />@(deptModalData.IsMultiMonth ? "trong tháng" : $"tháng {deptModalData.SingleMonthLabel}")</th>
+                                                <th style="width: 14%;">Số ngày phát sinh<br />chứng từ nợ</th>
+                                                <th>Các ngày phát sinh nợ cụ thể trong tháng</th>
+                                                <th style="width: 17%;">Công thức áp dụng</th>
+                                                <th style="width: 11%;">Điểm trừ</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var m in deptModalData.Months)
+                                            {
+                                                <tr>
+                                                    @if (deptModalData.IsMultiMonth)
+                                                    {
+                                                        <td class="text-center fw-semibold">
+                                                            <div>Tháng @m.Month.ToString("D2")/@m.Year</div>
+                                                        </td>
+                                                    }
+                                                    <td class="text-end fw-medium">@m.WorkingDaysInMonth ngày</td>
+                                                    <td class="text-end fw-semibold text-dark">@m.DistinctLateDays ngày</td>
+                                                    <td>
+                                                        @if (m.DistinctLateDays == 0)
+                                                        {
+                                                            <span class="text-muted">Không phát sinh ngày nợ</span>
+                                                        }
+                                                        else if (m.LateDates != null && m.LateDates.Count > 0)
+                                                        {
+                                                            <div class="d-flex flex-wrap">
+                                                                @foreach (var d in m.LateDates)
+                                                                {
+                                                                    <span class="vcb-date-chip">@d.ToString("dd/MM/yyyy")</span>
+                                                                }
+                                                            </div>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="text-muted fst-italic">Có @m.DistinctLateDays ngày làm việc phát sinh nợ</span>
+                                                        }
+                                                    </td>
+                                                    <td class="text-muted text-center">
+                                                        @if (m.WorkingDaysInMonth > 0)
+                                                        {
+                                                            <span>(@m.DistinctLateDays / @m.WorkingDaysInMonth) × @cfgMaxCountPenalty.ToString("0.####")</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span>—</span>
+                                                        }
+                                                    </td>
+                                                    <td class="text-end fw-bold text-danger">-@m.CountPenalty.ToString("0.####")</td>
+                                                </tr>
+                                            }
+                                            @if (deptModalData.IsMultiMonth)
+                                            {
+                                                <tr style="background: #fff5f5;">
+                                                    <td class="text-center fw-bold">Tổng cộng</td>
+                                                    <td class="text-end fw-semibold">@deptModalData.TotalWorkingDays ngày</td>
+                                                    <td class="text-end fw-semibold">@deptModalData.TotalDistinctLateDays ngày</td>
+                                                    <td class="text-muted">Cộng dồn @deptModalData.Months.Count kỳ</td>
+                                                    <td class="text-center text-muted">—</td>
+                                                    <td class="text-end fw-bold text-danger">-@deptModalData.TotalCountPenalty.ToString("0.####")</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            @* MỤC 2: SỐ ĐIỂM TRỪ THEO THỜI GIAN NỢ CHỨNG TỪ *@
+                            <div class="mb-4">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                    <div class="fw-bold text-dark">
+                                        2. Số điểm trừ theo thời gian nợ chứng từ
+                                    </div>
+                                    <div class="small text-muted">
+                                        Quy tắc: <b class="text-dark">@GetRoundingFormulaDescription()</b>
+                                    </div>
+                                </div>
+
+                                @if (deptModalData.ActiveViolations.Count == 0)
+                                {
+                                    <div class="p-3 border rounded-2 text-center text-success small bg-light">
+                                        <i class="fa-solid fa-circle-check me-1"></i> Không có chứng từ nào nộp muộn bị tính điểm trừ trong kỳ này.
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="table-responsive border rounded-2">
+                                        <table class="table table-bordered table-hover align-middle mb-0 small">
+                                            <thead style="background: #f8fafc;">
+                                                <tr class="text-center align-middle">
+                                                    <th style="width: 42px;">STT</th>
+                                                    @if (deptModalData.IsMultiMonth)
+                                                    {
+                                                        <th style="width: 75px;">Kỳ</th>
+                                                    }
+                                                    <th class="text-start">Chứng từ nợ &amp; Hồ sơ liên quan</th>
+                                                    <th style="width: 105px;">Ngày chứng từ</th>
+                                                    <th style="width: 105px;">Ngày đến hạn</th>
+                                                    <th style="width: 125px;">Ngày hoàn tất</th>
+                                                    <th style="width: 185px;">Giữ hồ sơ &amp; Quy lỗi</th>
+                                                    <th style="width: 92px;">Nộp muộn<br /><span class="fw-normal text-muted">(ngày LV)</span></th>
+                                                    <th style="width: 105px;">Điểm trừ</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                @{
+                                                    int stt = 0;
+                                                }
+                                                @foreach (var item in deptModalData.ActiveViolations)
+                                                {
+                                                    stt++;
+                                                    var v = item.Violation;
+                                                    var parsed = ParseViolationDisplay(v);
+                                                    var officer = ParseOfficerDisplay(v.OfficerName);
+                                                    var isOverridden = !string.IsNullOrWhiteSpace(v.AutoSuggestedDepartmentCode)
+                                                        && v.AutoSuggestedDepartmentCode != v.FinalDepartmentCode;
+
+                                                    <tr>
+                                                        <td class="text-center text-muted">@stt</td>
+                                                        @if (deptModalData.IsMultiMonth)
+                                                        {
+                                                            <td class="text-center fw-semibold">@item.Month.ToString("D2")/@item.Year</td>
+                                                        }
+                                                        <td class="py-2">
+                                                            @* Tầng 1: Nợ gì + Chiều nợ *@
+                                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                                <span class="fw-bold text-dark" style="font-size: 13px;">@parsed.CleanItemName</span>
+                                                                @if (!string.IsNullOrWhiteSpace(parsed.OwedToDept))
+                                                                {
+                                                                    <span class="vcb-flow-pill">
+                                                                        @(v.FinalDepartmentCode != parsed.OwedToDept
+                                                                            ? $"{v.FinalDepartmentCode} → {parsed.OwedToDept}"
+                                                                            : $"Nợ {parsed.OwedToDept}")
+                                                                    </span>
+                                                                }
+                                                                @if (v.IsCarriedOver)
+                                                                {
+                                                                    <span class="badge bg-info-subtle text-info-emphasis fw-normal">Kỳ trước chuyển sang</span>
+                                                                }
+                                                            </div>
+
+                                                            @* Tầng 2: Mã văn bản + Khách hàng *@
+                                                            <div class="d-flex flex-wrap align-items-center gap-2 mt-1" style="font-size: 12px;">
+                                                                <span class="vcb-doc-code">@v.DocumentNumber</span>
+                                                                <span class="text-muted">·</span>
+                                                                <span class="fw-semibold text-secondary">@v.CustomerName</span>
+                                                            </div>
+
+                                                            @* Tầng 3: Cán bộ phụ trách (chính) & Cán bộ lập HS (tham chiếu) *@
+                                                            <div class="vcb-officer-line">
+                                                                <span>
+                                                                    <i class="fa-solid fa-user-tie me-1"></i>Phụ trách (@v.FinalDepartmentCode):
+                                                                    @if (!string.IsNullOrWhiteSpace(officer.Primary))
+                                                                    {
+                                                                        if (officer.Primary.StartsWith("Chưa phân công", StringComparison.OrdinalIgnoreCase))
+                                                                        {
+                                                                            <span class="fst-italic text-warning-emphasis">@officer.Primary</span>
+                                                                        }
+                                                                        else
+                                                                        {
+                                                                            <span class="fw-semibold text-dark">@officer.Primary</span>
+                                                                        }
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        <span class="fst-italic">Chưa xác định</span>
+                                                                    }
+                                                                </span>
+
+                                                                @if (!string.IsNullOrWhiteSpace(officer.PkhCreator))
+                                                                {
+                                                                    <span class="text-muted">
+                                                                        <span class="me-1">|</span>Lập HS (PKH): @officer.PkhCreator
+                                                                    </span>
+                                                                }
+                                                            </div>
+
+                                                            @if (!string.IsNullOrWhiteSpace(v.AdminNote))
+                                                            {
+                                                                <div class="text-primary mt-1" style="font-size: 11.5px;">
+                                                                    <i class="fa-solid fa-note-sticky me-1"></i>@v.AdminNote
+                                                                </div>
+                                                            }
+                                                        </td>
+                                                        <td class="text-center">@v.IssueDate.ToString("dd/MM/yyyy")</td>
+                                                        <td class="text-center fw-semibold">@v.SlaDueDate.ToString("dd/MM/yyyy")</td>
+                                                        <td class="text-center">
+                                                            @if (v.ActualCompletedDate.HasValue)
+                                                            {
+                                                                <span>@v.ActualCompletedDate.Value.ToString("dd/MM/yyyy")</span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <div>
+                                                                    <span class="badge bg-warning-subtle text-warning-emphasis">
+                                                                        @(v.DebtItemId == null ? "Chưa bàn giao" : "Chưa xong")
+                                                                    </span>
+                                                                </div>
+                                                                <div class="text-muted mt-1" style="font-size: 11px;">
+                                                                    Tính đến @GetPeriodEvalEndDate(item.Year, item.Month).ToString("dd/MM/yyyy")
+                                                                </div>
+                                                            }
+                                                        </td>
+                                                        <td style="font-size: 11.5px;">
+                                                            <div class="text-muted mb-1">@GetWorkflowShortLabel(v.WorkflowType)</div>
+                                                            @if (v.DebtItemId == null)
+                                                            {
+                                                                <div>PDV giữ quá hạn: <b>@v.PdvDays</b>d</div>
+                                                            }
+                                                            else
+                                                            {
+                                                                <div>
+                                                                    PKH: <b>@v.PkhDays</b>d
+                                                                    @if (v.WorkflowType != WorkflowConstants.WorkflowDirectPdv)
+                                                                    {
+                                                                        <span> · PQLN: <b>@v.PqlnDays</b>d</span>
+                                                                    }
+                                                                    <span> · PDV: <b>@v.PdvDays</b>d</span>
+                                                                </div>
+                                                            }
+                                                            @if (isOverridden)
+                                                            {
+                                                                <div class="mt-1">
+                                                                    <span class="badge bg-warning-subtle text-warning-emphasis fw-normal">
+                                                                        Điều chỉnh: @v.AutoSuggestedDepartmentCode → @v.FinalDepartmentCode
+                                                                    </span>
+                                                                </div>
+                                                            }
+                                                        </td>
+                                                        <td class="text-end fw-semibold">@v.DelayWorkingDays</td>
+                                                        <td class="text-end">
+                                                            <div class="fw-semibold text-dark">-@v.CalculatedDelayPenalty.ToString("0.####")</div>
+                                                            @if (cfgRounding == "Linear" && cfgDelayCycle > 0)
+                                                            {
+                                                                <div class="text-muted" style="font-size: 10.5px;">(@v.DelayWorkingDays/@cfgDelayCycle)×@cfgDelayRate.ToString("0.###")</div>
+                                                            }
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            </tbody>
+                                            <tfoot>
+                                                <tr style="background: #fff5f5;">
+                                                    <td colspan="@(deptModalData.IsMultiMonth ? 7 : 6)" class="fw-bold text-end">
+                                                        Tổng cộng (@deptModalData.ActiveViolations.Count chứng từ nộp muộn):
+                                                    </td>
+                                                    <td class="text-end fw-bold">@deptModalData.TotalDelayWorkingDays ngày</td>
+                                                    <td class="text-end fw-bold text-danger">-@deptModalData.TotalDelayPenalty.ToString("0.####")</td>
+                                                </tr>
+                                            </tfoot>
+                                        </table>
+                                    </div>
+                                }
+
+                                @if (deptModalData.ExcludedViolations.Count > 0)
+                                {
+                                    <div class="mt-2 p-2 px-3 rounded-2 border bg-light small text-muted">
+                                        <i class="fa-solid fa-filter-circle-xmark me-1 text-secondary"></i>
+                                        Có <b>@deptModalData.ExcludedViolations.Count</b> chứng từ trễ của phòng được đánh dấu <b>Không tính KPI</b> khi đối soát:
+                                        @string.Join("; ", deptModalData.ExcludedViolations.Select(x =>
+                                            $"{x.Violation.DocumentNumber} - {x.Violation.ItemName}"
+                                            + (string.IsNullOrWhiteSpace(x.Violation.OfficerName) ? "" : $" [CB: {x.Violation.OfficerName}]")
+                                            + (string.IsNullOrWhiteSpace(x.Violation.AdminNote) ? "" : $" ({x.Violation.AdminNote})")))
+                                    </div>
+                                }
+                            </div>
+
+                            @* MỤC 3: KẾT LUẬN TỔNG HỢP ĐIỂM TRỪ *@
+                            <div class="p-3 px-4 rounded-3 border d-flex flex-wrap justify-content-between align-items-center gap-2"
+                                 style="background: #fff5f5; border-color: #f5c2c7 !important;">
+                                <div>
+                                    <div class="fw-bold text-dark" style="font-size: 15px;">
+                                        Như vậy @deptModalData.SummaryTimePhrase <span class="text-success">@deptModalData.DepartmentName (@deptModalData.DepartmentCode)</span> bị trừ tổng cộng:
+                                    </div>
+                                    <div class="small text-muted mt-1">
+                                        = Số điểm trừ theo số lượng chứng từ nợ (<b>-@deptModalData.TotalCountPenalty.ToString("0.####")</b>)
+                                        + Số điểm trừ theo thời gian nợ chứng từ (<b>-@deptModalData.TotalDelayPenalty.ToString("0.####")</b>)
+                                    </div>
+                                </div>
+                                <div class="fw-bold text-danger" style="font-size: 20px;">
+                                    -@deptModalData.GrandTotalPenalty.ToString("0.####") điểm
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="modal-footer py-2 px-4 bg-light">
+                        <button type="button" class="btn btn-sm btn-secondary px-3" @onclick="CloseDeptModal">Đóng</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
 }
 
 @code {
@@ -516,21 +1217,88 @@ else
         public string? AdminNote { get; set; }
     }
 
+    static DateOnly GetPeriodEvalEndDate(int year, int month)
+    {
+        var lastDay = new DateOnly(year, month, DateTime.DaysInMonth(year, month));
+        var todayVn = DateOnly.FromDateTime(NowVn);
+        return (year == todayVn.Year && month == todayVn.Month && todayVn < lastDay)
+            ? todayVn
+            : lastDay;
+    }
+
+    class DeptMonthBreakdownItem
+    {
+        public int Year { get; set; }
+        public int Month { get; set; }
+        public string Status { get; set; } = "Draft";
+        public DateTime? FinalizedAt { get; set; }
+        public int WorkingDaysInMonth { get; set; }
+        public int DistinctLateDays { get; set; }
+        public List<DateOnly>? LateDates { get; set; }
+        public decimal CountPenalty { get; set; }
+        public decimal DelayPenalty { get; set; }
+        public decimal TotalPenalty { get; set; }
+        public DepartmentKpiScoreDto? Score { get; set; }
+    }
+
+    class DeptViolationRowItem
+    {
+        public int Year { get; set; }
+        public int Month { get; set; }
+        public KpiViolationItemDto Violation { get; set; } = default!;
+    }
+
+    class DeptDetailModalViewModel
+    {
+        public string DepartmentCode { get; set; } = "";
+        public string DepartmentName { get; set; } = "";
+        public string PeriodLabel { get; set; } = "";
+        public string SingleMonthLabel { get; set; } = "";
+        public string SummaryTimePhrase { get; set; } = "";
+        public bool IsMultiMonth => Months.Count > 1;
+        public List<DeptMonthBreakdownItem> Months { get; set; } = new();
+        public List<DeptViolationRowItem> ActiveViolations { get; set; } = new();
+        public List<DeptViolationRowItem> ExcludedViolations { get; set; } = new();
+
+        public int TotalWorkingDays => Months.Sum(x => x.WorkingDaysInMonth);
+        public int TotalDistinctLateDays => Months.Sum(x => x.DistinctLateDays);
+        public decimal TotalCountPenalty => Months.Sum(x => x.CountPenalty);
+        public int TotalDelayWorkingDays => ActiveViolations.Sum(x => x.Violation.DelayWorkingDays);
+        public decimal TotalDelayPenalty => Months.Sum(x => x.DelayPenalty);
+        public decimal GrandTotalPenalty => Months.Sum(x => x.TotalPenalty);
+    }
+
+    static DateTime NowVn => DateTime.UtcNow.AddHours(7);
+    static DateTime LastMonthVn => NowVn.AddMonths(-1);
+
     string activeTab = "report";
     bool isBusy;
     string? errorMessage;
     string? successMessage;
 
-    // Tab 1: Report
-    int fromMonth = 9;
-    int fromYear = 2026;
-    int toMonth = 11;
-    int toYear = 2026;
+    // Modal chi tiết phòng
+    bool showDeptModal;
+    bool isModalLoading;
+    DeptDetailModalViewModel? deptModalData;
+
+    // Tab 1: Report (mặc định lọc tháng gần nhất, ở dưới hiển thị tháng đang làm việc)
+    int fromMonth = LastMonthVn.Month;
+    int fromYear = LastMonthVn.Year;
+    int toMonth = LastMonthVn.Month;
+    int toYear = LastMonthVn.Year;
     KpiCumulativeReportDto? cumulativeReport;
 
+    int workingMonth = NowVn.Month;
+    int workingYear = NowVn.Year;
+    KpiPeriodDetailDto? currentWorkingPeriod;
+
+    bool IsDefaultLastMonthFilter =>
+        fromYear == LastMonthVn.Year && fromMonth == LastMonthVn.Month &&
+        toYear == LastMonthVn.Year && toMonth == LastMonthVn.Month;
+
     // Tab 2: Reconcile
-    int recMonth = DateTime.UtcNow.AddHours(7).Month;
-    int recYear = DateTime.UtcNow.AddHours(7).Year;
+    int recMonth = NowVn.Month;
+    int recYear = NowVn.Year;
     KpiPeriodDetailDto? periodDetail;
     string finalizeNote = "";
     Dictionary<Guid, ViolationEditState> editStates = new();
@@ -543,13 +1311,13 @@ else
     int cfgDelayCycle = 5;
     string cfgRounding = "Linear";
     string cfgMilestone = "CompletedAt";
-    int cfgSlaPkh = 6;
-    int cfgSlaPqln = 3;
-    int cfgSlaPdv = 3;
-    int cfgDirectPdvTotal = 9;
+    int cfgSlaPkhToPqln = 6;
+    int cfgSlaPkhToPdv = 9;
+    int cfgSlaPqlnToPdv = 3;
+    int cfgSlaPdvToPkt = 3;
 
     List<WorkCalendarHolidayDto> holidays = new();
-    DateOnly newHolidayDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+    DateOnly newHolidayDate = DateOnly.FromDateTime(NowVn);
     string newHolidayIsWorking = "false";
     string newHolidayDesc = "";
 
@@ -567,6 +1335,213 @@ else
         Nav.NavigateTo("/", replace: true);
     }
 
+    static (string CleanItemName, string? OwedToDept) ParseViolationDisplay(KpiViolationItemDto v)
+    {
+        if (v.DebtItemId == null)
+            return (v.ItemName, "PKT");
+
+        const string marker = " (Nợ ";
+        var idx = v.ItemName.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx > 0 && v.ItemName.EndsWith(")"))
+        {
+            var cleanName = v.ItemName[..idx].Trim();
+            var target = v.ItemName[(idx + marker.Length)..^1].Trim();
+            return (cleanName, target);
+        }
+
+        return (v.ItemName, null);
+    }
+
+    static (string? Primary, string? PkhCreator) ParseOfficerDisplay(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return (null, null);
+
+        const string separator = " · Hồ sơ PKH: ";
+        var idx = raw.IndexOf(separator, StringComparison.OrdinalIgnoreCase);
+        if (idx >= 0)
+        {
+            var primary = raw[..idx].Trim();
+            var pkh = raw[(idx + separator.Length)..].Trim();
+            return (primary, pkh);
+        }
+
+        return (raw.Trim(), null);
+    }
+
+    string GetRoundingFormulaDescription() => cfgRounding switch
+    {
+        "Floor" => $"Block {cfgDelayCycle} ngày làm tròn xuống × {cfgDelayRate:0.####} điểm",
+        "Ceiling" => $"Block {cfgDelayCycle} ngày làm tròn lên × {cfgDelayRate:0.####} điểm",
+        _ => $"Tuyến tính: (Số ngày trễ / {cfgDelayCycle}) × {cfgDelayRate:0.####} điểm"
+    };
+
+    static string GetWorkflowShortLabel(string workflowType) => workflowType switch
+    {
+        WorkflowConstants.WorkflowDirectPdv => "Luồng chuyển thẳng (PKH → PDV)",
+        WorkflowConstants.WorkflowPkhPqln => "Luồng QLN duyệt (PKH → PQLN)",
+        _ => "Luồng tiêu chuẩn (PKH → PQLN → PDV)"
+    };
+
+    void OnFromRangeChanged()
+    {
+        if (fromYear < 2000) fromYear = 2000;
+        if (toYear < fromYear)
+        {
+            toYear = fromYear;
+        }
+        if (toYear == fromYear && toMonth < fromMonth)
+        {
+            toMonth = fromMonth;
+        }
+    }
+
+    void OnToRangeChanged()
+    {
+        if (toYear < fromYear || (toYear == fromYear && toMonth < fromMonth))
+        {
+            toYear = fromYear;
+            toMonth = fromMonth;
+            errorMessage = "Thời gian 'Đến tháng' không được nhỏ hơn 'Từ tháng'.";
+        }
+        else if (errorMessage == "Thời gian 'Đến tháng' không được nhỏ hơn 'Từ tháng'.")
+        {
+            errorMessage = null;
+        }
+    }
+
+    void CloseDeptModal()
+    {
+        showDeptModal = false;
+    }
+
+    async Task OpenSingleMonthDeptModalAsync(int year, int month, string deptCode, string deptName, KpiPeriodDetailDto? preloadedPeriod = null)
+    {
+        deptModalData = new DeptDetailModalViewModel
+        {
+            DepartmentCode = deptCode,
+            DepartmentName = deptName,
+            PeriodLabel = $"Tháng {month:D2}/{year}",
+            SingleMonthLabel = $"{month}/{year}",
+            SummaryTimePhrase = $"trong tháng {month:D2}/{year}"
+        };
+        showDeptModal = true;
+        isModalLoading = true;
+
+        try
+        {
+            var detail = preloadedPeriod ?? await KpiService.GetPeriodAsync(year, month);
+            if (detail != null)
+            {
+                AppendPeriodToModal(deptModalData, year, month, deptCode, detail);
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            showDeptModal = false;
+        }
+        finally
+        {
+            isModalLoading = false;
+        }
+    }
+
+    async Task OpenCumulativeDeptModalAsync(string deptCode, string deptName)
+    {
+        if (cumulativeReport == null || cumulativeReport.MonthlyBreakdown.Count == 0) return;
+
+        var isSingle = cumulativeReport.MonthlyBreakdown.Count == 1;
+        var first = cumulativeReport.MonthlyBreakdown.First();
+
+        deptModalData = new DeptDetailModalViewModel
+        {
+            DepartmentCode = deptCode,
+            DepartmentName = deptName,
+            PeriodLabel = isSingle
+                ? $"Tháng {first.Month:D2}/{first.Year}"
+                : $"Từ tháng {cumulativeReport.FromMonth:D2}/{cumulativeReport.FromYear} đến tháng {cumulativeReport.ToMonth:D2}/{cumulativeReport.ToYear}",
+            SingleMonthLabel = $"{first.Month}/{first.Year}",
+            SummaryTimePhrase = isSingle
+                ? $"trong tháng {first.Month:D2}/{first.Year}"
+                : $"từ tháng {cumulativeReport.FromMonth:D2}/{cumulativeReport.FromYear} đến tháng {cumulativeReport.ToMonth:D2}/{cumulativeReport.ToYear}"
+        };
+        showDeptModal = true;
+        isModalLoading = true;
+
+        try
+        {
+            foreach (var m in cumulativeReport.MonthlyBreakdown.OrderBy(x => x.Year).ThenBy(x => x.Month))
+            {
+                KpiPeriodDetailDto? detail;
+                if (m.Year == workingYear && m.Month == workingMonth && currentWorkingPeriod != null)
+                {
+                    detail = currentWorkingPeriod;
+                }
+                else
+                {
+                    detail = await KpiService.GetPeriodAsync(m.Year, m.Month);
+                }
+
+                if (detail != null)
+                {
+                    AppendPeriodToModal(deptModalData, m.Year, m.Month, deptCode, detail);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            showDeptModal = false;
+        }
+        finally
+        {
+            isModalLoading = false;
+        }
+    }
+
+    static void AppendPeriodToModal(DeptDetailModalViewModel modal, int year, int month, string deptCode, KpiPeriodDetailDto detail)
+    {
+        var score = detail.DepartmentScores.FirstOrDefault(x => x.DepartmentCode == deptCode);
+        modal.Months.Add(new DeptMonthBreakdownItem
+        {
+            Year = year,
+            Month = month,
+            Status = detail.Status,
+            FinalizedAt = detail.FinalizedAt,
+            WorkingDaysInMonth = score?.WorkingDaysInMonth ?? detail.WorkingDaysInMonth,
+            DistinctLateDays = score?.DistinctLateDays ?? 0,
+            LateDates = score?.LateDates,
+            CountPenalty = score?.CountPenalty ?? 0m,
+            DelayPenalty = score?.DelayPenalty ?? 0m,
+            TotalPenalty = score?.TotalPenalty ?? 0m,
+            Score = score
+        });
+        var deptViolations = detail.Violations
+            .Where(v => v.FinalDepartmentCode == deptCode)
+            .OrderBy(v => v.SlaDueDate)
+            .ThenBy(v => v.DocumentNumber);
+
+        foreach (var v in deptViolations)
+        {
+            var row = new DeptViolationRowItem
+            {
+                Year = year,
+                Month = month,
+                Violation = v
+            };
+
+            if (v.IsExcluded)
+            {
+                modal.ExcludedViolations.Add(row);
+            }
+            else
+            {
+                modal.ActiveViolations.Add(row);
+            }
+        }
+    }
+
     async Task LoadConfigAndHolidaysAsync()
     {
         configModel = await KpiService.GetConfigAsync();
@@ -576,12 +1551,18 @@ else
         cfgDelayCycle = configModel.DelayCycleDays;
         cfgRounding = configModel.DelayRoundingMode;
         cfgMilestone = configModel.CompletionMilestoneType;
-        cfgSlaPkh = configModel.SlaPkhDays;
-        cfgSlaPqln = configModel.SlaPqlnDays;
-        cfgSlaPdv = configModel.SlaPdvDays;
-        cfgDirectPdvTotal = configModel.DirectPdvTotalSlaDays;
+        cfgSlaPkhToPqln = configModel.SlaPkhToPqlnDays;
+        cfgSlaPkhToPdv = configModel.SlaPkhToPdvDays;
+        cfgSlaPqlnToPdv = configModel.SlaPqlnToPdvDays;
+        cfgSlaPdvToPkt = configModel.SlaPdvToPktDays;
 
         holidays = await CalendarService.GetHolidaysAsync();
+    }
+
+    async Task SwitchToReportAsync()
+    {
+        activeTab = "report";
+        await LoadReportAsync();
     }
 
     async Task SwitchToReconcileAsync()
@@ -590,11 +1571,46 @@ else
         await LoadPeriodAsync();
     }
 
+    async Task ResetToLastMonthAsync()
+    {
+        var last = LastMonthVn;
+        fromMonth = last.Month;
+        fromYear = last.Year;
+        toMonth = last.Month;
+        toYear = last.Year;
+        await LoadReportAsync();
+    }
+
     async Task LoadReportAsync()
+    {
+        if ((toYear * 100 + toMonth) < (fromYear * 100 + fromMonth))
+        {
+            errorMessage = "Thời gian 'Đến tháng' không được nhỏ hơn 'Từ tháng'.";
+            return;
+        }
+
+        await RunSafeAsync(async () =>
+        {
+            var now = NowVn;
+            workingMonth = now.Month;
+            workingYear = now.Year;
+
+            cumulativeReport = await KpiService.GetCumulativeReportAsync(fromYear, fromMonth, toYear, toMonth);
+            currentWorkingPeriod = await KpiService.GetPeriodAsync(workingYear, workingMonth);
+        });
+    }
+
+    async Task RefreshCurrentWorkingPeriodAsync()
     {
         await RunSafeAsync(async () =>
         {
+            var now = NowVn;
+            workingMonth = now.Month;
+            workingYear = now.Year;
+
+            currentWorkingPeriod = await KpiService.CalculateOrRefreshPeriodAsync(workingYear, workingMonth, Session.CurrentUser!.Id);
             cumulativeReport = await KpiService.GetCumulativeReportAsync(fromYear, fromMonth, toYear, toMonth);
+            successMessage = $"Đã cập nhật số liệu tạm tính tháng {workingMonth:D2}/{workingYear}.";
         });
     }
 
@@ -687,8 +1703,20 @@ else
         await RunSafeAsync(async () =>
         {
             configModel = await KpiService.UpdateConfigAsync(new UpdateKpiConfigRequest(
-                cfgEffectiveFrom, cfgMaxCountPenalty, cfgDelayRate, cfgDelayCycle,
-                cfgRounding, cfgMilestone, cfgSlaPkh, cfgSlaPqln, cfgSlaPdv, cfgDirectPdvTotal),
+                cfgEffectiveFrom,
+                cfgMaxCountPenalty,
+                cfgDelayRate,
+                cfgDelayCycle,
+                cfgRounding,
+                cfgMilestone,
+                cfgSlaPkhToPqln,
+                cfgSlaPqlnToPdv,
+                cfgSlaPdvToPkt,
+                cfgSlaPkhToPdv,
+                cfgSlaPkhToPqln,
+                cfgSlaPkhToPdv,
+                cfgSlaPqlnToPdv,
+                cfgSlaPdvToPkt),
                 Session.CurrentUser!.Id);
             successMessage = "Đã lưu cấu hình KPI.";
         });
@@ -719,6 +1747,12 @@ else
 
     async Task ExportExcelAsync()
     {
+        if ((toYear * 100 + toMonth) < (fromYear * 100 + fromMonth))
+        {
+            errorMessage = "Thời gian 'Đến tháng' không được nhỏ hơn 'Từ tháng'.";
+            return;
+        }
+
         await RunSafeAsync(async () =>
         {
             var bytes = await KpiService.ExportCumulativeExcelAsync(fromYear, fromMonth, toYear, toMonth);
@@ -727,6 +1761,68 @@ else
             await JS.InvokeVoidAsync("eval",
                 $"var a=document.createElement('a');a.href='data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,{base64}';a.download='{fileName}';document.body.appendChild(a);a.click();a.remove();");
         });
+    }
+    bool isExportingDeptExcel;
+
+    async Task ExportDeptModalExcelAsync()
+    {
+        if (deptModalData == null || isModalLoading || isExportingDeptExcel) return;
+
+        isExportingDeptExcel = true;
+        try
+        {
+            var monthlyScores = deptModalData.Months
+                .Select(m => (
+                    m.Year,
+                    m.Month,
+                    m.Status,
+                    m.Score ?? new DepartmentKpiScoreDto(
+                        deptModalData.DepartmentCode,
+                        deptModalData.DepartmentName,
+                        m.DistinctLateDays,
+                        m.WorkingDaysInMonth,
+                        m.CountPenalty,
+                        0,
+                        0,
+                        m.DelayPenalty,
+                        m.TotalPenalty,
+                        m.LateDates)))
+                .ToList();
+
+            var allViolations = deptModalData.ActiveViolations
+                .Concat(deptModalData.ExcludedViolations)
+                .Select(x => (x.Year, x.Month, x.Violation))
+                .ToList();
+
+            var bytes = KpiService.ExportDepartmentDetailExcel(
+                deptModalData.DepartmentCode,
+                deptModalData.DepartmentName,
+                deptModalData.PeriodLabel,
+                deptModalData.SummaryTimePhrase,
+                configModel,
+                monthlyScores,
+                allViolations);
+
+            var base64 = Convert.ToBase64String(bytes);
+            var timeSuffix = deptModalData.Months.Count == 1
+                ? $"{deptModalData.Months[0].Year}{deptModalData.Months[0].Month:D2}"
+                : $"{deptModalData.Months.First().Year}{deptModalData.Months.First().Month:D2}_{deptModalData.Months.Last().Year}{deptModalData.Months.Last().Month:D2}";
+            var fileName = $"ChiTiet_KPI_{deptModalData.DepartmentCode}_{timeSuffix}.xlsx";
+
+           await JS.InvokeVoidAsync(
+            "downloadFileFromBase64",
+            fileName,
+            base64,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isExportingDeptExcel = false;
+        }
     }
 
     async Task RunSafeAsync(Func<Task> action)
@@ -748,4 +1844,5 @@ else
             isBusy = false;
         }
     }
+    
 }

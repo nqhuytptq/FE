@@ -4,7 +4,9 @@
 @using static DebtManagement.Shared.Constants.WorkflowConstants
 @inject BlazorSession Session
 @inject IDebtDocumentService DocService
+@inject ISystemSettingService SettingService
 @inject IUserService UserService
+@inject IJSRuntime JS
 
 @if (selected != null)
 {
@@ -23,10 +25,10 @@
     <div class="vcb-backdrop" @onclick="CloseAsync">
         <div class="vcb-drawer" @onclick:stopPropagation="true">
             <div class="vcb-drawer-header">
-                            <button type="button" class="vcb-drawer-close" @onclick="CloseAsync" @onclick:stopPropagation="true">
-                                <i class="fa-solid fa-xmark"></i>
-                            </button>
-                    <div class="d-flex align-items-center gap-2" style="font-family: monospace; font-size: 13.5px; opacity: 0.92;">
+                <button type="button" class="vcb-drawer-close" @onclick="CloseAsync" @onclick:stopPropagation="true">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+                <div class="d-flex align-items-center gap-2" style="font-family: monospace; font-size: 13.5px; opacity: 0.92;">
                     <span>@selected.DocumentNumber</span>
                     @if (!string.IsNullOrWhiteSpace(selected.CustomerCif))
                     {
@@ -365,17 +367,24 @@
                                                     }
                                                 </div>
                                             }
-                                            @if (it.IsSupplemented)
+                                            @if (it.CreatedAt != default || it.IsSupplemented)
                                             {
                                                 <div class="text-muted mt-1" style="font-size: 13px;">
-                                                    @OriginCode bổ sung: <b>@(it.SupplementedAt.HasValue ? FormatFullVnTime(it.SupplementedAt.Value) : "—")</b>
-                                                    @if (isVerified)
+                                                    @if (it.CreatedAt != default)
                                                     {
-                                                        <span class="text-success d-block">@targetCode xác nhận: <b>@(verifiedAt.HasValue ? FormatFullVnTime(verifiedAt.Value) : "—")</b></span>
+                                                        <span class="d-block">@(it.SourceDepartmentCode ?? OriginCode) tạo: <b>@FormatFullVnTime(it.CreatedAt)</b></span>
                                                     }
-                                                    else
+                                                    @if (it.IsSupplemented)
                                                     {
-                                                        <span class="text-primary d-block"><i>Chờ @targetCode xác nhận đã nhận</i></span>
+                                                        <span class="d-block">@OriginCode bổ sung: <b>@(it.SupplementedAt.HasValue ? FormatFullVnTime(it.SupplementedAt.Value) : "—")</b></span>
+                                                        @if (isVerified)
+                                                        {
+                                                            <span class="text-success d-block">@targetCode xác nhận: <b>@(verifiedAt.HasValue ? FormatFullVnTime(verifiedAt.Value) : "—")</b></span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="text-primary d-block"><i>Chờ @targetCode xác nhận đã nhận</i></span>
+                                                        }
                                                     }
                                                 </div>
                                             }
@@ -440,7 +449,7 @@
                                 }
                             }
 
-                            @if (CanManagePkhItem)
+                            @if (CanManagePkhItem && (allowMultipleDebtItems || (selected.DebtItems.Count + selected.HiddenDebtItemsCount) == 0))
                             {
                                 <div class="input-group input-group-sm mt-2">
                                     <input class="form-control" @bind="addItemName" placeholder="Tên chứng từ @OriginCode..." />
@@ -467,7 +476,7 @@
                                         CHỨNG TỪ PQLN
                                     </span>
                                     <span class="text-muted fw-semibold" style="font-size: 12.5px;">
-                                        @pqlnItems.Where(x => x.IsSupplemented && x.IsVerifiedByPdv).Sum(x => Math.Max(1, x.Quantity))/@pqlnItems.Sum(x => Math.Max(1, x.Quantity))
+                                        @pqlnItems.Count(x => IsItemDone(x, selected.WorkflowType))/@pqlnItems.Count
                                     </span>
                                 </div>
 
@@ -511,17 +520,24 @@
                                                         }
                                                     </div>
                                                 }
-                                                @if (it.IsSupplemented)
+                                                @if (it.CreatedAt != default || it.IsSupplemented)
                                                 {
                                                     <div class="text-muted mt-1" style="font-size: 13px;">
-                                                        PQLN bổ sung: <b>@(it.SupplementedAt.HasValue ? FormatFullVnTime(it.SupplementedAt.Value) : "—")</b>
-                                                        @if (it.IsVerifiedByPdv)
+                                                        @if (it.CreatedAt != default)
                                                         {
-                                                            <span class="text-success d-block">PDV xác nhận: <b>@(it.PdvVerifiedAt.HasValue ? FormatFullVnTime(it.PdvVerifiedAt.Value) : "—")</b></span>
+                                                            <span class="d-block">PQLN tạo: <b>@FormatFullVnTime(it.CreatedAt)</b></span>
                                                         }
-                                                        else
+                                                        @if (it.IsSupplemented)
                                                         {
-                                                            <span class="text-primary d-block"><i>Chờ PDV xác nhận đã nhận</i></span>
+                                                            <span class="d-block">PQLN bổ sung: <b>@(it.SupplementedAt.HasValue ? FormatFullVnTime(it.SupplementedAt.Value) : "—")</b></span>
+                                                            @if (it.IsVerifiedByPdv)
+                                                            {
+                                                                <span class="text-success d-block">PDV xác nhận: <b>@(it.PdvVerifiedAt.HasValue ? FormatFullVnTime(it.PdvVerifiedAt.Value) : "—")</b></span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <span class="text-primary d-block"><i>Chờ PDV xác nhận đã nhận</i></span>
+                                                            }
                                                         }
                                                     </div>
                                                 }
@@ -586,7 +602,7 @@
                                     }
                                 }
 
-                                @if (CanManagePqlnItem)
+                                @if (CanManagePqlnItem && (allowMultipleDebtItems || (selected.DebtItems.Count + selected.HiddenDebtItemsCount) == 0))
                                 {
                                     <div class="input-group input-group-sm mt-2">
                                         <input class="form-control" @bind="addItemName" placeholder="Tên chứng từ PQLN (nợ PDV)..." />
@@ -769,6 +785,31 @@
                     </div>
                 </div>
             }
+            @if (showDeleteConfirmPanel && CanDeleteDocument)
+            {
+                <div class="p-3 px-4 border-top bg-danger-subtle">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="fw-bold small text-danger">
+                            <i class="fa-solid fa-triangle-exclamation me-1"></i> Xác nhận xóa vĩnh viễn hồ sơ @selected.DocumentNumber
+                        </span>
+                        <button type="button" class="btn-close" style="font-size: 11px;" disabled="@isSubmitting"
+                                @onclick="() => showDeleteConfirmPanel = false"></button>
+                    </div>
+                    <div class="small text-danger-emphasis mb-2">
+                        Toàn bộ dữ liệu hồ sơ, chứng từ nợ và lịch sử luân chuyển sẽ bị xóa khỏi database và không thể khôi phục.
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-danger fw-semibold" disabled="@isSubmitting"
+                                @onclick="ConfirmDeleteDocumentAsync">
+                            <i class="fa-solid fa-trash-can me-1"></i> Xác nhận xóa vĩnh viễn
+                        </button>
+                        <button type="button" class="btn btn-sm btn-light border" disabled="@isSubmitting"
+                                @onclick="() => showDeleteConfirmPanel = false">
+                            Hủy
+                        </button>
+                    </div>
+                </div>
+            }
             <div class="vcb-drawer-footer">
                 @if (CanResubmitPkh)
                 {
@@ -864,6 +905,32 @@
                         ↩ Trả lại
                     </button>
                 }
+                @if (CanDeleteDocument && !showDeleteConfirmPanel)
+                {
+                    <button type="button" class="btn btn-danger rounded-3 px-3 flex-shrink-0 fw-semibold" style="height: 40px;"
+                            disabled="@isSubmitting"
+                            @onclick="() => { showReturnPanel = false; showPktRejectPanel = false; showDeleteConfirmPanel = true; }">
+                        <i class="fa-solid fa-trash-can me-1"></i> Xóa hồ sơ
+                    </button>
+                }
+                    <button type="button"
+                        class="btn btn-outline-success rounded-3 px-3 flex-shrink-0 fw-semibold"
+                        style="height: 40px;"
+                        disabled="@isPrinting"
+                        @onclick="PrintSlipAsync"
+                        title="In phiếu hoặc xuất PDF đầy đủ thông tin hồ sơ">
+                    @if (isPrinting)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1"></span>
+                        <span>Đang mở...</span>
+                    }
+                    else
+                    {
+                        <i class="fa-solid fa-print me-1"></i>
+                        <span>In phiếu</span>
+                    }
+                </button>
+
             </div>
         </div>
     </div>
@@ -969,12 +1036,13 @@
     [Parameter] public Guid? DocumentId { get; set; }
     [Parameter] public EventCallback OnDocumentChanged { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
-
+    bool isPrinting;
     Guid? loadedDocumentId;
     DebtDocumentDetailDto? selected;
     string? actionMessage;
     string? actionError;
     bool isSubmitting;
+    bool allowMultipleDebtItems;
     string addItemName = "";
     int addItemQuantity = 1;
     string addItemTargetDept = "PQLN";
@@ -986,7 +1054,8 @@
     string editItemName = "";
     int editItemQuantity = 1;
     string editItemTargetDept = "PQLN";
-
+    bool showDeleteConfirmPanel;
+    bool CanDeleteDocument => selected != null && Session.CurrentUser != null && R(RoleAdmin);
     // Bàn giao PKT
     bool showPktRejectPanel;
     string pktRejectReasonInput = "";
@@ -1225,8 +1294,12 @@
     bool CanSupplement => selected != null
         && Session.CurrentUser != null
         && R("staff")
+        && St is not ("Completed" or "PdvPendingTransferPkt" or "PktPendingReceive" or "PktReceived")
         && ((IsSalesActor && selected.CreatedByUserId == Session.CurrentUser.Id)
-            || (!IsDirectPdv && !IsPkhPqln && Dept == "PQLN" && selected.PqlnReceiverId == Session.CurrentUser.Id));
+            || (!IsDirectPdv && !IsPkhPqln
+                && Dept == "PQLN"
+                && selected.PqlnReceiverId == Session.CurrentUser.Id
+                && St is not ("PkhPendingSup" or "ReturnedToPkh" or "PqlnPendingReceive")));
 
     IEnumerable<DebtItemDto> SupplementableItems => selected == null || !CanSupplement
         ? Enumerable.Empty<DebtItemDto>()
@@ -1277,6 +1350,33 @@
             await ReloadSelectedAsync(resetState: true);
         }
     }
+        async Task PrintSlipAsync()
+    {
+        if (selected == null || isPrinting) return;
+        isPrinting = true;
+        actionError = null;
+        try
+        {
+            var html = DebtManagement.BlazorApp.Models.DocumentPrintSlipBuilder.BuildHtml(
+                selected,
+                Dept,
+                ViewerRole,
+                Session.CurrentUser?.Name,
+                FormatHistoryActionLabel,
+                FormatHistoryDeptFlow);
+
+            var title = DebtManagement.BlazorApp.Models.DocumentPrintSlipBuilder.BuildSuggestedFileName(selected);
+            await JS.InvokeVoidAsync("vcbPrintSlip", html, title);
+        }
+        catch (Exception e)
+        {
+            actionError = $"Không thể mở cửa sổ in: {e.Message}";
+        }
+        finally
+        {
+            isPrinting = false;
+        }
+    }
 
     async Task ReloadSelectedAsync(bool resetState)
     {
@@ -1290,6 +1390,7 @@
             addItemQuantity = 1;
             addItemTargetDept = "PQLN";
             isEditingDocInfo = false;
+            showDeleteConfirmPanel = false;
             CancelEditItem();
             CancelReturnPanel();
             CancelPktRejectPanel();
@@ -1299,6 +1400,8 @@
             actionError = null;
         }
 
+        allowMultipleDebtItems = await SettingService.IsMultipleDebtItemsAllowedAsync();
+
         if (DocumentId.HasValue && Session.CurrentUser != null)
             selected = await DocService.GetByIdAsync(DocumentId.Value, Session.CurrentUser.Id);
     }
@@ -1306,6 +1409,7 @@
     async Task CloseAsync()
     {
         isEditingDocInfo = false;
+        showDeleteConfirmPanel = false;
         CancelEditItem();
         CancelReturnPanel();
         CancelPktRejectPanel();
@@ -1362,7 +1466,8 @@
         if (note.Contains("sup duyệt")) return "SUP duyệt";
         if (note.Contains("tiếp nhận") && note.Contains("pqln")) return "PQLN tiếp nhận";
         if (note.Contains("tiếp nhận") && note.Contains("pdv")) return "PDV tiếp nhận";
-        if (note.Contains("chuyển hồ sơ sang pdv") || note.Contains("hoàn tất xử lý") && note.Contains("pqln")) return "PQLN hoàn tất & chuyển PDV";
+        if (note.Contains("chuyển hồ sơ sang pdv") || (note.Contains("hoàn tất xử lý") && note.Contains("pqln")))
+            return IsPkhPqln ? "PQLN hoàn tất xử lý" : "PQLN hoàn tất & chuyển PDV";
         if (note.Contains("gửi sup pqln") || note.Contains("trình sup pqln")) return "Trình SUP PQLN";
         if (note.Contains("bút toán") && note.Contains("duyệt")) return "SUP PDV duyệt";
         if (note.Contains("bút toán")) return "Đi bút toán";
@@ -1641,6 +1746,14 @@
     async Task AddDebtItem()
     {
         if (selected == null || Session.CurrentUser == null || string.IsNullOrWhiteSpace(addItemName)) return;
+
+        allowMultipleDebtItems = await SettingService.IsMultipleDebtItemsAllowedAsync();
+        if (!allowMultipleDebtItems && (selected.DebtItems.Count + selected.HiddenDebtItemsCount) >= 1)
+        {
+            actionError = "Hệ thống đang bật chế độ chỉ cho phép tối đa 1 chứng từ nợ trên mỗi hồ sơ.";
+            return;
+        }
+
         if (addItemQuantity <= 0)
         {
             actionError = "Số lượng chứng từ phải lớn hơn 0.";
@@ -1675,6 +1788,29 @@
             actionMessage = "Đã thêm chứng từ nợ";
         }
         catch (Exception e) { actionError = e.Message; }
+    }
+
+    async Task ConfirmDeleteDocumentAsync()
+    {
+        if (selected == null || !CanDeleteDocument || isSubmitting) return;
+        isSubmitting = true;
+        actionError = null;
+        actionMessage = null;
+        try
+        {
+            await DocService.DeleteAsync(selected.Id);
+            showDeleteConfirmPanel = false;
+            await OnDocumentChanged.InvokeAsync();
+            await CloseAsync();
+        }
+        catch (Exception e)
+        {
+            actionError = e.Message;
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
     }
 
     void StartEditItem(DebtItemDto it)

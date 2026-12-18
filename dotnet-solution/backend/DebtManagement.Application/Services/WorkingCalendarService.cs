@@ -69,15 +69,6 @@ public class WorkingCalendarService(
         return result;
     }
 
-    public DateOnly GetCutoffDate(int year, int month, int totalSlaDays, IReadOnlyDictionary<DateOnly, bool> overrides)
-    {
-        var workDays = GetWorkingDaysInMonth(year, month, overrides);
-        if (workDays.Count == 0)
-            return new DateOnly(year, month, 1);
-        var idx = Math.Max(0, workDays.Count - 1 - totalSlaDays);
-        return workDays[idx];
-    }
-
     public DateOnly AddWorkingDays(DateOnly start, int workingDays, IReadOnlyDictionary<DateOnly, bool> overrides)
     {
         if (workingDays <= 0) return start;

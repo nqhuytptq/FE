@@ -19,9 +19,9 @@ public static class DebtUiHelpers
 
     public static string RoleLabel(string? role) => role?.Trim().ToLowerInvariant() switch
     {
-        RoleAdmin => "Quản trị viên",
-        RoleManager => "Kiểm soát viên (SUP)",
-        RoleStaff => "Chuyên viên",
+        RoleAdmin => "Quản trị viên (Admin)",
+        RoleManager => "Lãnh đạo phòng (SUP)",
+        RoleStaff => "Nhân viên (Staff)",
         _ => string.IsNullOrWhiteSpace(role) ? "—" : role
     };
 

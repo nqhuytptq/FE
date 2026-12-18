@@ -12,13 +12,14 @@ public class DebtDocumentService(
     IUserRepository users,
     IDocumentAuditService audit,
     IDebtWorkflowService workflow,
-    IDebtItemVerificationService itemsService) : IDebtDocumentService
+    IDebtItemVerificationService itemsService,
+    ISystemSettingService settings) : IDebtDocumentService
 {
     public const string WorkflowStandard = DebtDocumentRules.WorkflowStandard;
     public const string WorkflowDirectPdv = DebtDocumentRules.WorkflowDirectPdv;
     public const string WorkflowPkhPqln = DebtDocumentRules.WorkflowPkhPqln;
 
-    public async Task<IReadOnlyList<DebtDocumentDto>> GetAllAsync(
+        public async Task<IReadOnlyList<DebtDocumentDto>> GetAllAsync(
         string? status, Guid? deptId, string? search, Guid currentUserId)
     {
         var (user, dept) = await GetActorAsync(users, departments, currentUserId);
@@ -27,8 +28,39 @@ public class DebtDocumentService(
         var pdv = await departments.GetByCodeAsync("PDV");
         var all = await docs.GetAllAsync(status, deptId, search);
         var visible = all.Where(d => CanView(user, dept, d)).ToList();
-        return visible.Select(d => Map(d, pkh?.Id, pqln?.Id, pdv?.Id, user, dept?.Code)).ToList();
+
+        return visible.Select(d =>
+        {
+            var dto = Map(d, pkh?.Id, pqln?.Id, pdv?.Id, user, dept?.Code);
+            var originCode = string.IsNullOrWhiteSpace(dto.OriginDepartmentCode)
+                ? WorkflowConstants.DeptPkh
+                : dto.OriginDepartmentCode;
+
+            List<DebtItemPreviewDto> previews = d.DebtItems is { Count: > 0 }
+                ? d.DebtItems
+                    .Where(x => CanViewDebtItem(user, dept?.Code, x, d.WorkflowType, pkh?.Id, pqln?.Id, pdv?.Id, originCode))
+                    .OrderBy(x => x.CreatedAt)
+                    .Select(x =>
+                    {
+                        var targetCode = GetTargetDepartmentCode(x, d.WorkflowType, pqln?.Id, pdv?.Id);
+                        var itemDto = Item(x, null, null, targetCode, null);
+                        var isRejected = !itemDto.IsSupplemented && !string.IsNullOrWhiteSpace(itemDto.LastRejectReason);
+                        var isVerified = targetCode == "PDV" ? itemDto.IsVerifiedByPdv : itemDto.IsVerifiedByPqln;
+
+                        var (label, tone) = isRejected ? ("Bị từ chối", "rejected")
+                            : !itemDto.IsSupplemented ? ("Chưa bổ sung", "danger")
+                            : !isVerified ? ($"Chờ {targetCode} XN", "primary")
+                            : ("Đã trả", "success");
+
+                        return new DebtItemPreviewDto(itemDto.ItemName, Math.Max(1, itemDto.Quantity), label, tone);
+                    })
+                    .ToList()
+                : [];
+
+            return dto with { DebtItemPreviews = previews };
+        }).ToList();
     }
+
 
     public async Task<DebtDocumentDetailDto?> GetByIdAsync(Guid id, Guid currentUserId)
     {
@@ -61,30 +93,46 @@ public class DebtDocumentService(
             }
         }
 
-        var verifierIds = visibleItems
+        var allUserIds = visibleItems
             .SelectMany(x => new[] { x.PqlnVerifiedByUserId, x.PdvVerifiedByUserId })
-            .Where(x => x.HasValue)
+            .Concat(new[]
+            {
+                d.SupPkhApproverId,
+                d.SupPqlnApproverId,
+                d.EntryPostedById,
+                d.SupPdvEntryApproverId,
+                d.CompletedByUserId,
+                d.PdvFinalVerifierId,
+                d.PktTransferredById,
+                d.PktConfirmedById,
+                d.PktReceiverId
+            })
+            .Where(x => x.HasValue && x.Value != Guid.Empty)
             .Select(x => x!.Value)
             .Distinct();
 
         var userNameCache = new Dictionary<Guid, string?>();
-        foreach (var verifierId in verifierIds)
+        foreach (var userId in allUserIds)
         {
-            var verifier = await users.GetByIdAsync(verifierId);
-            userNameCache[verifierId] = verifier?.Name;
+            var u = await users.GetByIdAsync(userId);
+            userNameCache[userId] = u?.Name;
         }
+
+        string? ResolveUserName(Guid? id, string? navName = null)
+            => !string.IsNullOrWhiteSpace(navName)
+                ? navName
+                : (id.HasValue && userNameCache.TryGetValue(id.Value, out var name) ? name : null);
 
         var mappedItems = visibleItems.Select(x =>
         {
-            string? pqlnVerifierName = x.PqlnVerifiedByUserId.HasValue && userNameCache.TryGetValue(x.PqlnVerifiedByUserId.Value, out var pqlnName)
-                ? pqlnName
-                : null;
-            string? pdvVerifierName = x.PdvVerifiedByUserId.HasValue && userNameCache.TryGetValue(x.PdvVerifiedByUserId.Value, out var pdvName)
-                ? pdvName
-                : null;
             var targetCode = GetTargetDepartmentCode(x, d.WorkflowType, pqln?.Id, pdv?.Id);
             var targetName = targetCode == "PDV" ? pdv?.Name : pqln?.Name;
-            return Item(x, pqlnVerifierName, pdvVerifierName, targetCode, targetName);
+            return Item(
+                x,
+                ResolveUserName(x.PqlnVerifiedByUserId),
+                ResolveUserName(x.PdvVerifiedByUserId),
+                targetCode,
+                targetName);
         }).ToList();
 
         var distinctHiddenNames = hiddenItemNames
@@ -98,17 +146,6 @@ public class DebtDocumentService(
             return Hist(h, maskedNote);
         }).ToList();
 
-        var pdvFinalVerifierName = d.PdvFinalVerifier?.Name
-            ?? (d.PdvFinalVerifierId.HasValue ? (await users.GetByIdAsync(d.PdvFinalVerifierId.Value))?.Name : null);
-        var pktTransferredByName = d.PktTransferredById.HasValue
-            ? (await users.GetByIdAsync(d.PktTransferredById.Value))?.Name
-            : null;
-        var pktConfirmedByName = d.PktConfirmedById.HasValue
-            ? (await users.GetByIdAsync(d.PktConfirmedById.Value))?.Name
-            : null;
-        var pktReceiverName = d.PktReceiver?.Name
-            ?? (d.PktReceiverId.HasValue ? (await users.GetByIdAsync(d.PktReceiverId.Value))?.Name : null);
-
         return new(
             d.Id, d.DocumentNumber, d.CustomerName, d.CustomerCif,
             NormalizeCustomerType(d.CustomerType),
@@ -118,13 +155,13 @@ public class DebtDocumentService(
             d.Status.ToString(), d.Priority.ToString().ToLower(),
             d.Notes, d.HasDebtDocuments,
             d.CreatedByUserId, d.CreatedByUser?.Name, d.CreatedAt,
-            d.SupPkhApprovedAt, d.SupPkhApproverId, null,
+            d.SupPkhApprovedAt, d.SupPkhApproverId, ResolveUserName(d.SupPkhApproverId),
             d.PqlnReceiverId, d.PqlnReceiver?.Name, d.PqlnReceivedAt,
-            d.SupPqlnApprovedAt, d.SupPqlnApproverId, null,
+            d.SupPqlnApprovedAt, d.SupPqlnApproverId, ResolveUserName(d.SupPqlnApproverId),
             d.PdvReceiverId, d.PdvReceiver?.Name, d.PdvReceivedAt,
-            d.EntryPostedAt, d.EntryPostedById, null,
-            d.SupPdvApprovedEntryAt, d.SupPdvEntryApproverId, null,
-            d.CompletedAt, d.CompletedByUserId, null,
+            d.EntryPostedAt, d.EntryPostedById, ResolveUserName(d.EntryPostedById),
+            d.SupPdvApprovedEntryAt, d.SupPdvEntryApproverId, ResolveUserName(d.SupPdvEntryApproverId),
+            d.CompletedAt, d.CompletedByUserId, ResolveUserName(d.CompletedByUserId),
             d.UpdatedAt,
             mappedItems,
             historyList,
@@ -132,11 +169,11 @@ public class DebtDocumentService(
             d.ReturnReason, d.ReturnedAt, d.ReturnedByUserId, d.ReturnedByUserName, d.ReturnedFromDepartmentCode,
             hiddenItemNames.Count,
             originCode, originName,
-            d.PdvFinalVerifierId, pdvFinalVerifierName,
-            d.PktTransferredAt, pktTransferredByName,
-            d.PktConfirmedAt, pktConfirmedByName,
+            d.PdvFinalVerifierId, ResolveUserName(d.PdvFinalVerifierId, d.PdvFinalVerifier?.Name),
+            d.PktTransferredAt, ResolveUserName(d.PktTransferredById),
+            d.PktConfirmedAt, ResolveUserName(d.PktConfirmedById),
             d.PktRejectReason, d.PktRejectedAt, d.PktRejectedByName,
-            d.PktReceiverId, pktReceiverName, d.PktReceivedAt);
+            d.PktReceiverId, ResolveUserName(d.PktReceiverId, d.PktReceiver?.Name), d.PktReceivedAt);
     }
 
     private static string? MaskHiddenNotes(string? notes, IReadOnlyList<string> hiddenNames)
@@ -163,10 +200,11 @@ public class DebtDocumentService(
         var pdv = await departments.GetByCodeAsync("PDV");
         var nowVn = DateTime.UtcNow.AddHours(7);
         var workflowType = NormalizeWorkflowType(r.WorkflowType);
+        var documentNumber = await GenerateUniqueDocumentNumberAsync(nowVn);
 
         var d = new DebtDocument
         {
-            DocumentNumber = $"VB-{nowVn:yyyy-MM-dd}-{Random.Shared.Next(100000, 1000000)}",
+            DocumentNumber = documentNumber,
             CustomerName = r.CustomerName.Trim(),
             CustomerCif = string.IsNullOrWhiteSpace(r.CustomerCif) ? null : r.CustomerCif.Trim(),
             CustomerType = NormalizeCustomerType(r.CustomerType),
@@ -201,6 +239,8 @@ public class DebtDocumentService(
                     };
                 }).ToList()
             : [];
+        if (debtItems.Count > 1 && !await settings.IsMultipleDebtItemsAllowedAsync())
+        throw new InvalidOperationException("Hệ thống đang bật chế độ chỉ cho phép tối đa 1 chứng từ nợ trên mỗi hồ sơ.");
 
         d.HasDebtDocuments = debtItems.Count > 0;
         await docs.AddAsync(d);
@@ -229,13 +269,28 @@ public class DebtDocumentService(
         return Map((await docs.GetByIdAsync(d.Id))!, pkh?.Id, pqln?.Id, pdv?.Id, user, salesDept.Code);
     }
 
+    private async Task<string> GenerateUniqueDocumentNumberAsync(DateTime nowVn)
+    {
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            var candidate = $"VB-{nowVn:yyyy-MM-dd}-{Random.Shared.Next(100000, 1000000)}";
+            var existing = await docs.GetAllAsync(null, null, candidate);
+            if (!existing.Any(x => string.Equals(x.DocumentNumber, candidate, StringComparison.OrdinalIgnoreCase)))
+                return candidate;
+        }
+
+        return $"VB-{nowVn:yyyy-MM-dd}-{Random.Shared.Next(10000000, 100000000)}";
+    }
+
     public async Task<DebtDocumentDto> UpdateAsync(Guid id, UpdateDebtDocumentRequest r, Guid uid)
     {
         var (user, dept) = await GetActorAsync(users, departments, uid);
         var pkh = await departments.GetByCodeAsync("PKH");
         var pqln = await departments.GetByCodeAsync("PQLN");
         var pdv = await departments.GetByCodeAsync("PDV");
-        var d = await docs.GetByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại");
+        var d = await docs.GetByIdAsync(id)
+            ?? throw new InvalidOperationException("Hồ sơ không tồn tại");
+
         if (!CanEdit(user, dept, d))
             throw new UnauthorizedAccessException("Bạn chỉ được sửa hồ sơ do chính mình khởi tạo hoặc tiếp nhận");
 
@@ -246,36 +301,90 @@ public class DebtDocumentService(
             d.WorkflowType = NormalizeWorkflowType(r.WorkflowType);
         d.Priority = Enum.TryParse<DocumentPriority>(r.Priority, true, out var parsedPriority) ? parsedPriority : DocumentPriority.Normal;
         d.Notes = r.Notes;
-        d.HasDebtDocuments = r.HasDebtDocuments;
 
         if (r.DebtItems != null)
         {
-            await docs.RemoveDebtItemsAsync(id);
-            if (r.HasDebtDocuments)
-            {
-                await docs.AddDebtItemsAsync(r.DebtItems
-                    .Where(x => !string.IsNullOrWhiteSpace(x.ItemName))
-                    .Select(x =>
-                    {
-                        if (x.Quantity <= 0)
-                            throw new InvalidOperationException($"Số lượng của chứng từ '{x.ItemName.Trim()}' phải lớn hơn hoặc bằng 1.");
+            var isPqlnEditor = string.Equals(dept?.Code, "PQLN", StringComparison.OrdinalIgnoreCase);
+            var existingItems = d.DebtItems.ToList();
 
-                        var targetCode = dept?.Code == "PQLN"
-                            ? "PDV"
-                            : NormalizeTargetDeptCode(x.TargetDepartmentCode, d.WorkflowType);
-                        var targetDeptId = targetCode == "PDV" ? pdv?.Id : pqln?.Id;
-                        return new DebtItem
-                        {
-                            DebtDocumentId = id,
-                            ItemName = x.ItemName.Trim(),
-                            Quantity = x.Quantity,
-                            Notes = x.Notes,
-                            SourceDepartmentId = dept?.Id,
-                            TargetDepartmentId = targetDeptId,
-                            CreatedByUserId = uid
-                        };
-                    }));
+            // Bảo toàn tuyệt đối các chứng từ đã bổ sung/xác nhận và chứng từ thuộc phòng ban khác
+            var lockedItems = existingItems
+                .Where(x => x.IsSupplemented || (isPqlnEditor ? x.SourceDepartmentId != pqln?.Id : x.SourceDepartmentId == pqln?.Id))
+                .ToList();
+
+            var editableItems = existingItems
+                .Where(x => !x.IsSupplemented && (isPqlnEditor ? x.SourceDepartmentId == pqln?.Id : x.SourceDepartmentId != pqln?.Id))
+                .ToList();
+
+            if (!r.HasDebtDocuments && lockedItems.Any(x => x.IsSupplemented))
+                throw new InvalidOperationException("Không thể xóa danh sách chứng từ nợ vì hồ sơ đã có chứng từ được bổ sung hoặc xác nhận.");
+
+            var incomingItems = r.HasDebtDocuments
+                ? r.DebtItems.Where(x => !string.IsNullOrWhiteSpace(x.ItemName)).ToList()
+                : [];
+
+            foreach (var item in incomingItems)
+            {
+                if (item.Quantity <= 0)
+                    throw new InvalidOperationException($"Số lượng của chứng từ '{item.ItemName.Trim()}' phải lớn hơn hoặc bằng 1.");
             }
+
+            // Cập nhật tại chỗ các chứng từ chưa bổ sung thuộc phạm vi phòng đang sửa để giữ nguyên Id và CreatedAt
+            var matchedCount = Math.Min(editableItems.Count, incomingItems.Count);
+            for (int i = 0; i < matchedCount; i++)
+            {
+                var target = editableItems[i];
+                var src = incomingItems[i];
+                var targetCode = isPqlnEditor
+                    ? "PDV"
+                    : NormalizeTargetDeptCode(src.TargetDepartmentCode, d.WorkflowType);
+
+                target.ItemName = src.ItemName.Trim();
+                target.Quantity = src.Quantity;
+                target.Notes = src.Notes;
+                target.TargetDepartmentId = targetCode == "PDV" ? pdv?.Id : pqln?.Id;
+            }
+
+            // Xóa các chứng từ chưa bổ sung bị loại bỏ khỏi danh sách (không đụng vào lockedItems)
+            for (int i = matchedCount; i < editableItems.Count; i++)
+            {
+                d.DebtItems.Remove(editableItems[i]);
+            }
+
+            // Thêm mới các dòng phát sinh thêm
+            var addedItems = new List<DebtItem>();
+            for (int i = matchedCount; i < incomingItems.Count; i++)
+            {
+                var src = incomingItems[i];
+                var targetCode = isPqlnEditor
+                    ? "PDV"
+                    : NormalizeTargetDeptCode(src.TargetDepartmentCode, d.WorkflowType);
+
+                addedItems.Add(new DebtItem
+                {
+                    DebtDocumentId = id,
+                    ItemName = src.ItemName.Trim(),
+                    Quantity = src.Quantity,
+                    Notes = src.Notes,
+                    SourceDepartmentId = dept?.Id,
+                    TargetDepartmentId = targetCode == "PDV" ? pdv?.Id : pqln?.Id,
+                    CreatedByUserId = uid
+                });
+            }
+            if ((lockedItems.Count + matchedCount + addedItems.Count) > 1
+                && !await settings.IsMultipleDebtItemsAllowedAsync())
+            {
+                throw new InvalidOperationException("Hệ thống đang bật chế độ chỉ cho phép tối đa 1 chứng từ nợ trên mỗi hồ sơ.");
+            }
+
+            if (addedItems.Count > 0)
+                await docs.AddDebtItemsAsync(addedItems);
+
+            d.HasDebtDocuments = (lockedItems.Count + matchedCount + addedItems.Count) > 0;
+        }
+        else
+        {
+            d.HasDebtDocuments = d.DebtItems.Count > 0 || r.HasDebtDocuments;
         }
 
         await docs.UpdateAsync(d);

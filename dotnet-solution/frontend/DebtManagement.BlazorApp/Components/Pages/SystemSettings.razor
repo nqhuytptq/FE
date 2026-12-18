@@ -1,0 +1,306 @@
+@page "/system-settings"
+@using DebtManagement.Application.Interfaces
+@using static DebtManagement.Shared.Constants.WorkflowConstants
+@using static DebtManagement.BlazorApp.Models.DebtUiHelpers
+@inject BlazorSession Session
+@inject ISystemSettingService SettingService
+
+<PageTitle>Cài đặt hệ thống - Debt Management</PageTitle>
+<div class="mb-3">
+    <h4 class="fw-bold mb-1" style="letter-spacing: -0.3px;">Cài đặt hệ thống</h4>
+    <p class="text-muted small mb-0">Cấu hình quy tắc vận hành chung của hệ thống quản lý hồ sơ văn bản nợ.</p>
+</div>
+
+@if (!IsAdmin)
+{
+    <div class="alert alert-danger">
+        <i class="fa-solid fa-lock me-2"></i>Bạn không có quyền truy cập trang cài đặt hệ thống (Chỉ dành cho Quản trị viên).
+    </div>
+}
+else
+{
+    @* Thẻ 1: Chế độ số lượng chứng từ nợ *@
+    <div class="vcb-surface p-4" style="max-width: 820px;">
+        @if (errorMessage != null)
+        {
+            <div class="alert alert-danger py-2 small mb-3">@errorMessage</div>
+        }
+        @if (successMessage != null)
+        {
+            <div class="alert alert-success py-2 small mb-3">
+                <i class="fa-solid fa-circle-check me-1"></i> @successMessage
+            </div>
+        }
+
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 pb-3 border-bottom">
+            <div>
+                <div class="fw-bold" style="font-size: 16px;">
+                    <i class="fa-solid fa-file-invoice text-success me-2"></i>Chế độ số lượng chứng từ nợ trên mỗi hồ sơ
+                </div>
+                <div class="text-muted small mt-1">
+                    Kiểm soát việc cán bộ khởi tạo và phòng nghiệp vụ có được phép thêm từ 2 chứng từ nợ trở lên cho cùng một hồ sơ hay không.
+                </div>
+            </div>
+
+            @if (allowMultiple)
+            {
+                <span class="badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle px-3 py-2">
+                    Đang bật: Nhiều chứng từ nợ / hồ sơ
+                </span>
+            }
+            else
+            {
+                <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-2">
+                    Đang bật: Chỉ 1 chứng từ nợ / hồ sơ
+                </span>
+            }
+        </div>
+
+        <div class="py-3">
+            <div class="form-check form-switch d-flex align-items-center gap-3 ps-0">
+                <input class="form-check-input ms-0"
+                       type="checkbox"
+                       role="switch"
+                       id="switchAllowMultiple"
+                       style="width: 46px; height: 24px; cursor: pointer;"
+                       @bind="allowMultiple"
+                       disabled="@isSaving" />
+                <label class="form-check-label fw-semibold" for="switchAllowMultiple" style="cursor: pointer; font-size: 14.5px;">
+                    Cho phép thêm nhiều chứng từ nợ trên một hồ sơ
+                </label>
+            </div>
+
+            <div class="row g-3 mt-2">
+                <div class="col-md-6">
+                    <div class="p-3 rounded-3 border h-100 @(!allowMultiple ? "border-success bg-success-subtle" : "bg-light")"
+                         style="cursor: pointer;"
+                         @onclick="() => { if (!isSaving) allowMultiple = false; }">
+                        <div class="fw-bold small mb-1 @(!allowMultiple ? "text-success" : "text-dark")">
+                            <i class="fa-solid fa-1 me-1"></i> Chế độ 1 chứng từ nợ (Tắt công tắc)
+                        </div>
+                        <div class="text-muted" style="font-size: 12.5px;">
+                            Mỗi hồ sơ chỉ được tạo và bổ sung tối đa <b>1 chứng từ nợ</b> để dễ theo dõi tiến độ. Các hồ sơ cũ đã có nhiều chứng từ trước đó vẫn xử lý bình thường.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="p-3 rounded-3 border h-100 @(allowMultiple ? "border-primary bg-primary-subtle" : "bg-light")"
+                         style="cursor: pointer;"
+                         @onclick="() => { if (!isSaving) allowMultiple = true; }">
+                        <div class="fw-bold small mb-1 @(allowMultiple ? "text-primary" : "text-dark")">
+                            <i class="fa-solid fa-layer-group me-1"></i> Chế độ nhiều chứng từ nợ (Bật công tắc)
+                        </div>
+                        <div class="text-muted" style="font-size: 12.5px;">
+                            Cho phép thêm nhiều chứng từ nợ trên cùng một hồ sơ (bao gồm tách riêng chứng từ nợ PQLN và PDV).
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @if (lastUpdatedAt.HasValue)
+            {
+                <div class="text-muted small mt-3">
+                    Cập nhật lần cuối: <b>@FormatFullVnTime(lastUpdatedAt.Value)</b>
+                    @if (!string.IsNullOrWhiteSpace(lastUpdatedBy))
+                    {
+                        <span> bởi <b>@lastUpdatedBy</b></span>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="pt-3 border-top d-flex align-items-center gap-2">
+            <button type="button" class="vcb-btn-primary px-4" style="height: 38px;" disabled="@isSaving" @onclick="SaveAsync">
+                <i class="fa-solid fa-floppy-disk me-1"></i> @(isSaving ? "Đang lưu..." : "Lưu cài đặt")
+            </button>
+        </div>
+    </div>
+
+    @* Thẻ 2: Bắt buộc chọn "Có chứng từ nợ" khi tạo hồ sơ *@
+    <div class="vcb-surface p-4 mt-4" style="max-width: 820px;">
+        @if (requireErrorMessage != null)
+        {
+            <div class="alert alert-danger py-2 small mb-3">@requireErrorMessage</div>
+        }
+        @if (requireSuccessMessage != null)
+        {
+            <div class="alert alert-success py-2 small mb-3">
+                <i class="fa-solid fa-circle-check me-1"></i> @requireSuccessMessage
+            </div>
+        }
+
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 pb-3 border-bottom">
+            <div>
+                <div class="fw-bold" style="font-size: 16px;">
+                    <i class="fa-solid fa-square-check text-success me-2"></i>Bắt buộc chọn "Có chứng từ nợ" khi tạo hồ sơ
+                </div>
+                <div class="text-muted small mt-1">
+                    Kiểm soát trên form khởi tạo hồ sơ mới: cán bộ có bắt buộc tích chọn <b>Có chứng từ nợ kèm theo</b> và nhập ít nhất 1 chứng từ nợ trước khi gửi hay không.
+                </div>
+            </div>
+
+            @if (requireDebtItem)
+            {
+                <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2">
+                    Đang bật: Bắt buộc có chứng từ nợ
+                </span>
+            }
+            else
+            {
+                <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-2">
+                    Đang tắt: Không bắt buộc
+                </span>
+            }
+        </div>
+
+        <div class="py-3">
+            <div class="form-check form-switch d-flex align-items-center gap-3 ps-0">
+                <input class="form-check-input ms-0"
+                       type="checkbox"
+                       role="switch"
+                       id="switchRequireDebtItem"
+                       style="width: 46px; height: 24px; cursor: pointer;"
+                       @bind="requireDebtItem"
+                       disabled="@isSavingRequire" />
+                <label class="form-check-label fw-semibold" for="switchRequireDebtItem" style="cursor: pointer; font-size: 14.5px;">
+                    Bắt buộc tích chọn "Có chứng từ nợ kèm theo" khi submit tạo hồ sơ
+                </label>
+            </div>
+
+            <div class="row g-3 mt-2">
+                <div class="col-md-6">
+                    <div class="p-3 rounded-3 border h-100 @(!requireDebtItem ? "border-success bg-success-subtle" : "bg-light")"
+                         style="cursor: pointer;"
+                         @onclick="() => { if (!isSavingRequire) requireDebtItem = false; }">
+                        <div class="fw-bold small mb-1 @(!requireDebtItem ? "text-success" : "text-dark")">
+                            <i class="fa-regular fa-circle me-1"></i> Không bắt buộc (Tắt công tắc)
+                        </div>
+                        <div class="text-muted" style="font-size: 12.5px;">
+                            Cán bộ có thể tạo hồ sơ mới mà không tích chọn <b>Có chứng từ nợ kèm theo</b> như mặc định.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="p-3 rounded-3 border h-100 @(requireDebtItem ? "border-warning bg-warning-subtle" : "bg-light")"
+                         style="cursor: pointer;"
+                         @onclick="() => { if (!isSavingRequire) requireDebtItem = true; }">
+                        <div class="fw-bold small mb-1 @(requireDebtItem ? "text-warning-emphasis" : "text-dark")">
+                            <i class="fa-solid fa-circle-exclamation me-1"></i> Bắt buộc có chứng từ nợ (Bật công tắc)
+                        </div>
+                        <div class="text-muted" style="font-size: 12.5px;">
+                            Khi mở form tạo hồ sơ, hệ thống tự tích sẵn <b>Có chứng từ nợ kèm theo</b> và chặn gửi nếu chưa nhập ít nhất 1 tên chứng từ nợ. Các hồ sơ cũ vẫn xử lý bình thường.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            @if (requireLastUpdatedAt.HasValue)
+            {
+                <div class="text-muted small mt-3">
+                    Cập nhật lần cuối: <b>@FormatFullVnTime(requireLastUpdatedAt.Value)</b>
+                    @if (!string.IsNullOrWhiteSpace(requireLastUpdatedBy))
+                    {
+                        <span> bởi <b>@requireLastUpdatedBy</b></span>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="pt-3 border-top d-flex align-items-center gap-2">
+            <button type="button" class="vcb-btn-primary px-4" style="height: 38px;" disabled="@isSavingRequire" @onclick="SaveRequireAsync">
+                <i class="fa-solid fa-floppy-disk me-1"></i> @(isSavingRequire ? "Đang lưu..." : "Lưu cài đặt")
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    bool allowMultiple;
+    DateTime? lastUpdatedAt;
+    string? lastUpdatedBy;
+    bool isSaving;
+    string? successMessage;
+    string? errorMessage;
+
+    bool requireDebtItem;
+    DateTime? requireLastUpdatedAt;
+    string? requireLastUpdatedBy;
+    bool isSavingRequire;
+    string? requireSuccessMessage;
+    string? requireErrorMessage;
+
+    bool IsAdmin => string.Equals(Session.CurrentUser?.Role, RoleAdmin, StringComparison.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!IsAdmin) return;
+        await LoadSettingAsync();
+        await LoadRequireSettingAsync();
+    }
+
+    async Task LoadSettingAsync()
+    {
+        var info = await SettingService.GetDebtItemModeSettingAsync();
+        allowMultiple = info.AllowMultipleDebtItems;
+        lastUpdatedAt = info.UpdatedAt;
+        lastUpdatedBy = info.UpdatedByUserName;
+    }
+
+    async Task LoadRequireSettingAsync()
+    {
+        var info = await SettingService.GetRequireDebtItemSettingAsync();
+        requireDebtItem = info.RequireDebtItemOnCreate;
+        requireLastUpdatedAt = info.UpdatedAt;
+        requireLastUpdatedBy = info.UpdatedByUserName;
+    }
+
+    async Task SaveAsync()
+    {
+        if (Session.CurrentUser == null || !IsAdmin || isSaving) return;
+        isSaving = true;
+        successMessage = null;
+        errorMessage = null;
+        try
+        {
+            await SettingService.SetMultipleDebtItemsAllowedAsync(allowMultiple, Session.CurrentUser.Id);
+            await LoadSettingAsync();
+            successMessage = allowMultiple
+                ? "Đã bật chế độ cho phép thêm nhiều chứng từ nợ trên mỗi hồ sơ."
+                : "Đã bật chế độ chỉ cho phép tối đa 1 chứng từ nợ trên mỗi hồ sơ.";
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    async Task SaveRequireAsync()
+    {
+        if (Session.CurrentUser == null || !IsAdmin || isSavingRequire) return;
+        isSavingRequire = true;
+        requireSuccessMessage = null;
+        requireErrorMessage = null;
+        try
+        {
+            await SettingService.SetRequireDebtItemOnCreateAsync(requireDebtItem, Session.CurrentUser.Id);
+            await LoadRequireSettingAsync();
+            requireSuccessMessage = requireDebtItem
+                ? "Đã bật chế độ bắt buộc chọn \"Có chứng từ nợ\" khi tạo hồ sơ mới."
+                : "Đã tắt chế độ bắt buộc chọn \"Có chứng từ nợ\" khi tạo hồ sơ mới.";
+        }
+        catch (Exception ex)
+        {
+            requireErrorMessage = ex.Message;
+        }
+        finally
+        {
+            isSavingRequire = false;
+        }
+    }
+}

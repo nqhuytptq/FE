@@ -99,6 +99,17 @@
                     <option value="completed">Hoàn tất</option>
                 </select>
 
+                <select class="form-select form-select-sm rounded-3"
+                        style="width: auto; min-width: 160px; height: 35px;"
+                        @bind="filterWorkflowType"
+                        @bind:after="OnWorkflowFilterChanged"
+                        title="Lọc theo luồng xử lý">
+                    <option value="">Tất cả luồng</option>
+                    <option value="@WorkflowStandard">Tiêu chuẩn (PKH → PQLN → PDV)</option>
+                    <option value="@WorkflowDirectPdv">Chuyển thẳng PDV (PKH → PDV)</option>
+                    <option value="@WorkflowPkhPqln">Chuyển PQLN (PKH → PQLN)</option>
+                </select>
+
                 <button class="btn btn-sm bg-white border rounded-3 px-2" style="height: 35px;" title="Làm mới dữ liệu"
                         @onclick="() => OnReloadRequested.InvokeAsync()">
                     ↻
@@ -145,7 +156,7 @@
 @if (FilteredDocs.Count == 0)
 {
     <div class="vcb-surface p-5 text-center">
-        @if (QuickTab == "mine" && string.IsNullOrWhiteSpace(searchText) && string.IsNullOrEmpty(filterDept))
+        @if (QuickTab == "mine" && string.IsNullOrWhiteSpace(searchText) && string.IsNullOrEmpty(filterDept) && string.IsNullOrEmpty(filterWorkflowType))
         {
             <div class="fw-semibold text-success mb-1" style="font-size: 15px;">
                 <i class="fa-solid fa-circle-check me-1"></i> Bạn đã hoàn thành tất cả hồ sơ cần xử lý!
@@ -345,6 +356,7 @@ else
 
     string searchText = "";
     string filterDept = "";
+    string filterWorkflowType = "";
     int companyDocPage = 1;
     int companyPageSize = 10;
     int individualDocPage = 1;
@@ -376,6 +388,13 @@ else
             {
                 var effDept = (!CanSeePkt && IsPktTransitionStatus(d.Status)) ? DeptPdv : d.CurrentDepartmentCode;
                 if (effDept != filterDept) return false;
+            }
+
+            if (!string.IsNullOrEmpty(filterWorkflowType))
+            {
+                var docWf = string.IsNullOrWhiteSpace(d.WorkflowType) ? WorkflowStandard : d.WorkflowType;
+                if (!string.Equals(docWf, filterWorkflowType, StringComparison.OrdinalIgnoreCase))
+                    return false;
             }
 
             if (FilterStatus == "pending" && effStatus is not ("PkhPendingSup" or "PqlnPendingReceive" or "PqlnPendingSup" or "PdvPendingReceive" or "PktPendingReceive")) return false;
@@ -414,6 +433,12 @@ else
         companyDocPage = 1;
         individualDocPage = 1;
         await FilterStatusChanged.InvokeAsync(e.Value?.ToString() ?? "");
+    }
+
+    void OnWorkflowFilterChanged()
+    {
+        companyDocPage = 1;
+        individualDocPage = 1;
     }
 
     async Task HandleDocumentCreatedAsync()
@@ -527,23 +552,58 @@ else
                             </div>
                         </td>
 
-                        <td>
+                                                <td style="min-width: 270px; max-width: 340px;">
                             @if (d.TotalDebtItems == 0)
                             {
                                 <span class="text-muted small">Không có</span>
                             }
                             else
                             {
-                                <div class="d-flex align-items-center gap-2">
-                                    <div class="vcb-progress-track">
-                                        <div class="vcb-progress-fill" style="width: @(pct)%;"></div>
+                                <div class="d-flex flex-column gap-1">
+                                    @* Thanh tiến độ + tỷ lệ x/y *@
+                                    <div class="d-flex align-items-center gap-2">
+                                        <div class="vcb-progress-track" style="flex: 1 1 auto; width: auto; min-width: 60px; height: 5px;">
+                                            <div class="vcb-progress-fill" style="width: @(pct)%;"></div>
+                                        </div>
+                                        <span class="small fw-semibold flex-shrink-0 @(d.SupplementedDebtItems >= d.TotalDebtItems ? "text-success" : "text-muted")"
+                                              style="font-size: 11.5px;">
+                                            @d.SupplementedDebtItems/@d.TotalDebtItems
+                                        </span>
                                     </div>
-                                    <span class="small fw-semibold @(d.SupplementedDebtItems >= d.TotalDebtItems ? "text-success" : "text-muted")">
-                                        @d.SupplementedDebtItems/@d.TotalDebtItems
-                                    </span>
+
+                                    @* Danh sách thẻ chứng từ nợ *@
+                                    @if (d.DebtItemPreviews is { Count: > 0 })
+                                    {
+                                        @foreach (var it in d.DebtItemPreviews)
+                                        {
+                                            var (rowBg, rowBorder, pillBg, pillColor) = it.Tone switch
+                                            {
+                                                "success" => ("#f0fdf4", "#dcfce7", "#dcfce7", "#047857"),
+                                                "primary" => ("#eff6ff", "#dbeafe", "#dbeafe", "#1d4ed8"),
+                                                "rejected" => ("#fef2f2", "#fecaca", "#fee2e2", "#b91c1c"),
+                                                _ => ("#fef2f2", "#fee2e2", "#fee2e2", "#dc2626")
+                                            };
+                                            <div class="d-flex align-items-center justify-content-between gap-2 px-2 py-1 rounded-2"
+                                                 style="background: @rowBg; border: 1px solid @rowBorder; font-size: 12px;"
+                                                 title="@it.Name">
+                                                <div class="d-flex align-items-center gap-1" style="min-width: 0;">
+                                                    <i class="fa-solid fa-file-lines text-dark flex-shrink-0" style="font-size: 11px; opacity: 0.75;"></i>
+                                                    <span class="text-truncate text-dark fw-medium">@it.Name</span>
+                                                    <span class="badge bg-white text-dark border flex-shrink-0 ms-1" style="font-size: 10.5px; font-weight: 600;">
+                                                        SL: @it.Quantity
+                                                    </span>
+                                                </div>
+                                                <span class="flex-shrink-0 rounded-2 px-2"
+                                                      style="background: @pillBg; color: @pillColor; font-size: 11px; font-weight: 600; padding-top: 2px; padding-bottom: 2px; white-space: nowrap;">
+                                                    @it.Label
+                                                </span>
+                                            </div>
+                                        }
+                                    }
                                 </div>
                             }
                         </td>
+
 
                         <td style="font-size: 12.5px;">
                             <div class="text-muted">Phát sinh: @FormatDate(d.IssueDate)</div>

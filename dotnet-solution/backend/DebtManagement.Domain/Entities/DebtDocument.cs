@@ -65,6 +65,7 @@ public class DebtDocument
     public DateTime? PqlnReceivedAt { get; set; }       // Thời gian tiếp nhận PQLN
     public DateTime? SupPqlnApprovedAt { get; set; }    // Thời gian duyệt SUP PQLN
     public Guid? SupPqlnApproverId { get; set; }
+    public DateTime? PqlnApprovedAt { get; set; }       // Mốc PQLN bấm hoàn tất xử lý (T0 cho luồng pkh_pqln)
 
     public Guid? PdvReceiverId { get; set; }            // Cán bộ PDV tiếp nhận
     public DateTime? PdvReceivedAt { get; set; }        // Thời gian tiếp nhận PDV

@@ -24,19 +24,36 @@ internal static class DebtDocumentRules
         return (user, dept);
     }
 
+    private static bool IsSpecificSalesDept(string? code)
+        => !string.IsNullOrWhiteSpace(code)
+           && WorkflowConstants.IsSalesDept(code)
+           && !string.Equals(code.Trim(), WorkflowConstants.DeptPkh, StringComparison.OrdinalIgnoreCase);
+
     public static Department? GetOriginDepartment(DebtDocument d)
     {
+        if (IsSpecificSalesDept(d.CreatedByUser?.Department?.Code))
+            return d.CreatedByUser!.Department;
+
+        if (IsSpecificSalesDept(d.CurrentDepartment?.Code))
+            return d.CurrentDepartment;
+
+        var specificItemDept = d.DebtItems
+            .Select(i => i.SourceDepartment)
+            .FirstOrDefault(dept => dept != null && IsSpecificSalesDept(dept.Code));
+        if (specificItemDept != null)
+            return specificItemDept;
+
         if (d.CreatedByUser?.Department != null && WorkflowConstants.IsSalesDept(d.CreatedByUser.Department.Code))
             return d.CreatedByUser.Department;
 
         if (d.CurrentDepartment != null && WorkflowConstants.IsSalesDept(d.CurrentDepartment.Code))
             return d.CurrentDepartment;
 
-        var itemDept = d.DebtItems
+        var fallbackItemDept = d.DebtItems
             .Select(i => i.SourceDepartment)
             .FirstOrDefault(dept => dept != null && WorkflowConstants.IsSalesDept(dept.Code));
-        if (itemDept != null)
-            return itemDept;
+        if (fallbackItemDept != null)
+            return fallbackItemDept;
 
         return d.CreatedByUser?.Department ?? d.CurrentDepartment;
     }

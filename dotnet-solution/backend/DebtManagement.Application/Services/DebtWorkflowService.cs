@@ -66,7 +66,7 @@ public class DebtWorkflowService(
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
         if (dept?.Code != WorkflowConstants.DeptPqln || user.Role != WorkflowConstants.RoleStaff)
-            throw new UnauthorizedAccessException("Chỉ chuyên viên phòng PQLN mới được tiếp nhận hồ sơ.");
+            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PQLN mới được tiếp nhận hồ sơ.");
 
         var d = await docs.GetByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
         if (NormalizeWorkflowType(d.WorkflowType) == WorkflowDirectPdv)
@@ -89,7 +89,7 @@ public class DebtWorkflowService(
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
         if (dept?.Code != WorkflowConstants.DeptPqln || user.Role != WorkflowConstants.RoleStaff)
-            throw new UnauthorizedAccessException("Chỉ chuyên viên phòng PQLN mới được hoàn tất xử lý PQLN.");
+            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PQLN mới được hoàn tất xử lý PQLN.");
 
         var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
         var wf = NormalizeWorkflowType(d.WorkflowType);
@@ -108,6 +108,7 @@ public class DebtWorkflowService(
 
         if (wf == WorkflowPkhPqln)
         {
+            d.PqlnApprovedAt ??= now;
             var allItemsCompleted = d.DebtItems.All(x => IsItemCompleted(x, d.WorkflowType, pkh?.Id, pqln?.Id, pdv?.Id));
             if (allItemsCompleted)
             {
@@ -191,7 +192,7 @@ public class DebtWorkflowService(
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
         if (dept?.Code != WorkflowConstants.DeptPdv || user.Role != WorkflowConstants.RoleStaff)
-            throw new UnauthorizedAccessException("Chỉ chuyên viên phòng PDV mới được tiếp nhận hồ sơ.");
+            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PDV mới được tiếp nhận hồ sơ.");
 
         var d = await docs.GetByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
         if (NormalizeWorkflowType(d.WorkflowType) == WorkflowPkhPqln)
@@ -214,7 +215,7 @@ public class DebtWorkflowService(
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
         if (dept?.Code != WorkflowConstants.DeptPdv || user.Role != WorkflowConstants.RoleStaff)
-            throw new UnauthorizedAccessException("Chỉ chuyên viên phòng PDV mới được xác nhận đi bút toán.");
+            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PDV mới được xác nhận đi bút toán.");
 
         var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
         if (NormalizeWorkflowType(d.WorkflowType) == WorkflowConstants.WorkflowPkhPqln)
@@ -455,7 +456,7 @@ public class DebtWorkflowService(
             || newReceiver.Role != WorkflowConstants.RoleStaff
             || !string.Equals(newReceiverDept?.Code, targetCode, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException($"Cán bộ thay thế phải là chuyên viên (staff) đang hoạt động thuộc phòng {targetCode}.");
+            throw new InvalidOperationException($"Cán bộ thay thế phải là nhân viên (staff) đang hoạt động thuộc phòng {targetCode}.");
         }
 
         string oldReceiverName;
@@ -524,7 +525,7 @@ public class DebtWorkflowService(
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
         if (dept?.Code != WorkflowConstants.DeptPdv || user.Role != WorkflowConstants.RoleStaff)
-            throw new UnauthorizedAccessException("Chỉ chuyên viên phòng PDV mới được chuyển hồ sơ sang PKT.");
+            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PDV mới được chuyển hồ sơ sang PKT.");
 
         var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
         if (NormalizeWorkflowType(d.WorkflowType) != WorkflowStandard)
@@ -564,7 +565,7 @@ public class DebtWorkflowService(
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
         if (dept?.Code != WorkflowConstants.DeptPkt || user.Role != WorkflowConstants.RoleStaff)
-            throw new UnauthorizedAccessException("Chỉ chuyên viên phòng PKT mới được tiếp nhận hồ sơ.");
+            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PKT mới được tiếp nhận hồ sơ.");
 
         var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
         if (d.Status != DocumentStatus.PktPendingReceive)
@@ -585,7 +586,7 @@ public class DebtWorkflowService(
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
         if (dept?.Code != WorkflowConstants.DeptPkt || user.Role != WorkflowConstants.RoleStaff)
-            throw new UnauthorizedAccessException("Chỉ chuyên viên phòng PKT mới được xác nhận nhận hồ sơ.");
+            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PKT mới được xác nhận nhận hồ sơ.");
 
         var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
         if (d.Status != DocumentStatus.PktReceived)
@@ -616,7 +617,7 @@ public class DebtWorkflowService(
 
         var (user, dept) = await GetActorAsync(users, departments, u);
         if (dept?.Code != WorkflowConstants.DeptPkt || user.Role != WorkflowConstants.RoleStaff)
-            throw new UnauthorizedAccessException("Chỉ chuyên viên phòng PKT mới được từ chối nhận hồ sơ.");
+            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PKT mới được từ chối nhận hồ sơ.");
 
         var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
         if (d.Status != DocumentStatus.PktReceived)

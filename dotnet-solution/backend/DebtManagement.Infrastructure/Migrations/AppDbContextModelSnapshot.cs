@@ -83,7 +83,7 @@ namespace DebtManagement.Infrastructure.Migrations
                             Email = "admin@vcb.com",
                             IsActive = true,
                             Name = "Quản trị viên",
-                            PasswordHash = "$2a$11$V2jlU9uO0OcqSMB//F3kyOLSsIIv85f0EkAybGVmpQwcaLZ0zalvi",
+                            PasswordHash = "$2a$11$AncQuJEUGoPKfHRoUxJ0XOxIsdhsHtJRARP/yiL9WYJsa/wU0Uuf2",
                             Role = "admin"
                         },
                         new
@@ -94,7 +94,7 @@ namespace DebtManagement.Infrastructure.Migrations
                             Email = "nv.pkh@vcb.com",
                             IsActive = true,
                             Name = "Nguyễn Văn Khách Hàng (NV)",
-                            PasswordHash = "$2a$11$uYt.RmdUutU5MGe23nB7Jua5uj4geU//.XwBpTBduDtjJBhQF6Puu",
+                            PasswordHash = "$2a$11$XRnnG29POYuwXAhZkmRnQuJse//0mkjwxjGj09VHVJygyCxek2zkG",
                             Role = "staff"
                         },
                         new
@@ -105,7 +105,7 @@ namespace DebtManagement.Infrastructure.Migrations
                             Email = "sup.pkh@vcb.com",
                             IsActive = true,
                             Name = "Trần Trưởng Phòng KH (SUP)",
-                            PasswordHash = "$2a$11$lI6MWdT9iHnC7w6glKofy.NEFc3lRvgno8jMp8jYpWLaGuEp.oqAm",
+                            PasswordHash = "$2a$11$ITU90EvySLnwGbA6uGMf1uyc/zL7RRhB9HlkN4csmNvd7jvFrw3pC",
                             Role = "manager"
                         },
                         new
@@ -116,7 +116,7 @@ namespace DebtManagement.Infrastructure.Migrations
                             Email = "nv.pqln@vcb.com",
                             IsActive = true,
                             Name = "Lê Quản Lý Nợ (NV)",
-                            PasswordHash = "$2a$11$uYt.RmdUutU5MGe23nB7Jua5uj4geU//.XwBpTBduDtjJBhQF6Puu",
+                            PasswordHash = "$2a$11$XRnnG29POYuwXAhZkmRnQuJse//0mkjwxjGj09VHVJygyCxek2zkG",
                             Role = "staff"
                         },
                         new
@@ -127,7 +127,7 @@ namespace DebtManagement.Infrastructure.Migrations
                             Email = "sup.pqln@vcb.com",
                             IsActive = true,
                             Name = "Phạm Trưởng Phòng QLN (SUP)",
-                            PasswordHash = "$2a$11$lI6MWdT9iHnC7w6glKofy.NEFc3lRvgno8jMp8jYpWLaGuEp.oqAm",
+                            PasswordHash = "$2a$11$ITU90EvySLnwGbA6uGMf1uyc/zL7RRhB9HlkN4csmNvd7jvFrw3pC",
                             Role = "manager"
                         },
                         new
@@ -138,7 +138,7 @@ namespace DebtManagement.Infrastructure.Migrations
                             Email = "nv.pdv@vcb.com",
                             IsActive = true,
                             Name = "Hoàng Dịch Vụ KH (NV)",
-                            PasswordHash = "$2a$11$uYt.RmdUutU5MGe23nB7Jua5uj4geU//.XwBpTBduDtjJBhQF6Puu",
+                            PasswordHash = "$2a$11$XRnnG29POYuwXAhZkmRnQuJse//0mkjwxjGj09VHVJygyCxek2zkG",
                             Role = "staff"
                         },
                         new
@@ -149,7 +149,7 @@ namespace DebtManagement.Infrastructure.Migrations
                             Email = "sup.pdv@vcb.com",
                             IsActive = true,
                             Name = "Vũ Trưởng Phòng DVKH (SUP)",
-                            PasswordHash = "$2a$11$lI6MWdT9iHnC7w6glKofy.NEFc3lRvgno8jMp8jYpWLaGuEp.oqAm",
+                            PasswordHash = "$2a$11$ITU90EvySLnwGbA6uGMf1uyc/zL7RRhB9HlkN4csmNvd7jvFrw3pC",
                             Role = "manager"
                         });
                 });
@@ -260,10 +260,6 @@ namespace DebtManagement.Infrastructure.Migrations
                         .HasColumnType("varchar(50)")
                         .HasColumnName("document_number");
 
-                    b.Property<DateOnly>("DueDate")
-                        .HasColumnType("date")
-                        .HasColumnName("due_date");
-
                     b.Property<DateTime?>("EntryPostedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("entry_posted_at");
@@ -285,6 +281,10 @@ namespace DebtManagement.Infrastructure.Migrations
                         .HasColumnType("varchar(2000)")
                         .HasColumnName("notes");
 
+                    b.Property<Guid?>("PdvFinalVerifierId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("pdv_final_verifier_id");
+
                     b.Property<DateTime?>("PdvReceivedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("pdv_received_at");
@@ -292,6 +292,52 @@ namespace DebtManagement.Infrastructure.Migrations
                     b.Property<Guid?>("PdvReceiverId")
                         .HasColumnType("char(36)")
                         .HasColumnName("pdv_receiver_id");
+
+                    b.Property<DateTime?>("PktConfirmedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("pkt_confirmed_at");
+
+                    b.Property<Guid?>("PktConfirmedById")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("pkt_confirmed_by_id");
+
+                    b.Property<DateTime?>("PktReceivedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("pkt_received_at");
+
+                    b.Property<Guid?>("PktReceiverId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("pkt_receiver_id");
+
+                    b.Property<string>("PktRejectReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)")
+                        .HasColumnName("pkt_reject_reason");
+
+                    b.Property<DateTime?>("PktRejectedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("pkt_rejected_at");
+
+                    b.Property<Guid?>("PktRejectedById")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("pkt_rejected_by_id");
+
+                    b.Property<string>("PktRejectedByName")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("pkt_rejected_by_name");
+
+                    b.Property<DateTime?>("PktTransferredAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("pkt_transferred_at");
+
+                    b.Property<Guid?>("PktTransferredById")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("pkt_transferred_by_id");
+
+                    b.Property<DateTime?>("PqlnApprovedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("pqln_approved_at");
 
                     b.Property<DateTime?>("PqlnReceivedAt")
                         .HasColumnType("datetime(6)")
@@ -381,7 +427,11 @@ namespace DebtManagement.Infrastructure.Migrations
                     b.HasIndex("DocumentNumber")
                         .IsUnique();
 
+                    b.HasIndex("PdvFinalVerifierId");
+
                     b.HasIndex("PdvReceiverId");
+
+                    b.HasIndex("PktReceiverId");
 
                     b.HasIndex("PqlnReceiverId");
 
@@ -452,6 +502,12 @@ namespace DebtManagement.Infrastructure.Migrations
                     b.Property<Guid?>("PqlnVerifiedByUserId")
                         .HasColumnType("char(36)")
                         .HasColumnName("pqln_verified_by_user_id");
+
+                    b.Property<int>("Quantity")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1)
+                        .HasColumnName("quantity");
 
                     b.Property<DateTime?>("RejectedAt")
                         .HasColumnType("datetime(6)")
@@ -653,13 +709,29 @@ namespace DebtManagement.Infrastructure.Migrations
                         .HasColumnType("int")
                         .HasColumnName("sla_pdv_days");
 
+                    b.Property<int>("SlaPdvToPktDays")
+                        .HasColumnType("int")
+                        .HasColumnName("sla_pdv_to_pkt_days");
+
                     b.Property<int>("SlaPkhDays")
                         .HasColumnType("int")
                         .HasColumnName("sla_pkh_days");
 
+                    b.Property<int>("SlaPkhToPdvDays")
+                        .HasColumnType("int")
+                        .HasColumnName("sla_pkh_to_pdv_days");
+
+                    b.Property<int>("SlaPkhToPqlnDays")
+                        .HasColumnType("int")
+                        .HasColumnName("sla_pkh_to_pqln_days");
+
                     b.Property<int>("SlaPqlnDays")
                         .HasColumnType("int")
                         .HasColumnName("sla_pqln_days");
+
+                    b.Property<int>("SlaPqlnToPdvDays")
+                        .HasColumnType("int")
+                        .HasColumnName("sla_pqln_to_pdv_days");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime(6)")
@@ -681,8 +753,12 @@ namespace DebtManagement.Infrastructure.Migrations
                             EffectiveFrom = new DateOnly(2026, 9, 1),
                             MonthlyMaxCountPenalty = 0.25m,
                             SlaPdvDays = 3,
+                            SlaPdvToPktDays = 3,
                             SlaPkhDays = 6,
+                            SlaPkhToPdvDays = 9,
+                            SlaPkhToPqlnDays = 6,
                             SlaPqlnDays = 3,
+                            SlaPqlnToPdvDays = 3,
                             UpdatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc)
                         });
                 });
@@ -936,9 +1012,19 @@ namespace DebtManagement.Infrastructure.Migrations
                         .HasForeignKey("CurrentDepartmentId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("DebtManagement.Domain.Entities.AppUser", "PdvFinalVerifier")
+                        .WithMany()
+                        .HasForeignKey("PdvFinalVerifierId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("DebtManagement.Domain.Entities.AppUser", "PdvReceiver")
                         .WithMany()
                         .HasForeignKey("PdvReceiverId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("DebtManagement.Domain.Entities.AppUser", "PktReceiver")
+                        .WithMany()
+                        .HasForeignKey("PktReceiverId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("DebtManagement.Domain.Entities.AppUser", "PqlnReceiver")
@@ -950,7 +1036,11 @@ namespace DebtManagement.Infrastructure.Migrations
 
                     b.Navigation("CurrentDepartment");
 
+                    b.Navigation("PdvFinalVerifier");
+
                     b.Navigation("PdvReceiver");
+
+                    b.Navigation("PktReceiver");
 
                     b.Navigation("PqlnReceiver");
                 });

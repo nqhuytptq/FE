@@ -23,6 +23,10 @@ public record KpiConfigDto(
     int SlaPqlnDays,
     int SlaPdvDays,
     int DirectPdvTotalSlaDays,
+    int SlaPkhToPqlnDays,
+    int SlaPkhToPdvDays,
+    int SlaPqlnToPdvDays,
+    int SlaPdvToPktDays,
     DateTime UpdatedAt);
 
 public record UpdateKpiConfigRequest(
@@ -35,7 +39,11 @@ public record UpdateKpiConfigRequest(
     int SlaPkhDays,
     int SlaPqlnDays,
     int SlaPdvDays,
-    int DirectPdvTotalSlaDays);
+    int DirectPdvTotalSlaDays,
+    int SlaPkhToPqlnDays,
+    int SlaPkhToPdvDays,
+    int SlaPqlnToPdvDays,
+    int SlaPdvToPktDays);
 
 public record KpiViolationItemDto(
     Guid Id,
@@ -58,7 +66,8 @@ public record KpiViolationItemDto(
     string? OverrideDepartmentCode,
     string FinalDepartmentCode,
     bool IsExcluded,
-    string? AdminNote);
+    string? AdminNote,
+    string? OfficerName = null);
 
 public record UpdateViolationOverrideRequest(
     string? OverrideDepartmentCode,
@@ -74,20 +83,8 @@ public record DepartmentKpiScoreDto(
     int ViolationItemCount,
     int TotalDelayWorkingDays,
     decimal DelayPenalty,
-    decimal TotalPenalty);
-
-public record KpiPeriodDetailDto(
-    Guid Id,
-    int Year,
-    int Month,
-    int WorkingDaysInMonth,
-    DateOnly CutoffDate,
-    string Status,
-    DateTime CalculatedAt,
-    DateTime? FinalizedAt,
-    string? Notes,
-    List<DepartmentKpiScoreDto> DepartmentScores,
-    List<KpiViolationItemDto> Violations);
+    decimal TotalPenalty,
+    List<DateOnly>? LateDates = null);
 
 public record KpiMonthSummaryDto(
     int Year,
@@ -103,3 +100,14 @@ public record KpiCumulativeReportDto(
     int ToMonth,
     List<DepartmentKpiScoreDto> CumulativeScores,
     List<KpiMonthSummaryDto> MonthlyBreakdown);
+public record KpiPeriodDetailDto(
+    Guid Id,
+    int Year,
+    int Month,
+    int WorkingDaysInMonth,
+    string Status,
+    DateTime CalculatedAt,
+    DateTime? FinalizedAt,
+    string? Notes,
+    List<DepartmentKpiScoreDto> DepartmentScores,
+    List<KpiViolationItemDto> Violations);

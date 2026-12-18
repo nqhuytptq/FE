@@ -17,6 +17,7 @@ public class AppDbContext : DbContext
     public DbSet<KpiConfig> KpiConfigs => Set<KpiConfig>();
     public DbSet<KpiPeriod> KpiPeriods => Set<KpiPeriod>();
     public DbSet<KpiViolationItem> KpiViolationItems => Set<KpiViolationItem>();
+    public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
     protected override void OnModelCreating(ModelBuilder mb)
     {
         mb.Entity<Department>(e =>
@@ -49,7 +50,7 @@ public class AppDbContext : DbContext
              .OnDelete(DeleteBehavior.SetNull);
         });
 
-mb.Entity<DebtDocument>(e =>
+        mb.Entity<DebtDocument>(e =>
         {
             e.ToTable("debt_documents");
             e.Property(d => d.Id).HasColumnName("id");
@@ -77,6 +78,7 @@ mb.Entity<DebtDocument>(e =>
             e.Property(d => d.PqlnReceivedAt).HasColumnName("pqln_received_at");
             e.Property(d => d.SupPqlnApprovedAt).HasColumnName("sup_pqln_approved_at");
             e.Property(d => d.SupPqlnApproverId).HasColumnName("sup_pqln_approver_id");
+            e.Property(d => d.PqlnApprovedAt).HasColumnName("pqln_approved_at");
             e.Property(d => d.PdvReceiverId).HasColumnName("pdv_receiver_id");
             e.Property(d => d.PdvReceivedAt).HasColumnName("pdv_received_at");
             e.Property(d => d.EntryPostedAt).HasColumnName("entry_posted_at");
@@ -111,7 +113,7 @@ mb.Entity<DebtDocument>(e =>
             e.Property(d => d.PktRejectedByName).HasColumnName("pkt_rejected_by_name").HasMaxLength(100);
             e.HasOne(d => d.PdvFinalVerifier).WithMany()
              .HasForeignKey(d => d.PdvFinalVerifierId).OnDelete(DeleteBehavior.SetNull);
-             e.Property(d => d.PktReceiverId).HasColumnName("pkt_receiver_id");
+            e.Property(d => d.PktReceiverId).HasColumnName("pkt_receiver_id");
             e.Property(d => d.PktReceivedAt).HasColumnName("pkt_received_at");
             e.HasOne(d => d.PktReceiver).WithMany()
              .HasForeignKey(d => d.PktReceiverId).OnDelete(DeleteBehavior.SetNull);
@@ -199,7 +201,8 @@ mb.Entity<DebtDocument>(e =>
              .HasForeignKey(l => l.EditedByUserId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(l => l.DebtDocumentId);
         });
-            mb.Entity<WorkCalendarHoliday>(e =>
+
+        mb.Entity<WorkCalendarHoliday>(e =>
         {
             e.ToTable("work_calendar_holidays");
             e.Property(x => x.Id).HasColumnName("id");
@@ -224,6 +227,10 @@ mb.Entity<DebtDocument>(e =>
             e.Property(x => x.SlaPqlnDays).HasColumnName("sla_pqln_days");
             e.Property(x => x.SlaPdvDays).HasColumnName("sla_pdv_days");
             e.Property(x => x.DirectPdvTotalSlaDays).HasColumnName("direct_pdv_total_sla_days");
+            e.Property(x => x.SlaPkhToPqlnDays).HasColumnName("sla_pkh_to_pqln_days");
+            e.Property(x => x.SlaPkhToPdvDays).HasColumnName("sla_pkh_to_pdv_days");
+            e.Property(x => x.SlaPqlnToPdvDays).HasColumnName("sla_pqln_to_pdv_days");
+            e.Property(x => x.SlaPdvToPktDays).HasColumnName("sla_pdv_to_pkt_days");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
         });
 
@@ -234,7 +241,6 @@ mb.Entity<DebtDocument>(e =>
             e.Property(x => x.Year).HasColumnName("year");
             e.Property(x => x.Month).HasColumnName("month");
             e.Property(x => x.WorkingDaysInMonth).HasColumnName("working_days_in_month");
-            e.Property(x => x.CutoffDate).HasColumnName("cutoff_date");
             e.Property(x => x.Status).HasColumnName("status").HasMaxLength(20);
             e.Property(x => x.CalculatedAt).HasColumnName("calculated_at");
             e.Property(x => x.FinalizedAt).HasColumnName("finalized_at");
@@ -271,6 +277,16 @@ mb.Entity<DebtDocument>(e =>
              .HasForeignKey(x => x.KpiPeriodId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => x.KpiPeriodId);
         });
+        mb.Entity<SystemSetting>(e =>
+        {
+            e.ToTable("system_settings");
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasColumnName("setting_key").HasMaxLength(100);
+            e.Property(x => x.Value).HasColumnName("setting_value").HasMaxLength(500);
+            e.Property(x => x.Description).HasColumnName("description").HasMaxLength(500);
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Property(x => x.UpdatedByUserName).HasColumnName("updated_by_user_name").HasMaxLength(150);
+        });
         ConfigureSeedData(mb);
     }
 
@@ -280,6 +296,7 @@ mb.Entity<DebtDocument>(e =>
         var pqlnId = Guid.Parse("00000000-0000-0000-0000-000000000002");
         var pdvId = Guid.Parse("00000000-0000-0000-0000-000000000003");
         var epoch = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
         mb.Entity<KpiConfig>().HasData(new KpiConfig
         {
             Id = Guid.Parse("00000000-0000-0000-0000-000000000100"),
@@ -293,8 +310,13 @@ mb.Entity<DebtDocument>(e =>
             SlaPqlnDays = 3,
             SlaPdvDays = 3,
             DirectPdvTotalSlaDays = 9,
+            SlaPkhToPqlnDays = 6,
+            SlaPkhToPdvDays = 9,
+            SlaPqlnToPdvDays = 3,
+            SlaPdvToPktDays = 3,
             UpdatedAt = epoch
         });
+
         mb.Entity<Department>().HasData(
             new Department { Id = pkhId, Name = "Phòng Khách hàng", Code = "PKH", Description = "Tiếp nhận và khởi tạo hồ sơ văn bản nợ", SortOrder = 1, CreatedAt = epoch },
             new Department { Id = pqlnId, Name = "Phòng Quản lý nợ", Code = "PQLN", Description = "Thẩm định, tiếp nhận và kiểm soát chứng từ nợ", SortOrder = 2, CreatedAt = epoch },

@@ -10,7 +10,6 @@ public interface IWorkingCalendarService
 
     bool IsWorkingDay(DateOnly date, IReadOnlyDictionary<DateOnly, bool> overrides);
     List<DateOnly> GetWorkingDaysInMonth(int year, int month, IReadOnlyDictionary<DateOnly, bool> overrides);
-    DateOnly GetCutoffDate(int year, int month, int totalSlaDays, IReadOnlyDictionary<DateOnly, bool> overrides);
     DateOnly AddWorkingDays(DateOnly start, int workingDays, IReadOnlyDictionary<DateOnly, bool> overrides);
     int CountWorkingDaysBetween(DateOnly startExclusive, DateOnly endInclusive, IReadOnlyDictionary<DateOnly, bool> overrides);
 }
@@ -28,4 +27,12 @@ public interface IKpiCalculationService
 
     Task<KpiCumulativeReportDto> GetCumulativeReportAsync(int fromYear, int fromMonth, int toYear, int toMonth);
     Task<byte[]> ExportCumulativeExcelAsync(int fromYear, int fromMonth, int toYear, int toMonth);
+    byte[] ExportDepartmentDetailExcel(
+    string departmentCode,
+    string departmentName,
+    string periodLabel,
+    string summaryTimePhrase,
+    KpiConfigDto? config,
+    IReadOnlyList<(int Year, int Month, string Status, DepartmentKpiScoreDto Score)> monthlyScores,
+    IReadOnlyList<(int Year, int Month, KpiViolationItemDto Violation)> violations);
 }
