@@ -82,7 +82,7 @@ public class DebtWorkflowService(
         await audit.AddHistoryAsync(
             id, dept.Id, dept.Id,
             CirculationAction.PqlnReceived, DocumentStatus.PqlnReceived, u,
-            $"NV PQLN ({user.Name}) tiếp nhận thụ lý hồ sơ");
+            $"NV PQLN ({user.Name}) tiếp nhận xử lý hồ sơ");
     }
 
     public async Task PqlnSubmitSupAsync(Guid id, string? n, Guid u)
@@ -96,9 +96,9 @@ public class DebtWorkflowService(
         if (wf == WorkflowDirectPdv)
             throw new InvalidOperationException("Hồ sơ luồng chuyển thẳng PDV không đi qua PQLN.");
         if (d.Status is not (DocumentStatus.PqlnReceived or DocumentStatus.ReturnedToPqln))
-            throw new InvalidOperationException("Hồ sơ không ở trạng thái PQLN đang thụ lý.");
+            throw new InvalidOperationException("Hồ sơ không ở trạng thái PQLN đang xử lý.");
         if (d.PqlnReceiverId != u)
-            throw new UnauthorizedAccessException("Chỉ cán bộ PQLN đang thụ lý hồ sơ này mới được thực hiện.");
+            throw new UnauthorizedAccessException("Chỉ cán bộ PQLN đang xử lý hồ sơ này mới được thực hiện.");
 
         var pkh = await departments.GetByCodeAsync(WorkflowConstants.DeptPkh);
         var pqln = await departments.GetByCodeAsync(WorkflowConstants.DeptPqln);
@@ -208,7 +208,7 @@ public class DebtWorkflowService(
         await audit.AddHistoryAsync(
             id, dept.Id, dept.Id,
             CirculationAction.PdvReceived, DocumentStatus.PdvReceived, u,
-            $"NV PDV ({user.Name}) tiếp nhận thụ lý hồ sơ");
+            $"NV PDV ({user.Name}) tiếp nhận xử lý hồ sơ");
     }
 
     public async Task PdvPostEntryAsync(Guid id, string? n, Guid u)
@@ -221,9 +221,9 @@ public class DebtWorkflowService(
         if (NormalizeWorkflowType(d.WorkflowType) == WorkflowConstants.WorkflowPkhPqln)
             throw new InvalidOperationException("Hồ sơ luồng PKH → PQLN không đi qua PDV.");
         if (d.Status != DocumentStatus.PdvReceived)
-            throw new InvalidOperationException("Hồ sơ không ở trạng thái PDV đang thụ lý.");
+            throw new InvalidOperationException("Hồ sơ không ở trạng thái PDV đang xử lý.");
         if (d.PdvReceiverId != u)
-            throw new UnauthorizedAccessException("Chỉ cán bộ PDV đang thụ lý hồ sơ này mới được thực hiện.");
+            throw new UnauthorizedAccessException("Chỉ cán bộ PDV đang xử lý hồ sơ này mới được thực hiện.");
 
         var pkh = await departments.GetByCodeAsync(WorkflowConstants.DeptPkh);
         var pqln = await departments.GetByCodeAsync(WorkflowConstants.DeptPqln);

@@ -1429,14 +1429,14 @@
         "PkhPendingSup" => $"Đang chờ Lãnh đạo {OriginCode} (SUP {OriginCode}) phê duyệt",
         "ReturnedToPkh" => $"Hồ sơ đang bị trả về {OriginCode} để chỉnh sửa và gửi lại",
         "PqlnPendingReceive" => $"Đã duyệt {OriginCode} — Đang chờ cán bộ PQLN tiếp nhận",
-        "PqlnReceived" => $"Đang được {d.PqlnReceiverName ?? "cán bộ PQLN"} thụ lý",
+        "PqlnReceived" => $"Đang được {d.PqlnReceiverName ?? "cán bộ PQLN"} xử lý",
         "ReturnedToPqln" => $"Hồ sơ bị trả về PQLN để {d.PqlnReceiverName ?? "cán bộ PQLN"} xử lý lại",
         "PqlnPendingSup" => "Đang chờ Lãnh đạo PQLN (SUP PQLN) phê duyệt",
         "PqlnApproved" => "PQLN đã hoàn tất xử lý — Hồ sơ sẽ tự động hoàn tất khi đủ chứng từ nợ",
         "PdvPendingReceive" => d.WorkflowType == WorkflowDirectPdv
             ? $"Đã duyệt {OriginCode} — Đang chờ cán bộ PDV tiếp nhận"
             : "PQLN đã hoàn tất xử lý — Đang chờ cán bộ PDV tiếp nhận",
-        "PdvReceived" => $"Đang được {d.PdvReceiverName ?? "cán bộ PDV"} thụ lý & đi bút toán",
+        "PdvReceived" => $"Đang được {d.PdvReceiverName ?? "cán bộ PDV"} xử lý & đi bút toán",
         "PdvEntryPosted" => "Đã đi bút toán — Đang chờ Lãnh đạo PDV duyệt",
         "PdvEntryApproved" => "PDV đã đi bút toán — Hồ sơ sẽ tự động hoàn tất khi đủ chứng từ nợ",
         "PdvPendingTransferPkt" => $"Đã đủ chứng từ — Chờ {d.PdvFinalVerifierName ?? d.PdvReceiverName ?? "cán bộ PDV"} chuyển hồ sơ sang PKT",

@@ -282,9 +282,9 @@ public class DebtItemVerificationService(
             ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
 
         if (dept.Code == "PQLN" && d.PqlnReceiverId != u)
-            throw new UnauthorizedAccessException("Chỉ cán bộ PQLN đang thụ lý hồ sơ này mới được xác nhận.");
+            throw new UnauthorizedAccessException("Chỉ cán bộ PQLN đang xử lý hồ sơ này mới được xác nhận.");
         if (dept.Code == "PDV" && d.PdvReceiverId != u)
-            throw new UnauthorizedAccessException("Chỉ cán bộ PDV đang thụ lý hồ sơ này mới được xác nhận.");
+            throw new UnauthorizedAccessException("Chỉ cán bộ PDV đang xử lý hồ sơ này mới được xác nhận.");
 
         var pkh = await departments.GetByCodeAsync("PKH");
         var pqln = await departments.GetByCodeAsync("PQLN");
@@ -352,15 +352,15 @@ public class DebtItemVerificationService(
 
         var (user, dept) = await GetActorAsync(users, departments, userId);
         if (user.Role != "staff" || dept?.Code is not ("PQLN" or "PDV"))
-            throw new UnauthorizedAccessException("Chỉ cán bộ chuyên trách đang thụ lý hồ sơ mới được quyền từ chối chứng từ bổ sung.");
+            throw new UnauthorizedAccessException("Chỉ cán bộ chuyên trách đang xử lý hồ sơ mới được quyền từ chối chứng từ bổ sung.");
 
         var d = await docs.GetDetailByIdAsync(documentId)
             ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
 
         if (dept.Code == "PQLN" && d.PqlnReceiverId != userId)
-            throw new UnauthorizedAccessException("Chỉ cán bộ PQLN đang thụ lý hồ sơ mới được từ chối.");
+            throw new UnauthorizedAccessException("Chỉ cán bộ PQLN đang xử lý hồ sơ mới được từ chối.");
         if (dept.Code == "PDV" && d.PdvReceiverId != userId)
-            throw new UnauthorizedAccessException("Chỉ cán bộ PDV đang thụ lý hồ sơ mới được từ chối.");
+            throw new UnauthorizedAccessException("Chỉ cán bộ PDV đang xử lý hồ sơ mới được từ chối.");
 
         var item = d.DebtItems.FirstOrDefault(x => x.Id == itemId)
             ?? throw new InvalidOperationException("Không tìm thấy chứng từ nợ.");
