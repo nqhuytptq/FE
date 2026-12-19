@@ -195,6 +195,23 @@ public static class DebtUiHelpers
 
     public static bool IsActionRequiredForUser(DebtDocumentDto d, AppUserDto? user)
         => user != null && GetMyActionLabel(d, user.Id, user.DepartmentCode, user.Role) != null;
+        public static bool IsWaitingToClaimAction(string? actionLabel)
+        => actionLabel is "Tiếp nhận" or "Duyệt hồ sơ";
+
+    public static bool IsWaitingToClaimForUser(DebtDocumentDto d, Guid? userId, string? deptCode, string? role)
+        => IsWaitingToClaimAction(GetMyActionLabel(d, userId, deptCode, role));
+
+    public static bool IsWaitingToClaimForUser(DebtDocumentDto d, AppUserDto? user)
+        => user != null && IsWaitingToClaimForUser(d, user.Id, user.DepartmentCode, user.Role);
+
+    public static bool IsMyInProgressForUser(DebtDocumentDto d, Guid? userId, string? deptCode, string? role)
+    {
+        var label = GetMyActionLabel(d, userId, deptCode, role);
+        return label != null && !IsWaitingToClaimAction(label);
+    }
+
+    public static bool IsMyInProgressForUser(DebtDocumentDto d, AppUserDto? user)
+        => user != null && IsMyInProgressForUser(d, user.Id, user.DepartmentCode, user.Role);
 
     public static string FormatDate(string? isoDate)
     {

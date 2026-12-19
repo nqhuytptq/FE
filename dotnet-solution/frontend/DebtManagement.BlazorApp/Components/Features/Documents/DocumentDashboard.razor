@@ -117,13 +117,27 @@
             </div>
         </div>
 
-        <div class="vcb-tabs">
-            <button type="button" class="vcb-tab-btn @(QuickTab == "mine" ? "active" : "")"
-                    @onclick='() => SetFilterStateAsync("mine", "")'>
-                <span>Cần tôi xử lý</span>
-                @if (MyActionCount > 0)
+                <div class="vcb-tabs">
+            <button type="button" class="vcb-tab-btn @(QuickTab == "my_processing" ? "active" : "")"
+                    @onclick='() => SetFilterStateAsync("my_processing", "")'>
+                <span>Tôi đang xử lý</span>
+                @if (MyInProgressCount > 0)
                 {
-                    <span class="badge rounded-pill bg-danger" style="font-size: 11px;">@MyActionCount</span>
+                    <span class="badge rounded-pill bg-danger" style="font-size: 11px;">@MyInProgressCount</span>
+                }
+                else
+                {
+                    <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">0</span>
+                }
+            </button>
+
+            <button type="button" class="vcb-tab-btn @(QuickTab == "waiting_claim" ? "active" : "")"
+                    @onclick='() => SetFilterStateAsync("waiting_claim", "")'>
+                <span>@WaitingTabLabel</span>
+                @if (WaitingToClaimCount > 0)
+                {
+                    <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle"
+                          style="font-size: 11px;">@WaitingToClaimCount</span>
                 }
                 else
                 {
@@ -132,6 +146,7 @@
             </button>
 
             <button type="button" class="vcb-tab-btn @(QuickTab == "active" && string.IsNullOrEmpty(FilterStatus) ? "active" : "")"
+                    title="Tất cả hồ sơ chưa hoàn tất trong phạm vi được xem"
                     @onclick='() => SetFilterStateAsync("active", "")'>
                 <span>Đang xử lý</span>
                 <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">@ActiveDocsCount</span>
@@ -156,16 +171,45 @@
 @if (FilteredDocs.Count == 0)
 {
     <div class="vcb-surface p-5 text-center">
-        @if (QuickTab == "mine" && string.IsNullOrWhiteSpace(searchText) && string.IsNullOrEmpty(filterDept) && string.IsNullOrEmpty(filterWorkflowType))
+        @if (QuickTab == "my_processing" && string.IsNullOrWhiteSpace(searchText) && string.IsNullOrEmpty(filterDept) && string.IsNullOrEmpty(filterWorkflowType))
         {
             <div class="fw-semibold text-success mb-1" style="font-size: 15px;">
-                <i class="fa-solid fa-circle-check me-1"></i> Bạn đã hoàn thành tất cả hồ sơ cần xử lý!
+                <i class="fa-solid fa-circle-check me-1"></i> Bạn không còn hồ sơ nào đang xử lý!
             </div>
-            <div class="text-muted small mb-3">Hiện không có hồ sơ hay chứng từ nào đang chờ thao tác của bạn.</div>
-            <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3"
-                    @onclick='() => QuickTabChanged.InvokeAsync("active")'>
-                Xem hồ sơ đang theo dõi (@ActiveDocsCount)
-            </button>
+            <div class="text-muted small mb-3">Tất cả hồ sơ bạn đã tiếp nhận hoặc cần bổ sung đều đã hoàn tất.</div>
+            <div class="d-flex justify-content-center gap-2">
+                @if (WaitingToClaimCount > 0)
+                {
+                    <button type="button" class="btn btn-sm btn-warning rounded-pill px-3 fw-semibold"
+                            @onclick='() => SetFilterStateAsync("waiting_claim", "")'>
+                        Xem @WaitingTabLabel (@WaitingToClaimCount)
+                    </button>
+                }
+                <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3"
+                        @onclick='() => SetFilterStateAsync("active", "")'>
+                    Xem đang xử lý (@ActiveDocsCount)
+                </button>
+            </div>
+        }
+        else if (QuickTab == "waiting_claim" && string.IsNullOrWhiteSpace(searchText) && string.IsNullOrEmpty(filterDept) && string.IsNullOrEmpty(filterWorkflowType))
+        {
+            <div class="fw-semibold text-success mb-1" style="font-size: 15px;">
+                <i class="fa-solid fa-circle-check me-1"></i> Hiện không có hồ sơ nào @(ViewerRole == RoleManager ? "chờ bạn duyệt" : "đang chờ tiếp nhận")!
+            </div>
+            <div class="text-muted small mb-3">Bạn có thể chuyển sang xem các hồ sơ đang xử lý.</div>
+            <div class="d-flex justify-content-center gap-2">
+                @if (MyInProgressCount > 0)
+                {
+                    <button type="button" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold"
+                            @onclick='() => SetFilterStateAsync("my_processing", "")'>
+                        Xem Tôi đang xử lý (@MyInProgressCount)
+                    </button>
+                }
+                <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3"
+                        @onclick='() => SetFilterStateAsync("active", "")'>
+                    Xem đang xử lý (@ActiveDocsCount)
+                </button>
+            </div>
         }
         else
         {
@@ -185,6 +229,11 @@ else
     var indTotalPages = Math.Max(1, (int)Math.Ceiling((double)individualDocs.Count / individualPageSize));
     var safeIndPage = Math.Min(Math.Max(1, individualDocPage), indTotalPages);
     var pagedIndDocs = individualDocs.Skip((safeIndPage - 1) * individualPageSize).Take(individualPageSize).ToList();
+        var cInProgress = companyDocs.Count(IsInProgressForMe);
+    var cWaiting = companyDocs.Count(IsWaitingClaimForMe);
+    var iInProgress = individualDocs.Count(IsInProgressForMe);
+    var iWaiting = individualDocs.Count(IsWaitingClaimForMe);
+
 
     @* PHẦN 1: KHÁCH HÀNG CÔNG TY *@
     <div class="vcb-surface mb-4">
@@ -194,12 +243,24 @@ else
                 <span class="fw-bold text-dark" style="font-size: 14.5px;">Khách hàng Công ty</span>
                 <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle">@companyDocs.Count</span>
             </div>
-            @if (companyDocs.Any(IsForMe))
+                        @if (cInProgress > 0 || cWaiting > 0)
             {
-                <span class="badge rounded-pill bg-danger-subtle text-danger" style="font-size: 11.5px;">
-                    @companyDocs.Count(IsForMe) cần xử lý
-                </span>
+                <div class="d-flex align-items-center gap-1">
+                    @if (cInProgress > 0)
+                    {
+                        <span class="badge rounded-pill bg-danger-subtle text-danger-emphasis" style="font-size: 11.5px;">
+                            @cInProgress đang xử lý
+                        </span>
+                    }
+                    @if (cWaiting > 0)
+                    {
+                        <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis" style="font-size: 11.5px;">
+                            @cWaiting @(ViewerRole == RoleManager ? "chờ duyệt" : "chờ nhận")
+                        </span>
+                    }
+                </div>
             }
+
         </div>
 
         @if (companyDocs.Count == 0)
@@ -272,12 +333,24 @@ else
                 <span class="fw-bold text-dark" style="font-size: 14.5px;">Khách hàng Cá nhân</span>
                 <span class="badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle">@individualDocs.Count</span>
             </div>
-            @if (individualDocs.Any(IsForMe))
+                        @if (iInProgress > 0 || iWaiting > 0)
             {
-                <span class="badge rounded-pill bg-danger-subtle text-danger" style="font-size: 11.5px;">
-                    @individualDocs.Count(IsForMe) cần xử lý
-                </span>
+                <div class="d-flex align-items-center gap-1">
+                    @if (iInProgress > 0)
+                    {
+                        <span class="badge rounded-pill bg-danger-subtle text-danger-emphasis" style="font-size: 11.5px;">
+                            @iInProgress đang xử lý
+                        </span>
+                    }
+                    @if (iWaiting > 0)
+                    {
+                        <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis" style="font-size: 11.5px;">
+                            @iWaiting @(ViewerRole == RoleManager ? "chờ duyệt" : "chờ nhận")
+                        </span>
+                    }
+                </div>
             }
+
         </div>
 
         @if (individualDocs.Count == 0)
@@ -347,7 +420,18 @@ else
     [Parameter] public List<DebtDocumentDto> Docs { get; set; } = new();
     [Parameter] public bool ShowCreateModal { get; set; }
     [Parameter] public EventCallback<bool> ShowCreateModalChanged { get; set; }
-    [Parameter] public string QuickTab { get; set; } = "mine";
+    [Parameter] public string QuickTab { get; set; } = "my_processing";
+    string _lastQuickTab = "";
+
+    protected override void OnParametersSet()
+    {
+        if (_lastQuickTab != QuickTab)
+        {
+            companyDocPage = 1;
+            individualDocPage = 1;
+            _lastQuickTab = QuickTab;
+        }
+    }
     [Parameter] public EventCallback<string> QuickTabChanged { get; set; }
     [Parameter] public string FilterStatus { get; set; } = "";
     [Parameter] public EventCallback<string> FilterStatusChanged { get; set; }
@@ -372,15 +456,26 @@ else
     string? MyActionText(DebtDocumentDto d)
         => GetMyActionLabel(d, Session.CurrentUser?.Id, ViewerDept, ViewerRole);
 
-    bool IsForMe(DebtDocumentDto d) => MyActionText(d) != null;
-    int MyActionCount => Docs.Count(IsForMe);
+    bool IsInProgressForMe(DebtDocumentDto d)
+    {
+        var label = MyActionText(d);
+        return label != null && !IsWaitingToClaimAction(label);
+    }    
+    bool IsWaitingClaimForMe(DebtDocumentDto d)
+        => IsWaitingToClaimAction(MyActionText(d));
+
+    int MyInProgressCount => Docs.Count(IsInProgressForMe);
+    int WaitingToClaimCount => Docs.Count(IsWaitingClaimForMe);
+    string WaitingTabLabel => ViewerRole == RoleManager ? "Chờ tôi duyệt" : "Chờ tiếp nhận";
 
     List<DebtDocumentDto> FilteredDocs => Docs
         .Where(d =>
         {
             var effStatus = EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole);
 
-            if (QuickTab == "mine" && !IsForMe(d)) return false;
+            if (QuickTab == "my_processing" && !IsInProgressForMe(d)) return false;
+            if (QuickTab == "waiting_claim" && !IsWaitingClaimForMe(d)) return false;
+
             if (QuickTab == "active" && effStatus == "Completed") return false;
             if (QuickTab == "completed" && effStatus != "Completed") return false;
 
@@ -416,7 +511,8 @@ else
             }
             return true;
         })
-        .OrderByDescending(IsForMe)
+        .OrderByDescending(IsInProgressForMe)
+        .ThenByDescending(IsWaitingClaimForMe)
         .ThenByDescending(d => d.UpdatedAt)
         .ToList();
 
@@ -482,13 +578,16 @@ else
                 @foreach (var d in docList)
                 {
                     var actionLabel = MyActionText(d);
-                    var isMyTurn = actionLabel != null;
+                                        var isInProgress = IsInProgressForMe(d);
+                    var isWaitingClaim = IsWaitingClaimForMe(d);
                     var effStatus = EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole);
                     var isReturned = effStatus is "ReturnedToPkh" or "ReturnedToPqln" or "PktRejected";
                     var effDeptCode = (!CanSeePkt && IsPktTransitionStatus(d.Status)) ? DeptPdv : d.CurrentDepartmentCode;
                     var pct = d.TotalDebtItems == 0 ? 100 : (int)Math.Round(100.0 * d.SupplementedDebtItems / d.TotalDebtItems);
 
-                    <tr class="@(isMyTurn ? "vcb-row-action" : "")" style="cursor: pointer;" @onclick="() => OnSelectDocument.InvokeAsync(d.Id)">
+                    <tr class="@(isInProgress ? "vcb-row-action" : isWaitingClaim ? "vcb-row-waiting" : "")" style="cursor: pointer;" 
+                    @onclick="() => OnSelectDocument.InvokeAsync(d.Id)">
+
                         <td>
                             <div class="d-flex flex-wrap align-items-center gap-2">
                                 <span class="fw-semibold text-muted" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;">
@@ -610,10 +709,16 @@ else
                             <div class="text-muted mt-1">CN: @FormatVnTime(d.UpdatedAt)</div>
                         </td>
 
-                        <td class="text-end">
-                            @if (isMyTurn)
+                                                <td class="text-end">
+                            @if (isInProgress)
                             {
                                 <span class="badge rounded-pill px-3 py-2 text-white" style="background: #0a7a42; font-size: 12px;">
+                                    @actionLabel →
+                                </span>
+                            }
+                            else if (isWaitingClaim)
+                            {
+                                <span class="badge rounded-pill px-3 py-2 text-white" style="background: #d97706; font-size: 12px;">
                                     @actionLabel →
                                 </span>
                             }
@@ -622,6 +727,7 @@ else
                                 <span class="text-success fw-semibold small">Xem ›</span>
                             }
                         </td>
+
                     </tr>
                 }
             </tbody>

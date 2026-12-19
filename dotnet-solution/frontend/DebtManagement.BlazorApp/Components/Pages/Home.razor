@@ -24,12 +24,15 @@ else if (!Session.IsAuthenticated)
 }
 else
 {
-    <TopBar PageTitleText="Hồ sơ văn bản nợ"
+        <TopBar PageTitleText="Hồ sơ văn bản nợ"
             IsDocumentDashboard="true"
-            MyActionCount="MyActionCount"
+            MyInProgressCount="MyInProgressCount"
+            WaitingToClaimCount="WaitingToClaimCount"
             OnToggleCreateModal="() => showCreateModal = !showCreateModal"
-            OnSelectMyActions='() => { quickTab = "mine"; filterStatus = ""; }'
+            OnSelectMyInProgress='() => { quickTab = "my_processing"; filterStatus = ""; }'
+            OnSelectWaitingClaim='() => { quickTab = "waiting_claim"; filterStatus = ""; }'
             OnLogout="LogoutAsync" />
+
 
     <DocumentDashboard Docs="docs"
                        @bind-ShowCreateModal="showCreateModal"
@@ -45,13 +48,14 @@ else
 
 @code {
     bool showCreateModal;
+    bool _tabInitialized;
     string filterStatus = "";
-    string quickTab = "mine";
+    string quickTab = "my_processing";
     List<DebtDocumentDto> docs = new();
     Guid? selectedDocId;
 
-    int MyActionCount => docs.Count(d =>
-        IsActionRequiredForUser(d, Session.CurrentUser?.Id, Session.CurrentUser?.DepartmentCode, Session.CurrentUser?.Role));
+    int MyInProgressCount => docs.Count(d => IsMyInProgressForUser(d, Session.CurrentUser));
+    int WaitingToClaimCount => docs.Count(d => IsWaitingToClaimForUser(d, Session.CurrentUser));
 
     protected override async Task OnInitializedAsync()
     {
@@ -64,9 +68,21 @@ else
     {
         if (Session.CurrentUser != null)
         {
-            if (Session.CurrentUser.Role == RoleAdmin)
-                quickTab = "all";
             docs = (await DocService.GetAllAsync(null, null, null, Session.CurrentUser.Id)).ToList();
+
+            if (!_tabInitialized)
+            {
+                if (Session.CurrentUser.Role == RoleAdmin)
+                    quickTab = "all";
+                else if (MyInProgressCount > 0)
+                    quickTab = "my_processing";
+                else if (WaitingToClaimCount > 0)
+                    quickTab = "waiting_claim";
+                else
+                    quickTab = "my_processing";
+
+                _tabInitialized = true;
+            }
         }
     }
 
@@ -75,6 +91,8 @@ else
         await Session.LogoutAsync();
         docs.Clear();
         selectedDocId = null;
+        _tabInitialized = false;
+        quickTab = "my_processing";
         Nav.NavigateTo("/", replace: true);
     }
 }

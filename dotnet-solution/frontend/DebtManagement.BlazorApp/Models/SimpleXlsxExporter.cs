@@ -54,7 +54,18 @@ public enum XlsxStyle
     RowRedForcedTextLeft = 45,
     RowBlueForcedTextLeft = 46,
     RowGreenForcedTextLeft = 47,
-    KpiNeutralText = 48
+    KpiNeutralText = 48,
+    DateCenter = 49,
+    ZebraDateCenter = 50,
+    RowRedDateCenter = 51,
+    RowBlueDateCenter = 52,
+    RowGreenDateCenter = 53,
+    DateTimeCenter = 54,
+    ZebraDateTimeCenter = 55,
+    RowRedDateTimeCenter = 56,
+    RowBlueDateTimeCenter = 57,
+    RowGreenDateTimeCenter = 58,
+    MetaDateTime = 59
 }
 
 public sealed class XlsxCell
@@ -134,6 +145,91 @@ public sealed class XlsxSheet
             Merges.Add($"{ColLetter(valStart)}{row.RowIndex}:{ColLetter(totalCols)}{row.RowIndex}");
     }
 
+    public void AddMetaDateTimeRow(string label, DateTime value, int totalCols, int labelSpan = 2, bool convertUtcToVn = false)
+    {
+        var row = NextRow(20);
+        row.Cells.Add(Text(1, label, XlsxStyle.MetaLabel));
+        for (var c = 2; c <= labelSpan; c++)
+            row.Cells.Add(Text(c, string.Empty, XlsxStyle.MetaLabel));
+        if (labelSpan > 1)
+            Merges.Add($"A{row.RowIndex}:{ColLetter(labelSpan)}{row.RowIndex}");
+
+        var valStart = labelSpan + 1;
+        row.Cells.Add(DateTimeCell(valStart, value, XlsxStyle.MetaDateTime, XlsxStyle.MetaValue, convertUtcToVn: convertUtcToVn));
+        for (var c = valStart + 1; c <= totalCols; c++)
+            row.Cells.Add(Text(c, string.Empty, XlsxStyle.MetaDateTime));
+        if (totalCols > valStart)
+            Merges.Add($"{ColLetter(valStart)}{row.RowIndex}:{ColLetter(totalCols)}{row.RowIndex}");
+    }
+
+    public static DateTime ToVnDateTime(DateTime utc)
+    {
+        var vn = utc.Kind == DateTimeKind.Local
+            ? utc.ToUniversalTime().AddHours(7)
+            : utc.AddHours(7);
+        return DateTime.SpecifyKind(vn, DateTimeKind.Unspecified);
+    }
+
+    static bool TryToExcelSerial(DateTime dt, out double serial)
+    {
+        // Hệ ngày 1900 của Excel khớp DateTime.ToOADate() với mọi mốc >= 01/03/1900
+        var clean = DateTime.SpecifyKind(dt, DateTimeKind.Unspecified);
+        if (clean < new DateTime(1900, 3, 1))
+        {
+            serial = 0;
+            return false;
+        }
+        serial = clean.ToOADate();
+        return true;
+    }
+
+    public static XlsxCell Date(int col, string? rawDate, XlsxStyle dateStyle, XlsxStyle fallbackTextStyle, string fallbackText = "")
+    {
+        if (string.IsNullOrWhiteSpace(rawDate))
+            return Text(col, fallbackText, fallbackTextStyle);
+
+        var trimmed = rawDate.Trim();
+        if (DateOnly.TryParseExact(
+                trimmed,
+                ["yyyy-MM-dd", "dd/MM/yyyy", "d/M/yyyy", "yyyy/MM/dd"],
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var dOnly))
+        {
+            var dt = dOnly.ToDateTime(TimeOnly.MinValue);
+            return TryToExcelSerial(dt, out var serial)
+                ? Number(col, serial, dateStyle)
+                : Text(col, dOnly.ToString("dd/MM/yyyy"), fallbackTextStyle);
+        }
+
+        if (DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedDt))
+        {
+            var vnDt = parsedDt.Kind == DateTimeKind.Unspecified ? parsedDt : ToVnDateTime(parsedDt);
+            return TryToExcelSerial(vnDt.Date, out var serial)
+                ? Number(col, serial, dateStyle)
+                : Text(col, vnDt.ToString("dd/MM/yyyy"), fallbackTextStyle);
+        }
+
+        return Text(col, trimmed, fallbackTextStyle);
+    }
+
+    public static XlsxCell DateTimeCell(
+        int col,
+        DateTime? value,
+        XlsxStyle dateTimeStyle,
+        XlsxStyle fallbackTextStyle,
+        string fallbackText = "",
+        bool convertUtcToVn = true)
+    {
+        if (!value.HasValue)
+            return Text(col, fallbackText, fallbackTextStyle);
+
+        var dt = convertUtcToVn ? ToVnDateTime(value.Value) : value.Value;
+        return TryToExcelSerial(dt, out var serial)
+            ? Number(col, serial, dateTimeStyle)
+            : Text(col, dt.ToString("dd/MM/yyyy HH:mm"), fallbackTextStyle);
+    }
+
     public void AddHeaderRow(XlsxStyle style, double height, params string[] headers)
     {
         var row = NextRow(height);
@@ -143,7 +239,7 @@ public sealed class XlsxSheet
 
     public void SetAutoFilter(int headerRow, int lastDataRow, int colCount)
     {
-        if (lastDataRow >= headerRow)
+        if (headerRow >= 1 && colCount >= 1 && lastDataRow >= headerRow)
             AutoFilterRef = $"A{headerRow}:{ColLetter(colCount)}{lastDataRow}";
     }
 
@@ -214,8 +310,8 @@ public static class SimpleXlsxExporter
             var raw = string.IsNullOrWhiteSpace(sheets[i].Name) ? $"Sheet{i + 1}" : sheets[i].Name.Trim();
             foreach (var ch in invalid)
                 raw = raw.Replace(ch, '-');
-            raw = raw.Trim('\'');
-            if (raw.Length > 31) raw = raw[..31].Trim();
+            raw = raw.Trim('\'').Trim();
+            if (raw.Length > 31) raw = raw[..31].TrimEnd('\'').Trim();
             if (string.IsNullOrWhiteSpace(raw)) raw = $"Sheet{i + 1}";
 
             var candidate = raw;
@@ -224,11 +320,31 @@ public static class SimpleXlsxExporter
             {
                 var tag = $" ({suffix++})";
                 var maxBase = Math.Max(1, 31 - tag.Length);
-                candidate = (raw.Length > maxBase ? raw[..maxBase] : raw) + tag;
+                var trimmed = raw.Length > maxBase ? raw[..maxBase].TrimEnd('\'').Trim() : raw;
+                if (string.IsNullOrWhiteSpace(trimmed)) trimmed = "Sheet";
+                candidate = trimmed + tag;
             }
             result[i] = candidate;
         }
         return result;
+    }
+
+    static string NormalizeTabColor(string? rgb)
+    {
+        var cleaned = (rgb ?? string.Empty).Trim().TrimStart('#').ToUpperInvariant();
+        if (cleaned.Length == 6 && cleaned.All(Uri.IsHexDigit))
+            return "FF" + cleaned;
+        if (cleaned.Length == 8 && cleaned.All(Uri.IsHexDigit))
+            return cleaned;
+        return "FF0A7A42";
+    }
+
+    static string FormatFiniteNumber(double? value, CultureInfo inv)
+    {
+        var raw = value ?? 0;
+        if (!double.IsFinite(raw) || raw == 0)
+            return "0";
+        return raw.ToString("G17", inv);
     }
 
     static string BuildContentTypes(int sheetCount)
@@ -280,13 +396,18 @@ public static class SimpleXlsxExporter
         sb.Append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""");
 
         // 1. sheetPr
-        sb.Append($"""<sheetPr><tabColor rgb="{XmlEsc(sheet.TabColorRgb)}"/><pageSetUpPr fitToPage="1"/></sheetPr>""");
+        sb.Append($"""<sheetPr><tabColor rgb="{NormalizeTabColor(sheet.TabColorRgb)}"/><pageSetUpPr fitToPage="1"/></sheetPr>""");
 
         // 2. sheetViews (Freeze Panes)
         if (sheet.FreezeRows > 0)
-            sb.Append($"""<sheetViews><sheetView workbookViewId="0"><pane ySplit="{sheet.FreezeRows}" topLeftCell="A{sheet.FreezeRows + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""");
+        {
+            var topLeft = $"A{sheet.FreezeRows + 1}";
+            sb.Append($"""<sheetViews><sheetView workbookViewId="0"><pane ySplit="{sheet.FreezeRows}" topLeftCell="{topLeft}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="{topLeft}" sqref="{topLeft}"/></sheetView></sheetViews>""");
+        }
         else
+        {
             sb.Append("""<sheetViews><sheetView workbookViewId="0"/></sheetViews>""");
+        }
 
         // 3. cols
         if (sheet.ColumnWidths.Count > 0)
@@ -302,15 +423,16 @@ public static class SimpleXlsxExporter
         foreach (var row in sheet.Rows)
         {
             sb.Append($"""<row r="{row.RowIndex}" ht="{row.Height.ToString("0.##", inv)}" customHeight="1">""");
-            foreach (var c in row.Cells)
+            foreach (var c in row.Cells.OrderBy(x => x.Col))
             {
                 var cellRef = $"{XlsxSheet.ColLetter(c.Col)}{row.RowIndex}";
                 var styleId = (int)c.Style;
 
                 if (!string.IsNullOrEmpty(c.Formula))
                 {
-                    var cached = (c.NumericValue ?? 0).ToString("G17", inv);
-                    sb.Append($"""<c r="{cellRef}" s="{styleId}"><f>{XmlEsc(c.Formula)}</f><v>{cached}</v></c>""");
+                    var formula = c.Formula.TrimStart('=');
+                    var cached = FormatFiniteNumber(c.NumericValue, inv);
+                    sb.Append($"""<c r="{cellRef}" s="{styleId}"><f>{XmlEsc(formula)}</f><v>{cached}</v></c>""");
                 }
                 else if (c.IsText)
                 {
@@ -322,7 +444,7 @@ public static class SimpleXlsxExporter
                 }
                 else
                 {
-                    var num = (c.NumericValue ?? 0).ToString("G17", inv);
+                    var num = FormatFiniteNumber(c.NumericValue, inv);
                     sb.Append($"""<c r="{cellRef}" s="{styleId}"><v>{num}</v></c>""");
                 }
             }
@@ -353,13 +475,27 @@ public static class SimpleXlsxExporter
     static string SanitizeXmlText(string? s)
     {
         if (string.IsNullOrEmpty(s)) return string.Empty;
-        var sb = new StringBuilder(s.Length);
-        foreach (var ch in s)
+        var normalized = s.Replace("\r\n", "\n").Replace('\r', '\n');
+        var sb = new StringBuilder(normalized.Length);
+        for (var i = 0; i < normalized.Length; i++)
         {
-            if (ch == '\t' || ch == '\n' || ch == '\r' || ch >= 0x20)
+            var ch = normalized[i];
+            if (char.IsHighSurrogate(ch))
+            {
+                if (i + 1 < normalized.Length && char.IsLowSurrogate(normalized[i + 1]))
+                {
+                    sb.Append(ch);
+                    sb.Append(normalized[++i]);
+                }
+                continue;
+            }
+            if (char.IsLowSurrogate(ch))
+                continue;
+
+            if (ch is '\t' or '\n' || (ch >= 0x20 && ch <= 0xD7FF) || (ch >= 0xE000 && ch <= 0xFFFD))
                 sb.Append(ch);
         }
-        return sb.ToString().Replace("\r\n", "\n").Replace('\r', '\n');
+        return sb.ToString();
     }
 
     static string XmlEsc(string s)
@@ -375,10 +511,12 @@ public static class SimpleXlsxExporter
     static string BuildStylesXml() => """
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <numFmts count="3">
+  <numFmts count="5">
     <numFmt numFmtId="164" formatCode="#,##0"/>
     <numFmt numFmtId="165" formatCode="0.0%"/>
     <numFmt numFmtId="166" formatCode="@"/>
+    <numFmt numFmtId="167" formatCode="dd/mm/yyyy"/>
+    <numFmt numFmtId="168" formatCode="dd/mm/yyyy hh:mm"/>
   </numFmts>
   <fonts count="15">
     <font><sz val="10"/><color rgb="FF111827"/><name val="Calibri"/></font>
@@ -400,24 +538,24 @@ public static class SimpleXlsxExporter
   <fills count="20">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF0A7A42"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFD1FAE5"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF0F5132"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF1D63D0"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFFEE2E2"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFDBEAFE"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFDCFCE7"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFEAF5EE"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFFEF2F2"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFE6F7ED"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF0FDF4"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF334155"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF0A7A42"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFD1FAE5"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF0F5132"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF1D63D0"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFEE2E2"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFDBEAFE"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFDCFCE7"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFEAF5EE"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFEF2F2"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE6F7ED"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF0FDF4"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF334155"/><bgColor indexed="64"/></patternFill></fill>
   </fills>
   <borders count="4">
     <border><left/><right/><top/><bottom/><diagonal/></border>
@@ -446,7 +584,7 @@ public static class SimpleXlsxExporter
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="49">
+  <cellXfs count="60">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
     <xf numFmtId="0" fontId="1" fillId="8" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
@@ -496,6 +634,17 @@ public static class SimpleXlsxExporter
     <xf numFmtId="166" fontId="0" fillId="16" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
     <xf numFmtId="166" fontId="0" fillId="18" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
     <xf numFmtId="166" fontId="11" fillId="14" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="167" fontId="0" fillId="5" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="167" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="167" fontId="0" fillId="15" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="167" fontId="0" fillId="16" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="167" fontId="0" fillId="18" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="168" fontId="0" fillId="5" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="168" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="168" fontId="0" fillId="15" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="168" fontId="0" fillId="16" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="168" fontId="0" fillId="18" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="168" fontId="0" fillId="5" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
   </cellXfs>
   <cellStyles count="1">
     <cellStyle name="Normal" xfId="0" builtinId="0"/>

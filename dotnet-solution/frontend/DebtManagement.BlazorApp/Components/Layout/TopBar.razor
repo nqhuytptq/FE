@@ -22,16 +22,69 @@
                 + Tạo hồ sơ mới
             </button>
         }
-
-        @if (IsDocumentDashboard && MyActionCount > 0)
+        @if (IsDocumentDashboard && TotalActionCount > 0)
         {
-            <button type="button"
-                    class="btn btn-sm rounded-pill px-3 fw-semibold"
-                    style="height: 36px; background: #fff4e5; color: #b86600; border: 1px solid #ffd8a8; font-size: 12.5px;"
-                    @onclick="() => OnSelectMyActions.InvokeAsync()">
-                <i class="fa-solid fa-bell me-1"></i> @MyActionCount việc cần xử lý
-            </button>
+            <div class="vcb-action-popover-wrap">
+                @if (showActionMenu)
+                {
+                    <div class="vcb-popover-backdrop" @onclick="() => showActionMenu = false"></div>
+                }
+
+                <button type="button"
+                        class="btn btn-sm rounded-pill px-3 fw-semibold vcb-action-bell-btn"
+                        style="height: 36px; background: #fff4e5; color: #b86600; border: 1px solid #ffd8a8; font-size: 12.5px;"
+                        @onclick="() => showActionMenu = !showActionMenu">
+                    <i class="fa-solid fa-bell me-1"></i>
+                    <span>@TotalActionCount việc cần xử lý</span>
+                    <i class="fa-solid fa-chevron-down ms-2" style="font-size: 10px; opacity: 0.75;"></i>
+                </button>
+
+                @if (showActionMenu)
+                {
+                    <div class="vcb-action-popover">
+                        <div class="vcb-action-popover-header">
+                            <span class="fw-bold text-dark" style="font-size: 13px;">Phân loại việc cần xử lý</span>
+                            <span class="badge rounded-pill bg-light text-dark border" style="font-size: 11px;">
+                                @TotalActionCount hồ sơ
+                            </span>
+                        </div>
+
+                        <button type="button" class="vcb-action-popover-item" @onclick="SelectMyInProgressAsync">
+                            <span class="vcb-popover-ico" style="background: #fee2e2; color: #b91c1c;">
+                                <i class="fa-solid fa-user-check"></i>
+                            </span>
+                            <div class="flex-grow-1 text-start lh-sm">
+                                <div class="fw-semibold text-dark" style="font-size: 13px;">Tôi đang xử lý</div>
+                                <div class="text-muted mt-1" style="font-size: 11.5px;">Đã tiếp nhận, nợ CT hoặc bị trả lại</div>
+                            </div>
+                            <span class="badge rounded-pill @(MyInProgressCount > 0 ? "bg-danger" : "bg-secondary-subtle text-dark")"
+                                  style="font-size: 11.5px;">
+                                @MyInProgressCount
+                            </span>
+                        </button>
+
+                        <button type="button" class="vcb-action-popover-item" @onclick="SelectWaitingClaimAsync">
+                            <span class="vcb-popover-ico" style="background: #fef3c7; color: #b45309;">
+                                <i class="fa-solid fa-inbox"></i>
+                            </span>
+                            <div class="flex-grow-1 text-start lh-sm">
+                                <div class="fw-semibold text-dark" style="font-size: 13px;">
+                                    @(IsManager ? "Chờ tôi duyệt" : "Chờ tiếp nhận")
+                                </div>
+                                <div class="text-muted mt-1" style="font-size: 11.5px;">
+                                    @(IsManager ? "Hồ sơ phòng tạo chờ SUP duyệt" : "Đang chờ cán bộ trong phòng nhận")
+                                </div>
+                            </div>
+                            <span class="badge rounded-pill @(WaitingToClaimCount > 0 ? "bg-warning-subtle text-warning-emphasis border border-warning-subtle" : "bg-secondary-subtle text-dark")"
+                                  style="font-size: 11.5px;">
+                                @WaitingToClaimCount
+                            </span>
+                        </button>
+                    </div>
+                }
+            </div>
         }
+
 
         <div class="vcb-user-chip">
             <div class="vcb-avatar">@GetInitials(Session.CurrentUser?.Name)</div>
@@ -58,8 +111,26 @@
 @code {
     [Parameter] public string PageTitleText { get; set; } = "Hồ sơ văn bản nợ";
     [Parameter] public bool IsDocumentDashboard { get; set; } = true;
-    [Parameter] public int MyActionCount { get; set; }
+    [Parameter] public int MyInProgressCount { get; set; }
+    [Parameter] public int WaitingToClaimCount { get; set; }
     [Parameter] public EventCallback OnToggleCreateModal { get; set; }
-    [Parameter] public EventCallback OnSelectMyActions { get; set; }
+    [Parameter] public EventCallback OnSelectMyInProgress { get; set; }
+    [Parameter] public EventCallback OnSelectWaitingClaim { get; set; }
     [Parameter] public EventCallback OnLogout { get; set; }
+
+    bool showActionMenu;
+    int TotalActionCount => MyInProgressCount + WaitingToClaimCount;
+    bool IsManager => Session.CurrentUser?.Role == RoleManager;
+
+    async Task SelectMyInProgressAsync()
+    {
+        showActionMenu = false;
+        await OnSelectMyInProgress.InvokeAsync();
+    }
+
+    async Task SelectWaitingClaimAsync()
+    {
+        showActionMenu = false;
+        await OnSelectWaitingClaim.InvokeAsync();
+    }
 }

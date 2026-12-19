@@ -21,6 +21,9 @@ public class KpiCalculationService(
         (WorkflowConstants.DeptPqln, "Phòng Quản lý nợ"),
         (WorkflowConstants.DeptPdv, "Phòng Dịch vụ khách hàng")
     ];
+
+    private static decimal NegatePenalty(decimal value) => value == 0m ? 0m : -value;
+
     public byte[] ExportDepartmentDetailExcel(
         string departmentCode,
         string departmentName,
@@ -53,13 +56,21 @@ public class KpiCalculationService(
         // =========================================================
         // SHEET 1: TỔNG HỢP ĐIỂM TRỪ KPI CỦA PHÒNG
         // =========================================================
-        var summaryRows = new List<string[]>
+        var summaryRows = new List<XlsxCell[]>
         {
-            new[] { $"BẢNG KÊ CHI TIẾT TÍNH ĐIỂM TRỪ KPI - {departmentName.ToUpper()} ({departmentCode})" },
-            new[] { $"Kỳ đánh giá: {periodLabel}" },
-            Array.Empty<string>(),
-            new[] { "1. SỐ ĐIỂM TRỪ THEO SỐ LƯỢNG CHỨNG TỪ NỢ" },
-            new[] { "Kỳ tháng", "Số ngày làm việc", "Số ngày phát sinh nợ", "Các ngày phát sinh nợ cụ thể", "Công thức áp dụng", "Điểm trừ" }
+            new[] { XlsxCell.Text($"BẢNG KÊ CHI TIẾT TÍNH ĐIỂM TRỪ KPI - {departmentName.ToUpperInvariant()} ({departmentCode})", XlsxCellStyle.Section) },
+            new[] { XlsxCell.Text($"Kỳ đánh giá: {periodLabel}", XlsxCellStyle.MetaValue) },
+            Array.Empty<XlsxCell>(),
+            new[] { XlsxCell.Text("1. SỐ ĐIỂM TRỪ THEO SỐ LƯỢNG CHỨNG TỪ NỢ", XlsxCellStyle.Section) },
+            new[]
+            {
+                XlsxCell.Text("Kỳ tháng", XlsxCellStyle.Header),
+                XlsxCell.Text("Số ngày làm việc", XlsxCellStyle.Header),
+                XlsxCell.Text("Số ngày phát sinh nợ", XlsxCellStyle.Header),
+                XlsxCell.Text("Các ngày phát sinh nợ cụ thể", XlsxCellStyle.Header),
+                XlsxCell.Text("Công thức áp dụng", XlsxCellStyle.Header),
+                XlsxCell.Text("Điểm trừ", XlsxCellStyle.Header)
+            }
         };
 
         foreach (var m in monthlyScores)
@@ -77,12 +88,12 @@ public class KpiCalculationService(
 
             summaryRows.Add(
             [
-                $"Tháng {m.Month:D2}/{m.Year} ({statusLabel})",
-                m.Score.WorkingDaysInMonth.ToString(),
-                m.Score.DistinctLateDays.ToString(),
-                lateDatesText,
-                formulaText,
-                (-m.Score.CountPenalty).ToString("0.####")
+                XlsxCell.Text($"Tháng {m.Month:D2}/{m.Year} ({statusLabel})"),
+                XlsxCell.Int(m.Score.WorkingDaysInMonth),
+                XlsxCell.Int(m.Score.DistinctLateDays),
+                XlsxCell.Text(lateDatesText),
+                XlsxCell.Text(formulaText),
+                XlsxCell.Decimal(NegatePenalty(m.Score.CountPenalty))
             ]);
         }
 
@@ -90,44 +101,59 @@ public class KpiCalculationService(
         {
             summaryRows.Add(
             [
-                "Tổng cộng",
-                monthlyScores.Sum(x => x.Score.WorkingDaysInMonth).ToString(),
-                monthlyScores.Sum(x => x.Score.DistinctLateDays).ToString(),
-                $"Cộng dồn {monthlyScores.Count} kỳ",
-                "-",
-                (-totalCountPenalty).ToString("0.####")
+                XlsxCell.Text("Tổng cộng", XlsxCellStyle.Section),
+                XlsxCell.Int(monthlyScores.Sum(x => x.Score.WorkingDaysInMonth)),
+                XlsxCell.Int(monthlyScores.Sum(x => x.Score.DistinctLateDays)),
+                XlsxCell.Text($"Cộng dồn {monthlyScores.Count} kỳ", XlsxCellStyle.Section),
+                XlsxCell.Text("-", XlsxCellStyle.Section),
+                XlsxCell.Decimal(NegatePenalty(totalCountPenalty))
             ]);
         }
 
-        summaryRows.Add(Array.Empty<string>());
-        summaryRows.Add([$"2. KẾT LUẬN TỔNG HỢP ĐIỂM TRỪ ({summaryTimePhrase.ToUpper()})"]);
-        summaryRows.Add(["Chỉ tiêu đánh giá", "Điểm trừ"]);
-        summaryRows.Add(["Số điểm trừ theo số lượng chứng từ nợ (Mục II.1)", (-totalCountPenalty).ToString("0.####")]);
-        summaryRows.Add(["Số điểm trừ theo thời gian nợ chứng từ (Mục II.2)", (-totalDelayPenalty).ToString("0.####")]);
-        summaryRows.Add(["TỔNG ĐIỂM TRỪ KPI PHÒNG", (-grandTotalPenalty).ToString("0.####")]);
+        summaryRows.Add(Array.Empty<XlsxCell>());
+        summaryRows.Add([XlsxCell.Text($"2. KẾT LUẬN TỔNG HỢP ĐIỂM TRỪ ({summaryTimePhrase.ToUpperInvariant()})", XlsxCellStyle.Section)]);
+        summaryRows.Add([XlsxCell.Text("Chỉ tiêu đánh giá", XlsxCellStyle.Header), XlsxCell.Text("Điểm trừ", XlsxCellStyle.Header)]);
+        summaryRows.Add([XlsxCell.Text("Số điểm trừ theo số lượng chứng từ nợ (Mục II.1)"), XlsxCell.Decimal(NegatePenalty(totalCountPenalty))]);
+        summaryRows.Add([XlsxCell.Text("Số điểm trừ theo thời gian nợ chứng từ (Mục II.2)"), XlsxCell.Decimal(NegatePenalty(totalDelayPenalty))]);
+        summaryRows.Add([XlsxCell.Text("TỔNG ĐIỂM TRỪ KPI PHÒNG", XlsxCellStyle.Section), XlsxCell.Decimal(NegatePenalty(grandTotalPenalty))]);
 
         // =========================================================
         // SHEET 2: DANH SÁCH CHI TIẾT CHỨNG TỪ NỢ
         // =========================================================
-        var detailRows = new List<string[]>
+        var detailRows = new List<XlsxCell[]>
         {
-            new[] { $"CHI TIẾT CHỨNG TỪ NỢ TÍNH ĐIỂM TRỪ KPI - {departmentName.ToUpper()} ({periodLabel})" },
-            new[] { $"Quy tắc tính điểm trừ thời gian nợ: {roundingDesc}" },
-            Array.Empty<string>(),
+            new[] { XlsxCell.Text($"CHI TIẾT CHỨNG TỪ NỢ TÍNH ĐIỂM TRỪ KPI - {departmentName.ToUpperInvariant()} ({periodLabel})", XlsxCellStyle.Section) },
+            new[] { XlsxCell.Text($"Quy tắc tính điểm trừ thời gian nợ: {roundingDesc}", XlsxCellStyle.MetaValue) },
+            Array.Empty<XlsxCell>(),
             new[]
             {
-                "STT", "Kỳ", "Số văn bản", "Khách hàng", "Chứng từ nợ", "Chiều nợ / Quy lỗi",
-                "Luồng xử lý", "Cán bộ phụ trách", "Cán bộ lập HS (PKH)",
-                "Ngày bắt đầu SLA", "Hạn SLA", "Ngày hoàn tất",
-                "PKH giữ (ngày)", "PQLN giữ (ngày)", "PDV giữ (ngày)",
-                "Số ngày trễ (ngày LV)", "Điểm trừ", "Chuyển kỳ trước",
-                "Phòng gợi ý", "Phòng chịu lỗi", "Ghi chú đối soát"
+                XlsxCell.Text("STT", XlsxCellStyle.Header),
+                XlsxCell.Text("Kỳ", XlsxCellStyle.Header),
+                XlsxCell.Text("Số văn bản", XlsxCellStyle.Header),
+                XlsxCell.Text("Khách hàng", XlsxCellStyle.Header),
+                XlsxCell.Text("Chứng từ nợ", XlsxCellStyle.Header),
+                XlsxCell.Text("Chiều nợ / Quy lỗi", XlsxCellStyle.Header),
+                XlsxCell.Text("Luồng xử lý", XlsxCellStyle.Header),
+                XlsxCell.Text("Cán bộ phụ trách", XlsxCellStyle.Header),
+                XlsxCell.Text("Cán bộ lập HS (PKH)", XlsxCellStyle.Header),
+                XlsxCell.Text("Ngày bắt đầu SLA", XlsxCellStyle.Header),
+                XlsxCell.Text("Hạn SLA", XlsxCellStyle.Header),
+                XlsxCell.Text("Ngày hoàn tất", XlsxCellStyle.Header),
+                XlsxCell.Text("PKH giữ (ngày)", XlsxCellStyle.Header),
+                XlsxCell.Text("PQLN giữ (ngày)", XlsxCellStyle.Header),
+                XlsxCell.Text("PDV giữ (ngày)", XlsxCellStyle.Header),
+                XlsxCell.Text("Số ngày trễ (ngày LV)", XlsxCellStyle.Header),
+                XlsxCell.Text("Điểm trừ", XlsxCellStyle.Header),
+                XlsxCell.Text("Chuyển kỳ trước", XlsxCellStyle.Header),
+                XlsxCell.Text("Phòng gợi ý", XlsxCellStyle.Header),
+                XlsxCell.Text("Phòng chịu lỗi", XlsxCellStyle.Header),
+                XlsxCell.Text("Ghi chú đối soát", XlsxCellStyle.Header)
             }
         };
 
         if (activeViolations.Count == 0)
         {
-            detailRows.Add(["", "", "Không có chứng từ nào nộp muộn bị tính điểm trừ trong kỳ này."]);
+            detailRows.Add([XlsxCell.Blank(), XlsxCell.Blank(), XlsxCell.Text("Không có chứng từ nào nộp muộn bị tính điểm trừ trong kỳ này.")]);
         }
         else
         {
@@ -146,46 +172,72 @@ public class KpiCalculationService(
 
                 detailRows.Add(
                 [
-                    (stt++).ToString(),
-                    $"{item.Month:D2}/{item.Year}",
-                    v.DocumentNumber,
-                    v.CustomerName,
-                    cleanItemName,
-                    flowDirection,
-                    FormatWorkflowLabel(v.WorkflowType),
-                    primaryOfficer ?? "Chưa xác định",
-                    pkhCreator ?? "-",
-                    v.IssueDate.ToString("dd/MM/yyyy"),
-                    v.SlaDueDate.ToString("dd/MM/yyyy"),
-                    v.ActualCompletedDate?.ToString("dd/MM/yyyy") ?? (v.DebtItemId == null ? "Chưa bàn giao" : "Chưa xong"),
-                    v.PkhDays.ToString(),
-                    v.WorkflowType == WorkflowConstants.WorkflowDirectPdv ? "-" : v.PqlnDays.ToString(),
-                    v.PdvDays.ToString(),
-                    v.DelayWorkingDays.ToString(),
-                    (-v.CalculatedDelayPenalty).ToString("0.####"),
-                    v.IsCarriedOver ? "Có" : "Không",
-                    v.AutoSuggestedDepartmentCode,
-                    v.FinalDepartmentCode,
-                    v.AdminNote ?? ""
+                    XlsxCell.Int(stt++),
+                    XlsxCell.Text($"{item.Month:D2}/{item.Year}"),
+                    XlsxCell.Text(v.DocumentNumber),
+                    XlsxCell.Text(v.CustomerName),
+                    XlsxCell.Text(cleanItemName),
+                    XlsxCell.Text(flowDirection),
+                    XlsxCell.Text(FormatWorkflowLabel(v.WorkflowType)),
+                    XlsxCell.Text(primaryOfficer ?? "Chưa xác định"),
+                    XlsxCell.Text(pkhCreator ?? "-"),
+                    XlsxCell.Text(v.IssueDate.ToString("dd/MM/yyyy")),
+                    XlsxCell.Text(v.SlaDueDate.ToString("dd/MM/yyyy")),
+                    XlsxCell.Text(v.ActualCompletedDate?.ToString("dd/MM/yyyy") ?? (v.DebtItemId == null ? "Chưa bàn giao" : "Chưa xong")),
+                    XlsxCell.Int(v.PkhDays),
+                    v.WorkflowType == WorkflowConstants.WorkflowDirectPdv ? XlsxCell.Text("-") : XlsxCell.Int(v.PqlnDays),
+                    XlsxCell.Int(v.PdvDays),
+                    XlsxCell.Int(v.DelayWorkingDays),
+                    XlsxCell.Decimal(NegatePenalty(v.CalculatedDelayPenalty)),
+                    XlsxCell.Text(v.IsCarriedOver ? "Có" : "Không"),
+                    XlsxCell.Text(v.AutoSuggestedDepartmentCode),
+                    XlsxCell.Text(v.FinalDepartmentCode),
+                    XlsxCell.Text(v.AdminNote ?? "")
                 ]);
             }
 
             detailRows.Add(
             [
-                "", "",
-                $"Tổng cộng ({activeViolations.Count} chứng từ nộp muộn)",
-                "", "", "", "", "", "", "", "", "", "", "", "",
-                activeViolations.Sum(x => x.Violation.DelayWorkingDays).ToString(),
-                (-totalDelayPenalty).ToString("0.####"),
-                "", "", "", ""
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Text($"Tổng cộng ({activeViolations.Count} chứng từ nộp muộn)", XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Int(activeViolations.Sum(x => x.Violation.DelayWorkingDays)),
+                XlsxCell.Decimal(NegatePenalty(totalDelayPenalty)),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section),
+                XlsxCell.Blank(XlsxCellStyle.Section)
             ]);
         }
 
         if (excludedViolations.Count > 0)
         {
-            detailRows.Add(Array.Empty<string>());
-            detailRows.Add(["DANH SÁCH CHỨNG TỪ ĐƯỢC LOẠI TRỪ (KHÔNG TÍNH KPI)"]);
-            detailRows.Add(["STT", "Kỳ", "Số văn bản", "Khách hàng", "Chứng từ nợ", "Hạn SLA", "Số ngày trễ", "Cán bộ liên quan", "Lý do loại trừ"]);
+            detailRows.Add(Array.Empty<XlsxCell>());
+            detailRows.Add([XlsxCell.Text("DANH SÁCH CHỨNG TỪ ĐƯỢC LOẠI TRỪ (KHÔNG TÍNH KPI)", XlsxCellStyle.Section)]);
+            detailRows.Add(
+            [
+                XlsxCell.Text("STT", XlsxCellStyle.Header),
+                XlsxCell.Text("Kỳ", XlsxCellStyle.Header),
+                XlsxCell.Text("Số văn bản", XlsxCellStyle.Header),
+                XlsxCell.Text("Khách hàng", XlsxCellStyle.Header),
+                XlsxCell.Text("Chứng từ nợ", XlsxCellStyle.Header),
+                XlsxCell.Text("Hạn SLA", XlsxCellStyle.Header),
+                XlsxCell.Text("Số ngày trễ", XlsxCellStyle.Header),
+                XlsxCell.Text("Cán bộ liên quan", XlsxCellStyle.Header),
+                XlsxCell.Text("Lý do loại trừ", XlsxCellStyle.Header)
+            ]);
 
             int exStt = 1;
             foreach (var item in excludedViolations)
@@ -193,23 +245,33 @@ public class KpiCalculationService(
                 var v = item.Violation;
                 detailRows.Add(
                 [
-                    (exStt++).ToString(),
-                    $"{item.Month:D2}/{item.Year}",
-                    v.DocumentNumber,
-                    v.CustomerName,
-                    v.ItemName,
-                    v.SlaDueDate.ToString("dd/MM/yyyy"),
-                    v.DelayWorkingDays.ToString(),
-                    v.OfficerName ?? "-",
-                    v.AdminNote ?? ""
+                    XlsxCell.Int(exStt++),
+                    XlsxCell.Text($"{item.Month:D2}/{item.Year}"),
+                    XlsxCell.Text(v.DocumentNumber),
+                    XlsxCell.Text(v.CustomerName),
+                    XlsxCell.Text(v.ItemName),
+                    XlsxCell.Text(v.SlaDueDate.ToString("dd/MM/yyyy")),
+                    XlsxCell.Int(v.DelayWorkingDays),
+                    XlsxCell.Text(v.OfficerName ?? "-"),
+                    XlsxCell.Text(v.AdminNote ?? "")
                 ]);
             }
         }
 
-        return SimpleXlsxExporter.BuildWorkbook(
+        return SimpleXlsxExporter.BuildStyledWorkbook(
         [
-            ("TongHop_DiemKPI", summaryRows),
-            ("ChiTiet_ChungTuNo", detailRows)
+            new XlsxSheetSpec(
+                "TongHop_DiemKPI",
+                summaryRows,
+                FreezeRows: 0,
+                EnableAutoFilter: false,
+                ColumnWidths: [42, 18, 22, 34, 24, 16]),
+            new XlsxSheetSpec(
+                "ChiTiet_ChungTuNo",
+                detailRows,
+                FreezeRows: 4,
+                EnableAutoFilter: false,
+                ColumnWidths: [6, 10, 18, 26, 28, 18, 20, 24, 24, 15, 13, 15, 14, 14, 14, 16, 12, 14, 13, 13, 28])
         ]);
     }
 
@@ -251,6 +313,7 @@ public class KpiCalculationService(
         "pkh_pqln_pdv_pkt" => "PKH -> PQLN -> PDV -> PKT",
         _ => workflowType
     };
+
     private static IEnumerable<(string Code, string Name)> GetEffectiveDepartments(IEnumerable<KpiViolationItem> violations)
     {
         var list = TrackedDepartments.ToList();
@@ -292,6 +355,8 @@ public class KpiCalculationService(
     {
         await EnsureAdminAsync(adminUserId);
         if (r.DelayCycleDays <= 0) throw new InvalidOperationException("Chu kỳ ngày phải > 0");
+        if (r.MonthlyMaxCountPenalty < 0m || r.DelayPenaltyRate < 0m)
+            throw new InvalidOperationException("Điểm trừ cấu hình không được âm");
         if (r.SlaPkhToPqlnDays <= 0 || r.SlaPkhToPdvDays <= 0 || r.SlaPqlnToPdvDays <= 0 || r.SlaPdvToPktDays <= 0)
             throw new InvalidOperationException("Số ngày SLA phải > 0");
 
@@ -339,9 +404,14 @@ public class KpiCalculationService(
             throw new InvalidOperationException($"Kỳ {month:D2}/{year} đã chốt. Vui lòng mở lại kỳ trước khi tính toán lại.");
 
         var preservedOverrides = existingPeriod?.Violations
+            .GroupBy(v => (v.DebtDocumentId, v.DebtItemId))
             .ToDictionary(
-                v => (v.DebtDocumentId, v.DebtItemId),
-                v => (v.OverrideDepartmentCode, v.IsExcluded, v.AdminNote))
+                g => g.Key,
+                g =>
+                {
+                    var v = g.First();
+                    return (v.OverrideDepartmentCode, v.IsExcluded, v.AdminNote);
+                })
             ?? new();
 
         var pqlnDept = await departments.GetByCodeAsync(WorkflowConstants.DeptPqln);
@@ -499,6 +569,7 @@ public class KpiCalculationService(
             return await BuildPeriodDtoAsync(reloaded, cfg);
         }
     }
+
     private static DateTime? ResolveWorkflowStartUtc(DebtDocument doc, string wf)
     {
         if (wf == WorkflowConstants.WorkflowPkhPqln)
@@ -551,8 +622,6 @@ public class KpiCalculationService(
         var slaDueDate = calendar.AddWorkingDays(t0Date, slaDays, holidayMap);
         var actualCompletedDate = ResolveDebtItemCompletedDate(item, targetCode);
 
-        var fallbackOrigin = GetOriginDepartmentCode(doc);
-
         // Nộp đúng hạn hoặc trước hạn -> không vi phạm
         if (actualCompletedDate.HasValue && actualCompletedDate.Value <= slaDueDate)
             return null;
@@ -574,7 +643,7 @@ public class KpiCalculationService(
         if (delayDays <= 0)
             return null;
 
-        var (pkhDays, pqlnDays, pdvDays) = ComputeStageReferenceDays(doc, item, sourceCode, t0Date, evalEnd, holidayMap);
+        var (pkhDays, pqlnDays, pdvDays) = ComputeStageReferenceDays(item, sourceCode, targetCode, t0Date, evalEnd, holidayMap);
 
         var key = (doc.Id, (Guid?)item.Id);
         preservedOverrides.TryGetValue(key, out var prev);
@@ -716,9 +785,9 @@ public class KpiCalculationService(
     }
 
     private (int PkhDays, int PqlnDays, int PdvDays) ComputeStageReferenceDays(
-        DebtDocument doc,
         DebtItem item,
         string sourceCode,
+        string targetCode,
         DateOnly t0Date,
         DateOnly evalEnd,
         IReadOnlyDictionary<DateOnly, bool> holidayMap)
@@ -737,10 +806,13 @@ public class KpiCalculationService(
             verifierWaitDays = calendar.CountWorkingDaysBetween(verifyStart, evalEnd, holidayMap);
         }
 
-        var targetCode = GetTargetDepartmentCode(item, doc.WorkflowType);
+        var isSourcePqln = string.Equals(sourceCode, WorkflowConstants.DeptPqln, StringComparison.OrdinalIgnoreCase);
+        var isTargetPqln = string.Equals(targetCode, WorkflowConstants.DeptPqln, StringComparison.OrdinalIgnoreCase);
+        var isTargetPdv = string.Equals(targetCode, WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase);
+
         var pkhDays = WorkflowConstants.IsSalesDept(sourceCode) ? borrowerDebtDays : 0;
-        var pqlnDays = sourceCode == "PQLN" ? borrowerDebtDays : (targetCode == "PQLN" ? verifierWaitDays : 0);
-        var pdvDays = targetCode == "PDV" ? verifierWaitDays : 0;
+        var pqlnDays = isSourcePqln ? borrowerDebtDays : (isTargetPqln ? verifierWaitDays : 0);
+        var pdvDays = isTargetPdv ? verifierWaitDays : 0;
 
         return (pkhDays, pqlnDays, pdvDays);
     }
@@ -842,31 +914,60 @@ public class KpiCalculationService(
         var report = await GetCumulativeReportAsync(fromYear, fromMonth, toYear, toMonth);
         var periods = await kpiRepo.GetPeriodsInRangeAsync(fromYear, fromMonth, toYear, toMonth);
 
-        var summaryRows = new List<string[]>
+        var summaryRows = new List<XlsxCell[]>
         {
-            new[] { $"BÁO CÁO ĐIỂM TRỪ KPI CHỨNG TỪ NỢ ({fromMonth:D2}/{fromYear} - {toMonth:D2}/{toYear})" },
-            new[] { "Mã phòng", "Tên phòng", "Số ngày phát sinh nợ (II.1)", "Tổng ngày làm việc", "Điểm trừ SL chứng từ (II.1)", "Số chứng từ nợ (II.2)", "Tổng ngày nợ", "Điểm trừ thời gian nợ (II.2)", "Tổng điểm trừ" }
+            new[] { XlsxCell.Text($"BÁO CÁO ĐIỂM TRỪ KPI CHỨNG TỪ NỢ ({fromMonth:D2}/{fromYear} - {toMonth:D2}/{toYear})", XlsxCellStyle.Section) },
+            new[]
+            {
+                XlsxCell.Text("Mã phòng", XlsxCellStyle.Header),
+                XlsxCell.Text("Tên phòng", XlsxCellStyle.Header),
+                XlsxCell.Text("Số ngày phát sinh nợ (II.1)", XlsxCellStyle.Header),
+                XlsxCell.Text("Tổng ngày làm việc", XlsxCellStyle.Header),
+                XlsxCell.Text("Điểm trừ SL chứng từ (II.1)", XlsxCellStyle.Header),
+                XlsxCell.Text("Số chứng từ nợ (II.2)", XlsxCellStyle.Header),
+                XlsxCell.Text("Tổng ngày nợ", XlsxCellStyle.Header),
+                XlsxCell.Text("Điểm trừ thời gian nợ (II.2)", XlsxCellStyle.Header),
+                XlsxCell.Text("Tổng điểm trừ", XlsxCellStyle.Header)
+            }
         };
 
         foreach (var d in report.CumulativeScores)
         {
             summaryRows.Add(
             [
-                d.DepartmentCode,
-                d.DepartmentName,
-                d.DistinctLateDays.ToString(),
-                d.WorkingDaysInMonth.ToString(),
-                d.CountPenalty.ToString("0.####"),
-                d.ViolationItemCount.ToString(),
-                d.TotalDelayWorkingDays.ToString(),
-                d.DelayPenalty.ToString("0.####"),
-                d.TotalPenalty.ToString("0.####")
+                XlsxCell.Text(d.DepartmentCode),
+                XlsxCell.Text(d.DepartmentName),
+                XlsxCell.Int(d.DistinctLateDays),
+                XlsxCell.Int(d.WorkingDaysInMonth),
+                XlsxCell.Decimal(d.CountPenalty),
+                XlsxCell.Int(d.ViolationItemCount),
+                XlsxCell.Int(d.TotalDelayWorkingDays),
+                XlsxCell.Decimal(d.DelayPenalty),
+                XlsxCell.Decimal(d.TotalPenalty)
             ]);
         }
 
-        var detailRows = new List<string[]>
+        var detailRows = new List<XlsxCell[]>
         {
-            new[] { "Kỳ", "Số văn bản", "Khách hàng", "Chứng từ nợ", "Luồng", "Ngày bắt đầu SLA", "Hạn SLA", "Ngày hoàn tất", "Ngày nợ của phòng nợ", "Ngày chờ xác nhận", "Số ngày trễ tính KPI", "Điểm trừ II.2", "Phòng chịu lỗi", "Chuyển tiếp kỳ trước", "Loại trừ", "Ghi chú" }
+            new[]
+            {
+                XlsxCell.Text("Kỳ", XlsxCellStyle.Header),
+                XlsxCell.Text("Số văn bản", XlsxCellStyle.Header),
+                XlsxCell.Text("Khách hàng", XlsxCellStyle.Header),
+                XlsxCell.Text("Chứng từ nợ", XlsxCellStyle.Header),
+                XlsxCell.Text("Luồng", XlsxCellStyle.Header),
+                XlsxCell.Text("Ngày bắt đầu SLA", XlsxCellStyle.Header),
+                XlsxCell.Text("Hạn SLA", XlsxCellStyle.Header),
+                XlsxCell.Text("Ngày hoàn tất", XlsxCellStyle.Header),
+                XlsxCell.Text("Ngày nợ của phòng nợ", XlsxCellStyle.Header),
+                XlsxCell.Text("Ngày chờ xác nhận", XlsxCellStyle.Header),
+                XlsxCell.Text("Số ngày trễ tính KPI", XlsxCellStyle.Header),
+                XlsxCell.Text("Điểm trừ II.2", XlsxCellStyle.Header),
+                XlsxCell.Text("Phòng chịu lỗi", XlsxCellStyle.Header),
+                XlsxCell.Text("Chuyển tiếp kỳ trước", XlsxCellStyle.Header),
+                XlsxCell.Text("Loại trừ", XlsxCellStyle.Header),
+                XlsxCell.Text("Ghi chú", XlsxCellStyle.Header)
+            }
         };
 
         foreach (var p in periods)
@@ -874,35 +975,60 @@ public class KpiCalculationService(
             foreach (var v in p.Violations.OrderBy(x => x.SlaDueDate))
             {
                 var penalty = v.IsExcluded ? 0m : CalculateSingleItemDelayPenalty(v.DelayWorkingDays, cfg);
-                var borrowerDays = v.AutoSuggestedDepartmentCode == "PQLN" ? v.PqlnDays : v.PkhDays;
-                var verifyWaitDays = v.PdvDays > 0 ? v.PdvDays : (WorkflowConstants.IsSalesDept(v.AutoSuggestedDepartmentCode) ? v.PqlnDays : 0);
+                int borrowerDays;
+                int verifyWaitDays;
+
+                if (v.DebtItemId == null)
+                {
+                    // Vi phạm bàn giao PDV -> PKT: toàn bộ ngày trễ là của phòng nợ (PDV), không phải chờ XN
+                    borrowerDays = v.PdvDays;
+                    verifyWaitDays = 0;
+                }
+                else
+                {
+                    var isPqlnAuto = string.Equals(v.AutoSuggestedDepartmentCode, WorkflowConstants.DeptPqln, StringComparison.OrdinalIgnoreCase);
+                    borrowerDays = isPqlnAuto ? v.PqlnDays : v.PkhDays;
+                    verifyWaitDays = v.PdvDays > 0
+                        ? v.PdvDays
+                        : (WorkflowConstants.IsSalesDept(v.AutoSuggestedDepartmentCode) ? v.PqlnDays : 0);
+                }
 
                 detailRows.Add(
                 [
-                    $"{p.Month:D2}/{p.Year}",
-                    v.DocumentNumber,
-                    v.CustomerName,
-                    v.ItemName,
-                    v.WorkflowType,
-                    v.IssueDate.ToString("dd/MM/yyyy"),
-                    v.SlaDueDate.ToString("dd/MM/yyyy"),
-                    v.ActualCompletedDate?.ToString("dd/MM/yyyy") ?? "Chưa hoàn tất",
-                    borrowerDays.ToString(),
-                    verifyWaitDays.ToString(),
-                    v.DelayWorkingDays.ToString(),
-                    penalty.ToString("0.####"),
-                    v.FinalDepartmentCode,
-                    v.IsCarriedOver ? "Có" : "Không",
-                    v.IsExcluded ? "Có" : "Không",
-                    v.AdminNote ?? ""
+                    XlsxCell.Text($"{p.Month:D2}/{p.Year}"),
+                    XlsxCell.Text(v.DocumentNumber),
+                    XlsxCell.Text(v.CustomerName),
+                    XlsxCell.Text(v.ItemName),
+                    XlsxCell.Text(v.WorkflowType),
+                    XlsxCell.Text(v.IssueDate.ToString("dd/MM/yyyy")),
+                    XlsxCell.Text(v.SlaDueDate.ToString("dd/MM/yyyy")),
+                    XlsxCell.Text(v.ActualCompletedDate?.ToString("dd/MM/yyyy") ?? "Chưa hoàn tất"),
+                    XlsxCell.Int(borrowerDays),
+                    XlsxCell.Int(verifyWaitDays),
+                    XlsxCell.Int(v.DelayWorkingDays),
+                    XlsxCell.Decimal(penalty),
+                    XlsxCell.Text(v.FinalDepartmentCode),
+                    XlsxCell.Text(v.IsCarriedOver ? "Có" : "Không"),
+                    XlsxCell.Text(v.IsExcluded ? "Có" : "Không"),
+                    XlsxCell.Text(v.AdminNote ?? "")
                 ]);
             }
         }
 
-        return SimpleXlsxExporter.BuildWorkbook(
+        return SimpleXlsxExporter.BuildStyledWorkbook(
         [
-            ("TongHopKPI", summaryRows),
-            ("ChiTietChungTuNo", detailRows)
+            new XlsxSheetSpec(
+                "TongHopKPI",
+                summaryRows,
+                FreezeRows: 2,
+                EnableAutoFilter: false,
+                ColumnWidths: [14, 32, 22, 18, 22, 18, 14, 22, 16]),
+            new XlsxSheetSpec(
+                "ChiTietChungTuNo",
+                detailRows,
+                FreezeRows: 1,
+                EnableAutoFilter: true,
+                ColumnWidths: [10, 18, 26, 30, 16, 15, 13, 15, 18, 17, 17, 13, 14, 18, 10, 28])
         ]);
     }
 
@@ -1000,8 +1126,8 @@ public class KpiCalculationService(
                 var pqlnApprover = await GetUserInfoAsync(ToNullableGuid(doc.SupPqlnApproverId));
 
                 var pqlnOfficer =
-                    (itemSupp?.DeptCode == WorkflowConstants.DeptPqln ? itemSupp?.Display : null)
-                    ?? (itemCreator?.DeptCode == WorkflowConstants.DeptPqln ? itemCreator?.Display : null)
+                    (string.Equals(itemSupp?.DeptCode, WorkflowConstants.DeptPqln, StringComparison.OrdinalIgnoreCase) ? itemSupp?.Display : null)
+                    ?? (string.Equals(itemCreator?.DeptCode, WorkflowConstants.DeptPqln, StringComparison.OrdinalIgnoreCase) ? itemCreator?.Display : null)
                     ?? pqlnReceiver?.Display
                     ?? pqlnApprover?.Display;
 
@@ -1022,7 +1148,7 @@ public class KpiCalculationService(
 
                 var pdvOfficer =
                     pdvReceiver?.Display
-                    ?? (itemSupp?.DeptCode == WorkflowConstants.DeptPdv ? itemSupp?.Display : null)
+                    ?? (string.Equals(itemSupp?.DeptCode, WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase) ? itemSupp?.Display : null)
                     ?? pdvApprover?.Display;
 
                 var text = !string.IsNullOrWhiteSpace(pdvOfficer)

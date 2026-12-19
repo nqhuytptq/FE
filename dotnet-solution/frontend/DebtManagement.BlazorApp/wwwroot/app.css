@@ -526,6 +526,7 @@ html, body {
     padding: 4px;
     border-radius: 11px;
     gap: 4px;
+    flex-wrap: wrap;
 }
 
 .vcb-tab-btn {
@@ -968,3 +969,81 @@ html, body {
 .bg-danger-subtle        { background-color: #fee2e2 !important; }
 .text-danger-emphasis    { color: #991b1b !important; }
 .border-danger-subtle    { border-color: #fca5a5 !important; }
+/* === Dòng chờ tiếp nhận / chờ duyệt === */
+.vcb-row-waiting {
+    background-color: #fffaf0 !important;
+}
+
+.vcb-row-waiting td:first-child {
+    box-shadow: inset 3.5px 0 0 #d97706;
+}
+
+/* === Popover phân loại việc cần xử lý trên TopBar === */
+.vcb-action-popover-wrap {
+    position: relative;
+    display: inline-block;
+}
+
+.vcb-popover-backdrop {
+    position: fixed;
+    inset: 0;
+    background: transparent;
+    z-index: 1025;
+}
+
+.vcb-action-bell-btn {
+    position: relative;
+    z-index: 1031;
+    display: inline-flex;
+    align-items: center;
+}
+
+.vcb-action-popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    width: 320px;
+    background: #ffffff;
+    border: 1px solid #e2ebe6;
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(10, 40, 24, 0.14);
+    padding: 8px;
+    z-index: 1030;
+}
+
+.vcb-action-popover-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px 10px;
+    border-bottom: 1px solid #eef2f0;
+    margin-bottom: 6px;
+}
+
+.vcb-action-popover-item {
+    width: 100%;
+    border: none;
+    background: transparent;
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    transition: background 0.14s ease;
+}
+
+.vcb-action-popover-item:hover {
+    background: #f5f8f6;
+}
+
+.vcb-popover-ico {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13.5px;
+    flex-shrink: 0;
+}

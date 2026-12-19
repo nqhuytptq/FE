@@ -277,6 +277,28 @@ else
         public int UnpaidCount => ItemCount - PaidCount;
     }
 
+    sealed class DetailExportRow
+    {
+        public string DocumentNumber { get; init; } = "";
+        public string CustomerName { get; init; } = "";
+        public string? CustomerCif { get; init; }
+        public string WorkflowType { get; init; } = "";
+        public string IssueDate { get; init; } = "";
+        public string DocumentStatus { get; init; } = "";
+        public string CreatorName { get; init; } = "";
+        public string SourceDept { get; init; } = "";
+        public string ReceiverHandler { get; init; } = "";
+        public string ReceiverDept { get; init; } = "";
+        public string ItemName { get; init; } = "";
+        public int Quantity { get; init; }
+        public string ItemStatus { get; init; } = "";
+        public string StatusTone { get; init; } = "none"; // "red" | "blue" | "green" | "none"
+        public int DocPaidCount { get; init; }
+        public int DocTotalCount { get; init; }
+        public int DocUnpaidCount { get; init; }
+        public string VerifiedAtText { get; init; } = "";
+    }
+
     bool isLoading = true;
     bool groupByDocument = true;
     string pqlnReceivedSubFilter = "all"; // "all" | "not_supplemented" | "pending_verify" | "paid"
@@ -289,7 +311,6 @@ else
     string searchText = "";
     string creatorFilter = "";
     string unpaidSubFilter = "all";
-    string receivedStatusFilter = "all";
     string pdvDocDebtFilter = "all";
     string pdvWorkflowFilter = "";
     string pdvDebtStatusFilter = "all";
@@ -344,7 +365,6 @@ else
         searchText = "";
         creatorFilter = "";
         unpaidSubFilter = "all";
-        receivedStatusFilter = "all";
         pqlnReceivedSubFilter = "all";
         pdvDocDebtFilter = "all";
         pdvWorkflowFilter = "";
@@ -382,13 +402,13 @@ else
                     pkhReport = new SupOriginatedDebtReportDto(
                         ActiveReportDept,
                         unpaid.Count + paid.Count,
-                        unpaid.Sum(x => x.Quantity) + paid.Sum(x => x.Quantity),
+                        unpaid.Sum(x => Math.Max(1, x.Quantity)) + paid.Sum(x => Math.Max(1, x.Quantity)),
                         paid.Count,
-                        paid.Sum(x => x.Quantity),
+                        paid.Sum(x => Math.Max(1, x.Quantity)),
                         pendingVerify.Count,
-                        pendingVerify.Sum(x => x.Quantity),
+                        pendingVerify.Sum(x => Math.Max(1, x.Quantity)),
                         notSupplemented.Count,
-                        notSupplemented.Sum(x => x.Quantity),
+                        notSupplemented.Sum(x => Math.Max(1, x.Quantity)),
                         unpaid,
                         paid);
                 }
@@ -416,6 +436,15 @@ else
         }
     }
 
+    static bool ContainsIgnoreCase(string? source, string query)
+        => !string.IsNullOrEmpty(source) && source.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    static string GetPendingVerifyLabel(string? owedToDept)
+        => string.IsNullOrWhiteSpace(owedToDept) ? "Chờ XN" : $"Chờ {owedToDept.Trim()} XN";
+
+    static string GetPdvReceiver(string? name)
+        => string.IsNullOrWhiteSpace(name) ? "Chờ tiếp nhận" : name.Trim();
+
     bool MatchRow(SupDebtItemReportRow r)
     {
         if (!string.IsNullOrEmpty(creatorFilter) && r.CreatedByName != creatorFilter)
@@ -423,14 +452,14 @@ else
 
         if (!string.IsNullOrWhiteSpace(searchText))
         {
-            var q = searchText.Trim().ToLower();
-            var hit = r.DocumentNumber.ToLower().Contains(q)
-                   || r.CustomerName.ToLower().Contains(q)
-                   || (r.CustomerCif?.ToLower().Contains(q) ?? false)
-                   || r.ItemName.ToLower().Contains(q)
-                   || r.CreatedByName.ToLower().Contains(q)
-                   || r.OwedToHandlerName.ToLower().Contains(q)
-                   || r.SourceDepartmentCode.ToLower().Contains(q);
+            var q = searchText.Trim();
+            var hit = ContainsIgnoreCase(r.DocumentNumber, q)
+                   || ContainsIgnoreCase(r.CustomerName, q)
+                   || ContainsIgnoreCase(r.CustomerCif, q)
+                   || ContainsIgnoreCase(r.ItemName, q)
+                   || ContainsIgnoreCase(r.CreatedByName, q)
+                   || ContainsIgnoreCase(r.OwedToHandlerName, q)
+                   || ContainsIgnoreCase(r.SourceDepartmentCode, q);
             if (!hit) return false;
         }
         return true;
@@ -465,7 +494,7 @@ else
     static string NormalizeDebtItemKey(string? itemName)
     {
         if (string.IsNullOrWhiteSpace(itemName)) return "(CHUA DAT TEN)";
-        return string.Join(" ", itemName.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
+        return string.Join(" ", itemName.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
     }
 
     static List<GroupedDebtItemSummary> GroupReceivedItemsByName(List<SupDebtItemReportRow> items)
@@ -502,51 +531,6 @@ else
             .OrderByDescending(x => x.UnpaidCount)
             .ThenByDescending(x => x.ItemCount)
             .ThenBy(x => x.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
-    static List<DeptOrHandlerSummary> BuildSummaryByOriginDept(List<SupDebtItemReportRow> items)
-    {
-        return items
-            .GroupBy(x => string.IsNullOrWhiteSpace(x.SourceDepartmentCode) ? "Khác" : x.SourceDepartmentCode.Trim().ToUpperInvariant())
-            .Select(g => new DeptOrHandlerSummary
-            {
-                Name = g.Key,
-                DocCount = g.Select(x => x.DocumentId).Distinct().Count(),
-                ItemCount = g.Count(),
-                TotalQuantity = g.Sum(x => Math.Max(1, x.Quantity)),
-                NotSupplementedCount = g.Count(x => !x.IsSupplemented && !x.IsPaid),
-                PendingVerifyCount = g.Count(x => x.IsSupplemented && !x.IsPaid),
-                PaidCount = g.Count(x => x.IsPaid)
-            })
-            .OrderByDescending(x => x.UnpaidCount)
-            .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
-    static List<DeptOrHandlerSummary> BuildSummaryByPqlnReceiver(
-        List<SupDebtItemReportRow> items,
-        Dictionary<Guid, PqlnReceivedDocumentReportRow> docById)
-    {
-        return items
-            .GroupBy(x =>
-            {
-                if (docById.TryGetValue(x.DocumentId, out var doc) && !string.IsNullOrWhiteSpace(doc.PqlnReceiverName))
-                    return doc.PqlnReceiverName.Trim();
-                return "Chờ tiếp nhận";
-            })
-            .Select(g => new DeptOrHandlerSummary
-            {
-                Name = g.Key,
-                DocCount = g.Select(x => x.DocumentId).Distinct().Count(),
-                ItemCount = g.Count(),
-                TotalQuantity = g.Sum(x => Math.Max(1, x.Quantity)),
-                NotSupplementedCount = g.Count(x => !x.IsSupplemented && !x.IsPaid),
-                PendingVerifyCount = g.Count(x => x.IsSupplemented && !x.IsPaid),
-                PaidCount = g.Count(x => x.IsPaid)
-            })
-            .OrderByDescending(x => x.UnpaidCount)
-            .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
 
@@ -588,6 +572,7 @@ else
             </button>
         </div>
     };
+
     RenderFragment RenderPaginationBar(
         TablePager pager,
         int totalItems,
@@ -751,13 +736,12 @@ else
                     @RenderGroupingToggle()
 
                     <button type="button"
-                        class="btn btn-sm bg-white border rounded-3 px-3 fw-medium"
-                        style="height: 36px;"
-                        disabled="@((displayedUnpaid.Count + filteredPaid.Count) == 0)"
-                        @onclick="() => ExportOriginatedReportAsync(report, displayedUnpaid, filteredPaid, isPqlnOriginated)">
-                    <i class="fa-solid fa-file-excel text-success me-1"></i> Xuất Excel báo cáo
-                </button>
-
+                            class="btn btn-sm bg-white border rounded-3 px-3 fw-medium"
+                            style="height: 36px;"
+                            disabled="@((displayedUnpaid.Count + filteredPaid.Count) == 0)"
+                            @onclick="() => ExportOriginatedReportAsync(report, displayedUnpaid, filteredPaid, isPqlnOriginated)">
+                        <i class="fa-solid fa-file-excel text-success me-1"></i> Xuất Excel báo cáo
+                    </button>
                 </div>
             </div>
         </div>
@@ -866,9 +850,9 @@ else
                                     <div class="d-flex flex-column gap-1">
                                         @foreach (var it in g.Items)
                                         {
-                                           var bgColor = it.IsPaid ? "#f0fdf4" : (it.IsSupplemented ? "#eff6ff" : "#fef2f2");
+                                            var bgColor = it.IsPaid ? "#f0fdf4" : (it.IsSupplemented ? "#eff6ff" : "#fef2f2");
                                             <div class="d-flex align-items-center justify-content-between gap-2 small py-1 px-2 rounded-2"
-                                                style="background: @bgColor;">
+                                                 style="background: @bgColor;">
                                                 <span>
                                                     <i class="fa-solid fa-file-lines me-1"></i> @it.ItemName
                                                     <span class="badge bg-white text-dark border ms-1">SL: @Math.Max(1, it.Quantity)</span>
@@ -879,14 +863,13 @@ else
                                                 }
                                                 else if (it.IsSupplemented)
                                                 {
-                                                    <span class="badge bg-primary-subtle text-primary">Chờ PQLN XN</span>
+                                                    <span class="badge bg-primary-subtle text-primary">@GetPendingVerifyLabel(it.OwedToDepartment)</span>
                                                 }
                                                 else
                                                 {
                                                     <span class="badge bg-danger-subtle text-danger">Chưa bổ sung</span>
                                                 }
                                             </div>
-
                                         }
                                     </div>
                                 </td>
@@ -1013,7 +996,7 @@ else
                                     else if (r.IsSupplemented)
                                     {
                                         <span class="vcb-status-pill pill-blue">
-                                            <span class="dot"></span>Chưa trả (Chờ @r.OwedToDepartment XN)
+                                            <span class="dot"></span>Chưa trả (@GetPendingVerifyLabel(r.OwedToDepartment))
                                         </span>
                                     }
                                     else
@@ -1046,19 +1029,16 @@ else
         var filteredDocs = rec.Documents
             .Where(d =>
             {
-                var docUnpaidCount = d.Items.Count(x => !x.IsPaid);
-                if (receivedStatusFilter == "unpaid" && docUnpaidCount == 0) return false;
-                if (receivedStatusFilter == "paid" && docUnpaidCount > 0) return false;
                 if (!string.IsNullOrEmpty(creatorFilter) && d.PqlnReceiverName != creatorFilter && d.PkhCreatorName != creatorFilter) return false;
                 if (!string.IsNullOrWhiteSpace(searchText))
                 {
-                    var q = searchText.Trim().ToLower();
-                    var hit = d.DocumentNumber.ToLower().Contains(q)
-                           || d.CustomerName.ToLower().Contains(q)
-                           || (d.CustomerCif?.ToLower().Contains(q) ?? false)
-                           || d.PkhCreatorName.ToLower().Contains(q)
-                           || d.PqlnReceiverName.ToLower().Contains(q)
-                           || d.Items.Any(i => i.ItemName.ToLower().Contains(q) || i.SourceDepartmentCode.ToLower().Contains(q));
+                    var q = searchText.Trim();
+                    var hit = ContainsIgnoreCase(d.DocumentNumber, q)
+                           || ContainsIgnoreCase(d.CustomerName, q)
+                           || ContainsIgnoreCase(d.CustomerCif, q)
+                           || ContainsIgnoreCase(d.PkhCreatorName, q)
+                           || ContainsIgnoreCase(d.PqlnReceiverName, q)
+                           || d.Items.Any(i => ContainsIgnoreCase(i.ItemName, q) || ContainsIgnoreCase(i.SourceDepartmentCode, q));
                     if (!hit) return false;
                 }
                 return true;
@@ -1071,20 +1051,20 @@ else
             : allItemsInFilteredDocs
                 .Where(r =>
                 {
-                    var q = searchText.Trim().ToLower();
-                    var hit = r.ItemName.ToLower().Contains(q)
-                           || r.DocumentNumber.ToLower().Contains(q)
-                           || r.CustomerName.ToLower().Contains(q)
-                           || (r.CustomerCif?.ToLower().Contains(q) ?? false)
-                           || r.CreatedByName.ToLower().Contains(q)
-                           || r.OwedToHandlerName.ToLower().Contains(q)
-                           || r.SourceDepartmentCode.ToLower().Contains(q);
+                    var q = searchText.Trim();
+                    var hit = ContainsIgnoreCase(r.ItemName, q)
+                           || ContainsIgnoreCase(r.DocumentNumber, q)
+                           || ContainsIgnoreCase(r.CustomerName, q)
+                           || ContainsIgnoreCase(r.CustomerCif, q)
+                           || ContainsIgnoreCase(r.CreatedByName, q)
+                           || ContainsIgnoreCase(r.OwedToHandlerName, q)
+                           || ContainsIgnoreCase(r.SourceDepartmentCode, q);
                     if (hit) return true;
 
                     if (docById.TryGetValue(r.DocumentId, out var parentDoc))
                     {
-                        return parentDoc.PkhCreatorName.ToLower().Contains(q)
-                            || parentDoc.PqlnReceiverName.ToLower().Contains(q);
+                        return ContainsIgnoreCase(parentDoc.PkhCreatorName, q)
+                            || ContainsIgnoreCase(parentDoc.PqlnReceiverName, q);
                     }
                     return false;
                 })
@@ -1102,11 +1082,13 @@ else
             _ => baseItems
         };
 
-        var exportItems = groupByDocument ? baseItems : displayedItems;
-        var exportDocIds = exportItems.Select(x => x.DocumentId).ToHashSet();
-        var exportDocs = groupByDocument
+        var displayedItemsByDoc = displayedItems
+            .GroupBy(x => x.DocumentId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var displayedDocs = pqlnReceivedSubFilter == "all"
             ? filteredDocs
-            : filteredDocs.Where(d => exportDocIds.Contains(d.DocumentId)).ToList();
+            : filteredDocs.Where(d => displayedItemsByDoc.ContainsKey(d.DocumentId)).ToList();
 
         var handlers = rec.Documents
             .Select(d => d.PqlnReceiverName)
@@ -1169,14 +1151,6 @@ else
                             <option value="@h">@h</option>
                         }
                     </select>
-
-                    <select class="form-select form-select-sm rounded-3" style="width: 185px; height: 36px;"
-                            value="@receivedStatusFilter"
-                            @onchange="e => { receivedStatusFilter = e.Value?.ToString() ?? string.Empty; ResetReceivedPages(); }">
-                        <option value="all">Tất cả văn bản (@rec.Documents.Count)</option>
-                        <option value="unpaid">Còn CT chưa trả (@rec.Documents.Count(x => x.Items.Any(i => !i.IsPaid)))</option>
-                        <option value="paid">Đã trả đủ CT (@rec.Documents.Count(x => x.Items.All(i => i.IsPaid)))</option>
-                    </select>
                 </div>
 
                 <div class="d-flex flex-wrap align-items-center gap-2">
@@ -1184,25 +1158,56 @@ else
                     <button type="button"
                             class="btn btn-sm bg-white border rounded-3 px-3 fw-medium"
                             style="height: 36px;"
-                            disabled="@(exportDocs.Count == 0)"
-                            @onclick="() => ExportPqlnReceivedReportAsync(exportDocs, exportItems, docById)">
+                            disabled="@(displayedDocs.Count == 0)"
+                            @onclick="() => ExportPqlnReceivedReportAsync(displayedDocs, displayedItems, docById)">
                         <i class="fa-solid fa-file-excel text-success me-1"></i> Xuất Excel tổng hợp
                     </button>
-
                 </div>
             </div>
         </div>
 
         <div class="vcb-surface">
+            <div class="p-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="background: #f8fafc;">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="fw-bold text-dark" style="font-size: 14.5px;">Danh sách chứng từ nợ tiếp nhận từ PKH</span>
+                    <span class="badge rounded-pill bg-secondary-subtle text-dark">
+                        @displayedItems.Count CT · @displayedDocs.Count VB
+                    </span>
+                </div>
+
+                <div class="btn-group btn-group-sm flex-wrap" role="group">
+                    <button type="button"
+                            class="btn @(pqlnReceivedSubFilter == "all" ? "btn-dark" : "btn-outline-secondary")"
+                            @onclick='() => { pqlnReceivedSubFilter = "all"; pqlnReceivedPager.Page = 1; }'>
+                        Tất cả (@baseItems.Count)
+                    </button>
+                    <button type="button"
+                            class="btn @(pqlnReceivedSubFilter == "not_supplemented" ? "btn-danger" : "btn-outline-danger")"
+                            @onclick='() => { pqlnReceivedSubFilter = "not_supplemented"; pqlnReceivedPager.Page = 1; }'>
+                        Chưa bổ sung (@baseNotSuppCount)
+                    </button>
+                    <button type="button"
+                            class="btn @(pqlnReceivedSubFilter == "pending_verify" ? "btn-primary" : "btn-outline-primary")"
+                            @onclick='() => { pqlnReceivedSubFilter = "pending_verify"; pqlnReceivedPager.Page = 1; }'>
+                        Chờ PQLN XN (@basePendingVerifyCount)
+                    </button>
+                    <button type="button"
+                            class="btn @(pqlnReceivedSubFilter == "paid" ? "btn-success" : "btn-outline-success")"
+                            @onclick='() => { pqlnReceivedSubFilter = "paid"; pqlnReceivedPager.Page = 1; }'>
+                        Đã trả (@basePaidCount)
+                    </button>
+                </div>
+            </div>
+
             @if (groupByDocument)
             {
-                @if (filteredDocs.Count == 0)
+                @if (displayedDocs.Count == 0)
                 {
                     <div class="p-4 text-center text-muted small">Không có văn bản tiếp nhận từ Khối Bán hàng phù hợp bộ lọc.</div>
                 }
                 else
                 {
-                    var pagedDocs = pqlnReceivedPager.Apply(filteredDocs, out var totalItems, out var totalPages, out var startIndex, out var endIndex);
+                    var pagedDocs = pqlnReceivedPager.Apply(displayedDocs, out var totalItems, out var totalPages, out var startIndex, out var endIndex);
 
                     <div class="table-responsive">
                         <table class="table vcb-table mb-0 align-middle">
@@ -1219,6 +1224,9 @@ else
                                 @foreach (var d in pagedDocs)
                                 {
                                     var originDept = d.Items.FirstOrDefault()?.SourceDepartmentCode ?? DeptPkh;
+                                    var shownItems = displayedItemsByDoc.TryGetValue(d.DocumentId, out var lst)
+                                        ? lst
+                                        : new List<SupDebtItemReportRow>();
                                     var docTotalCount = d.Items.Count;
                                     var docPaidCount = d.Items.Count(x => x.IsPaid);
                                     var docUnpaidCount = docTotalCount - docPaidCount;
@@ -1253,30 +1261,38 @@ else
                                         </td>
 
                                         <td>
-                                            <div class="d-flex flex-column gap-1">
-                                                @foreach (var it in d.Items)
-                                                {
-                                                    <div class="d-flex align-items-center justify-content-between gap-2 small py-1 px-2 rounded-2"
-                                                         style="background: @(it.IsPaid ? "#f0fdf4" : "#fef2f2");">
-                                                        <span>
-                                                            <i class="fa-solid fa-file-lines me-1"></i> @it.ItemName
-                                                            <span class="badge bg-white text-dark border ms-1">SL: @Math.Max(1, it.Quantity)</span>
-                                                        </span>
-                                                        @if (it.IsPaid)
-                                                        {
-                                                            <span class="badge bg-success-subtle text-success">Đã trả</span>
-                                                        }
-                                                        else if (it.IsSupplemented)
-                                                        {
-                                                            <span class="badge bg-primary-subtle text-primary">Chờ PQLN XN</span>
-                                                        }
-                                                        else
-                                                        {
-                                                            <span class="badge bg-danger-subtle text-danger">Chưa trả</span>
-                                                        }
-                                                    </div>
-                                                }
-                                            </div>
+                                            @if (shownItems.Count == 0)
+                                            {
+                                                <span class="text-muted small">Không có chứng từ nợ</span>
+                                            }
+                                            else
+                                            {
+                                                <div class="d-flex flex-column gap-1">
+                                                    @foreach (var it in shownItems)
+                                                    {
+                                                        var bgColor = it.IsPaid ? "#f0fdf4" : (it.IsSupplemented ? "#eff6ff" : "#fef2f2");
+                                                        <div class="d-flex align-items-center justify-content-between gap-2 small py-1 px-2 rounded-2"
+                                                             style="background: @bgColor;">
+                                                            <span>
+                                                                <i class="fa-solid fa-file-lines me-1"></i> @it.ItemName
+                                                                <span class="badge bg-white text-dark border ms-1">SL: @Math.Max(1, it.Quantity)</span>
+                                                            </span>
+                                                            @if (it.IsPaid)
+                                                            {
+                                                                <span class="badge bg-success-subtle text-success">Đã trả</span>
+                                                            }
+                                                            else if (it.IsSupplemented)
+                                                            {
+                                                                <span class="badge bg-primary-subtle text-primary">Chờ PQLN XN</span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <span class="badge bg-danger-subtle text-danger">Chưa bổ sung</span>
+                                                            }
+                                                        </div>
+                                                    }
+                                                </div>
+                                            }
                                         </td>
 
                                         <td>
@@ -1299,38 +1315,6 @@ else
             }
             else
             {
-                <div class="p-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="background: #f8fafc;">
-                    <div class="d-flex align-items-center gap-2">
-                        <span class="fw-bold text-dark" style="font-size: 14.5px;">Danh sách chứng từ nợ tiếp nhận từ PKH</span>
-                        <span class="badge rounded-pill bg-secondary-subtle text-dark">
-                            @displayedItems.Count CT · @displayedItems.Select(x => x.DocumentId).Distinct().Count() VB
-                        </span>
-                    </div>
-
-                    <div class="btn-group btn-group-sm flex-wrap" role="group">
-                        <button type="button"
-                                class="btn @(pqlnReceivedSubFilter == "all" ? "btn-dark" : "btn-outline-secondary")"
-                                @onclick='() => { pqlnReceivedSubFilter = "all"; pqlnReceivedPager.Page = 1; }'>
-                            Tất cả (@baseItems.Count)
-                        </button>
-                        <button type="button"
-                                class="btn @(pqlnReceivedSubFilter == "not_supplemented" ? "btn-danger" : "btn-outline-danger")"
-                                @onclick='() => { pqlnReceivedSubFilter = "not_supplemented"; pqlnReceivedPager.Page = 1; }'>
-                            Chưa bổ sung (@baseNotSuppCount)
-                        </button>
-                        <button type="button"
-                                class="btn @(pqlnReceivedSubFilter == "pending_verify" ? "btn-primary" : "btn-outline-primary")"
-                                @onclick='() => { pqlnReceivedSubFilter = "pending_verify"; pqlnReceivedPager.Page = 1; }'>
-                            Chờ PQLN XN (@basePendingVerifyCount)
-                        </button>
-                        <button type="button"
-                                class="btn @(pqlnReceivedSubFilter == "paid" ? "btn-success" : "btn-outline-success")"
-                                @onclick='() => { pqlnReceivedSubFilter = "paid"; pqlnReceivedPager.Page = 1; }'>
-                            Đã trả (@basePaidCount)
-                        </button>
-                    </div>
-                </div>
-
                 @RenderDebtItemReportTable(displayedItems, pqlnReceivedPager, forceGroupByDocument: false)
             }
         </div>
@@ -1356,46 +1340,52 @@ else
         var pqlnPaidCount = pdv.PqlnDebtItems.Count(x => x.IsPaid);
 
         var pdvHandlers = pdv.Documents
-            .Select(d => d.PdvReceiverName)
-            .Where(x => !string.IsNullOrWhiteSpace(x))
-            .Distinct()
-            .OrderBy(x => x)
+            .Select(d => GetPdvReceiver(d.PdvReceiverName))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var filteredSummaries = pdv.Documents
+        var baseSummaries = pdv.Documents
             .Where(d =>
             {
                 if (!string.IsNullOrEmpty(pdvWorkflowFilter) && d.WorkflowType != pdvWorkflowFilter)
                     return false;
 
-                if (!string.IsNullOrEmpty(creatorFilter) && d.PdvReceiverName != creatorFilter)
+                if (!string.IsNullOrEmpty(creatorFilter)
+                    && !string.Equals(GetPdvReceiver(d.PdvReceiverName), creatorFilter, StringComparison.OrdinalIgnoreCase))
                     return false;
-
-                var pkhC = GetDocCounts(pkhCountsByDoc, d.DocumentId);
-                var pqlnC = GetDocCounts(pqlnCountsByDoc, d.DocumentId);
-                var totalUnpaid = pkhC.Unpaid + pqlnC.Unpaid;
-                if (pdvDocDebtFilter == "any_unpaid" && totalUnpaid == 0) return false;
-                if (pdvDocDebtFilter == "pkh_unpaid" && pkhC.Unpaid == 0) return false;
-                if (pdvDocDebtFilter == "pqln_unpaid" && pqlnC.Unpaid == 0) return false;
-                if (pdvDocDebtFilter == "fully_paid" && totalUnpaid > 0) return false;
 
                 if (!string.IsNullOrWhiteSpace(searchText))
                 {
-                    var q = searchText.Trim().ToLower();
-                    var hit = d.DocumentNumber.ToLower().Contains(q)
-                           || d.CustomerName.ToLower().Contains(q)
-                           || (d.CustomerCif?.ToLower().Contains(q) ?? false)
-                           || d.PkhCreatorName.ToLower().Contains(q)
-                           || d.PqlnHandlerName.ToLower().Contains(q)
-                           || d.PdvReceiverName.ToLower().Contains(q);
+                    var q = searchText.Trim();
+                    var hit = ContainsIgnoreCase(d.DocumentNumber, q)
+                           || ContainsIgnoreCase(d.CustomerName, q)
+                           || ContainsIgnoreCase(d.CustomerCif, q)
+                           || ContainsIgnoreCase(d.PkhCreatorName, q)
+                           || ContainsIgnoreCase(d.PqlnHandlerName, q)
+                           || ContainsIgnoreCase(GetPdvReceiver(d.PdvReceiverName), q);
                     if (!hit) return false;
                 }
                 return true;
             })
             .ToList();
 
+        var anyUnpaidCount = baseSummaries.Count(d => GetDocCounts(pkhCountsByDoc, d.DocumentId).Unpaid + GetDocCounts(pqlnCountsByDoc, d.DocumentId).Unpaid > 0);
+        var pkhUnpaidDocsCount = baseSummaries.Count(d => GetDocCounts(pkhCountsByDoc, d.DocumentId).Unpaid > 0);
+        var pqlnUnpaidDocsCount = baseSummaries.Count(d => GetDocCounts(pqlnCountsByDoc, d.DocumentId).Unpaid > 0);
+        var fullyPaidDocsCount = baseSummaries.Count - anyUnpaidCount;
+
+        var filteredSummaries = pdvDocDebtFilter switch
+        {
+            "any_unpaid" => baseSummaries.Where(d => GetDocCounts(pkhCountsByDoc, d.DocumentId).Unpaid + GetDocCounts(pqlnCountsByDoc, d.DocumentId).Unpaid > 0).ToList(),
+            "pkh_unpaid" => baseSummaries.Where(d => GetDocCounts(pkhCountsByDoc, d.DocumentId).Unpaid > 0).ToList(),
+            "pqln_unpaid" => baseSummaries.Where(d => GetDocCounts(pqlnCountsByDoc, d.DocumentId).Unpaid > 0).ToList(),
+            "fully_paid" => baseSummaries.Where(d => GetDocCounts(pkhCountsByDoc, d.DocumentId).Unpaid + GetDocCounts(pqlnCountsByDoc, d.DocumentId).Unpaid == 0).ToList(),
+            _ => baseSummaries
+        };
+
         <div class="vcb-kpi-grid-compact mb-3">
-            <div class="vcb-kpi-btn">
+            <div class="vcb-kpi-btn" style="cursor: default; pointer-events: none;">
                 <div>
                     <div class="kpi-num">@pdv.TotalDocuments</div>
                     <div class="kpi-lbl">Tổng văn bản tại PDV</div>
@@ -1403,7 +1393,7 @@ else
                 <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;"><i class="fa-solid fa-folder-open"></i></div>
             </div>
 
-            <div class="vcb-kpi-btn">
+            <div class="vcb-kpi-btn" style="cursor: default; pointer-events: none;">
                 <div>
                     <div class="kpi-num text-danger">@pdv.DocumentsWithUnpaidDebt</div>
                     <div class="kpi-lbl">VB còn nợ chứng từ</div>
@@ -1411,7 +1401,7 @@ else
                 <div class="kpi-ico" style="background: #fee2e2; color: #dc2626;">!</div>
             </div>
 
-            <div class="vcb-kpi-btn">
+            <div class="vcb-kpi-btn" style="cursor: default; pointer-events: none;">
                 <div>
                     <div class="kpi-num text-primary">@pkhPaidCount / @pkhTotalCount</div>
                     <div class="kpi-lbl">Nợ của Khối Bán hàng (Đã trả)</div>
@@ -1419,7 +1409,7 @@ else
                 <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;"><i class="fa-solid fa-building"></i></div>
             </div>
 
-            <div class="vcb-kpi-btn">
+            <div class="vcb-kpi-btn" style="cursor: default; pointer-events: none;">
                 <div>
                     <div class="kpi-num text-success">@pqlnPaidCount / @pqlnTotalCount</div>
                     <div class="kpi-lbl">Nợ của PQLN (Đã trả)</div>
@@ -1431,7 +1421,7 @@ else
         <div class="vcb-surface p-3 px-4 mb-3">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <div class="vcb-input-wrap" style="width: 250px;">
+                    <div class="vcb-input-wrap" style="width: 245px;">
                         <span class="vcb-input-icon" style="font-size: 13px;"><i class="fa-solid fa-magnifying-glass"></i></span>
                         <input class="vcb-input" style="height: 36px; font-size: 13px;"
                                value="@searchText"
@@ -1439,48 +1429,79 @@ else
                                placeholder="Tìm số VB, CIF, cán bộ..." />
                     </div>
 
-                    <select class="form-select form-select-sm rounded-3" style="width: 195px; height: 36px;"
+                    <select class="form-select form-select-sm rounded-3" style="width: 235px; height: 36px;"
                             value="@creatorFilter"
                             @onchange="e => { creatorFilter = e.Value?.ToString() ?? string.Empty; pdvSummaryPager.Page = 1; }">
-                        <option value="">Tất cả CB PDV tiếp nhận</option>
+                        <option value="">Tất cả CB PDV tiếp nhận (@pdvHandlers.Count)</option>
                         @foreach (var h in pdvHandlers)
                         {
                             <option value="@h">@h</option>
                         }
                     </select>
 
-                    <select class="form-select form-select-sm rounded-3" style="width: 205px; height: 36px;"
-                            value="@pdvDocDebtFilter"
-                            @onchange="e => { pdvDocDebtFilter = e.Value?.ToString() ?? string.Empty; pdvSummaryPager.Page = 1; }">
-                        <option value="all">Tất cả văn bản (@pdv.Documents.Count)</option>
-                        <option value="any_unpaid">Còn nợ CT (@pdv.DocumentsWithUnpaidDebt)</option>
-                        <option value="pkh_unpaid">Còn nợ Khối Bán hàng (@pdv.Documents.Count(x => GetDocCounts(pkhCountsByDoc, x.DocumentId).Unpaid > 0))</option>
-                        <option value="pqln_unpaid">Còn nợ PQLN (@pdv.Documents.Count(x => GetDocCounts(pqlnCountsByDoc, x.DocumentId).Unpaid > 0))</option>
-                        <option value="fully_paid">Đã trả đủ / Không nợ (@pdv.DocumentsFullyPaidOrNoDebt)</option>
-                    </select>
-
-                    <select class="form-select form-select-sm rounded-3" style="width: 185px; height: 36px;"
+                    <select class="form-select form-select-sm rounded-3" style="width: 215px; height: 36px;"
                             value="@pdvWorkflowFilter"
                             @onchange="e => { pdvWorkflowFilter = e.Value?.ToString() ?? string.Empty; pdvSummaryPager.Page = 1; }">
                         <option value="">Mọi luồng xử lý</option>
-                        <option value="@WorkflowPkhPqln">Tiêu chuẩn (PKH→PQLN→PDV)</option>
+                        <option value="@WorkflowStandard">Tiêu chuẩn (PKH→PQLN→PDV)</option>
                         <option value="@WorkflowDirectPdv">Chuyển thẳng (PKH→PDV)</option>
-
                     </select>
                 </div>
 
                 <button type="button"
                         class="btn btn-sm bg-white border rounded-3 px-3 fw-medium"
-                        style="height: 36px;"
+                        style="height: 36px; white-space: nowrap;"
+                        title="Xuất Excel tổng hợp văn bản tại PDV"
                         disabled="@(filteredSummaries.Count == 0)"
                         @onclick="() => ExportPdvSummaryReportAsync(pdv, filteredSummaries, pkhCountsByDoc, pqlnCountsByDoc)">
-                    <i class="fa-solid fa-file-excel text-success me-1"></i> Xuất Excel tổng hợp
+                    <i class="fa-solid fa-file-excel text-success me-1"></i> Xuất Excel
                 </button>
-
             </div>
         </div>
 
         <div class="vcb-surface">
+            <div class="p-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="background: #f8fafc;">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="fw-bold text-dark" style="font-size: 14.5px;">Tổng hợp văn bản tại PDV</span>
+                    <span class="badge rounded-pill bg-secondary-subtle text-dark">
+                        @filteredSummaries.Count VB
+                    </span>
+                </div>
+
+                <div class="btn-group btn-group-sm flex-wrap" role="group">
+                    <button type="button"
+                            class="btn @(pdvDocDebtFilter == "all" ? "btn-dark" : "btn-outline-secondary")"
+                            style="white-space: nowrap;"
+                            @onclick='() => { pdvDocDebtFilter = "all"; pdvSummaryPager.Page = 1; }'>
+                        Tất cả (@baseSummaries.Count)
+                    </button>
+                    <button type="button"
+                            class="btn @(pdvDocDebtFilter == "any_unpaid" ? "btn-warning text-dark" : "btn-outline-secondary")"
+                            style="white-space: nowrap;"
+                            @onclick='() => { pdvDocDebtFilter = "any_unpaid"; pdvSummaryPager.Page = 1; }'>
+                        Còn nợ CT (@anyUnpaidCount)
+                    </button>
+                    <button type="button"
+                            class="btn @(pdvDocDebtFilter == "pkh_unpaid" ? "btn-danger" : "btn-outline-danger")"
+                            style="white-space: nowrap;"
+                            @onclick='() => { pdvDocDebtFilter = "pkh_unpaid"; pdvSummaryPager.Page = 1; }'>
+                        Nợ PKH (@pkhUnpaidDocsCount)
+                    </button>
+                    <button type="button"
+                            class="btn @(pdvDocDebtFilter == "pqln_unpaid" ? "btn-primary" : "btn-outline-primary")"
+                            style="white-space: nowrap;"
+                            @onclick='() => { pdvDocDebtFilter = "pqln_unpaid"; pdvSummaryPager.Page = 1; }'>
+                        Nợ PQLN (@pqlnUnpaidDocsCount)
+                    </button>
+                    <button type="button"
+                            class="btn @(pdvDocDebtFilter == "fully_paid" ? "btn-success" : "btn-outline-success")"
+                            style="white-space: nowrap;"
+                            @onclick='() => { pdvDocDebtFilter = "fully_paid"; pdvSummaryPager.Page = 1; }'>
+                        Đã trả đủ (@fullyPaidDocsCount)
+                    </button>
+                </div>
+            </div>
+
             @if (filteredSummaries.Count == 0)
             {
                 <div class="p-4 text-center text-muted small">Không có văn bản nào tại PDV phù hợp điều kiện lọc.</div>
@@ -1526,7 +1547,7 @@ else
                                     <td style="font-size: 12.5px;">
                                         <div><span class="text-muted">PKH tạo:</span> <b>@d.PkhCreatorName</b></div>
                                         <div><span class="text-muted">PQLN:</span> <b>@d.PqlnHandlerName</b></div>
-                                        <div><span class="text-muted">PDV nhận:</span> <b class="text-success">@d.PdvReceiverName</b></div>
+                                        <div><span class="text-muted">PDV nhận:</span> <b class="text-success">@GetPdvReceiver(d.PdvReceiverName)</b></div>
                                     </td>
 
                                     <td>
@@ -1537,7 +1558,7 @@ else
                                         else if (pkhC.Unpaid == 0)
                                         {
                                             <span class="vcb-status-pill pill-green">
-                                                <span class="dot"></span>Đã trả (@pkhC.Paid/@pkhC.Total)
+                                                <span class="dot"></span>Đã trả @pkhC.Paid/@pkhC.Total
                                             </span>
                                         }
                                         else
@@ -1556,7 +1577,7 @@ else
                                         else if (pqlnC.Unpaid == 0)
                                         {
                                             <span class="vcb-status-pill pill-green">
-                                                <span class="dot"></span>Đã trả (@pqlnC.Paid/@pqlnC.Total)
+                                                <span class="dot"></span>Đã trả @pqlnC.Paid/@pqlnC.Total
                                             </span>
                                         }
                                         else
@@ -1599,26 +1620,32 @@ else
             .OrderBy(x => x)
             .ToList();
 
-        var filteredItems = items
-            .Where(r =>
-            {
-                if (!MatchRow(r)) return false;
-                if (pdvDebtStatusFilter == "unpaid" && r.IsPaid) return false;
-                if (pdvDebtStatusFilter == "not_supplemented" && (r.IsSupplemented || r.IsPaid)) return false;
-                if (pdvDebtStatusFilter == "pending_verify" && (!r.IsSupplemented || r.IsPaid)) return false;
-                if (pdvDebtStatusFilter == "paid" && !r.IsPaid) return false;
-                return true;
-            })
+        var baseItems = items
+            .Where(r => MatchRow(r)
+                && (string.IsNullOrEmpty(pdvWorkflowFilter) || r.WorkflowType == pdvWorkflowFilter))
             .ToList();
+
+        var baseNotSuppCount = baseItems.Count(x => !x.IsSupplemented && !x.IsPaid);
+        var basePendingCount = baseItems.Count(x => x.IsSupplemented && !x.IsPaid);
+        var basePaidCount = baseItems.Count(x => x.IsPaid);
+        var baseUnpaidCount = baseNotSuppCount + basePendingCount;
+
+        var filteredItems = pdvDebtStatusFilter switch
+        {
+            "unpaid" => baseItems.Where(r => !r.IsPaid).ToList(),
+            "not_supplemented" => baseItems.Where(r => !r.IsSupplemented && !r.IsPaid).ToList(),
+            "pending_verify" => baseItems.Where(r => r.IsSupplemented && !r.IsPaid).ToList(),
+            "paid" => baseItems.Where(r => r.IsPaid).ToList(),
+            _ => baseItems
+        };
 
         var totalCount = items.Count;
         var paidCount = items.Count(x => x.IsPaid);
         var pendingVerifyCount = items.Count(x => x.IsSupplemented && !x.IsPaid);
         var notSupplementedCount = items.Count(x => !x.IsSupplemented && !x.IsPaid);
 
-
         <div class="vcb-kpi-grid-compact mb-3">
-            <div class="vcb-kpi-btn">
+            <div class="vcb-kpi-btn" style="cursor: default; pointer-events: none;">
                 <div>
                     <div class="kpi-num">@totalCount</div>
                     <div class="kpi-lbl">Tổng CT nợ của @sourceDeptLabel</div>
@@ -1626,7 +1653,7 @@ else
                 <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;"><i class="fa-solid fa-file-lines"></i></div>
             </div>
 
-            <div class="vcb-kpi-btn">
+            <div class="vcb-kpi-btn" style="cursor: default; pointer-events: none;">
                 <div>
                     <div class="kpi-num text-danger">@notSupplementedCount</div>
                     <div class="kpi-lbl">Chưa bổ sung</div>
@@ -1634,7 +1661,7 @@ else
                 <div class="kpi-ico" style="background: #fee2e2; color: #dc2626;">!</div>
             </div>
 
-            <div class="vcb-kpi-btn">
+            <div class="vcb-kpi-btn" style="cursor: default; pointer-events: none;">
                 <div>
                     <div class="kpi-num text-primary">@pendingVerifyCount</div>
                     <div class="kpi-lbl">Chờ xác nhận</div>
@@ -1642,7 +1669,7 @@ else
                 <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;">⏱</div>
             </div>
 
-            <div class="vcb-kpi-btn">
+            <div class="vcb-kpi-btn" style="cursor: default; pointer-events: none;">
                 <div>
                     <div class="kpi-num text-success">@paidCount</div>
                     <div class="kpi-lbl">Đã trả (Đã XN)</div>
@@ -1654,15 +1681,15 @@ else
         <div class="vcb-surface p-3 px-4 mb-3">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <div class="vcb-input-wrap" style="width: 250px;">
+                    <div class="vcb-input-wrap" style="width: 245px;">
                         <span class="vcb-input-icon" style="font-size: 13px;"><i class="fa-solid fa-magnifying-glass"></i></span>
                         <input class="vcb-input" style="height: 36px; font-size: 13px;"
                                value="@searchText"
                                @oninput="e => { searchText = e.Value?.ToString() ?? string.Empty; pager.Page = 1; }"
-                               placeholder="Tìm số VB, CIF, chứng từ nợ..." />
+                               placeholder="Tìm số VB, CIF, CT, cán bộ..." />
                     </div>
 
-                    <select class="form-select form-select-sm rounded-3" style="width: 210px; height: 36px;"
+                    <select class="form-select form-select-sm rounded-3" style="width: 235px; height: 36px;"
                             value="@creatorFilter"
                             @onchange="e => { creatorFilter = e.Value?.ToString() ?? string.Empty; pager.Page = 1; }">
                         <option value="">Tất cả CB tạo (@creators.Count)</option>
@@ -1672,14 +1699,12 @@ else
                         }
                     </select>
 
-                    <select class="form-select form-select-sm rounded-3" style="width: 205px; height: 36px;"
-                            value="@pdvDebtStatusFilter"
-                            @onchange="e => { pdvDebtStatusFilter = e.Value?.ToString() ?? string.Empty; pager.Page = 1; }">
-                        <option value="all">Tất cả chứng từ (@totalCount)</option>
-                        <option value="unpaid">Chưa trả (@(notSupplementedCount + pendingVerifyCount))</option>
-                        <option value="not_supplemented">Chưa bổ sung (@notSupplementedCount)</option>
-                        <option value="pending_verify">Chờ xác nhận (@pendingVerifyCount)</option>
-                        <option value="paid">Đã trả (@paidCount)</option>
+                    <select class="form-select form-select-sm rounded-3" style="width: 215px; height: 36px;"
+                            value="@pdvWorkflowFilter"
+                            @onchange="e => { pdvWorkflowFilter = e.Value?.ToString() ?? string.Empty; pager.Page = 1; }">
+                        <option value="">Mọi luồng xử lý</option>
+                        <option value="@WorkflowStandard">Tiêu chuẩn (PKH→PQLN→PDV)</option>
+                        <option value="@WorkflowDirectPdv">Chuyển thẳng (PKH→PDV)</option>
                     </select>
                 </div>
 
@@ -1688,228 +1713,64 @@ else
 
                     <button type="button"
                             class="btn btn-sm bg-white border rounded-3 px-3 fw-medium"
-                            style="height: 36px;"
+                            style="height: 36px; white-space: nowrap;"
+                            title="Xuất Excel nợ của @sourceDeptLabel"
                             disabled="@(filteredItems.Count == 0)"
                             @onclick="() => ExportPdvDeptDebtReportAsync(items, filteredItems, sourceDeptLabel, isPkhSource)">
-                        <i class="fa-solid fa-file-excel text-success me-1"></i> Xuất Excel nợ @sourceDeptLabel
+                        <i class="fa-solid fa-file-excel text-success me-1"></i> Xuất Excel
                     </button>
-
                 </div>
             </div>
         </div>
 
         <div class="vcb-surface">
-            <div class="p-3 px-4 border-bottom d-flex justify-content-between align-items-center" style="background: #f8fafc;">
+            <div class="p-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="background: #f8fafc;">
                 <div class="d-flex align-items-center gap-2">
                     <span class="fw-bold text-dark" style="font-size: 14.5px;">Danh sách chứng từ nợ của @sourceDeptLabel</span>
                     <span class="badge rounded-pill bg-secondary-subtle text-dark">
                         @filteredItems.Count CT · @filteredItems.Select(x => x.DocumentId).Distinct().Count() VB
                     </span>
                 </div>
-                <span class="small text-muted">
-                    Đã trả: <b>@filteredItems.Count(x => x.IsPaid)</b> · Chưa trả: <b>@filteredItems.Count(x => !x.IsPaid)</b>
-                </span>
+
+                <div class="btn-group btn-group-sm flex-wrap" role="group">
+                    <button type="button"
+                            class="btn @(pdvDebtStatusFilter == "all" ? "btn-dark" : "btn-outline-secondary")"
+                            style="white-space: nowrap;"
+                            @onclick='() => { pdvDebtStatusFilter = "all"; pager.Page = 1; }'>
+                        Tất cả (@baseItems.Count)
+                    </button>
+                    <button type="button"
+                            class="btn @(pdvDebtStatusFilter == "unpaid" ? "btn-warning text-dark" : "btn-outline-secondary")"
+                            style="white-space: nowrap;"
+                            @onclick='() => { pdvDebtStatusFilter = "unpaid"; pager.Page = 1; }'>
+                        Chưa trả (@baseUnpaidCount)
+                    </button>
+                    <button type="button"
+                            class="btn @(pdvDebtStatusFilter == "not_supplemented" ? "btn-danger" : "btn-outline-danger")"
+                            style="white-space: nowrap;"
+                            @onclick='() => { pdvDebtStatusFilter = "not_supplemented"; pager.Page = 1; }'>
+                        Chưa bổ sung (@baseNotSuppCount)
+                    </button>
+                    <button type="button"
+                            class="btn @(pdvDebtStatusFilter == "pending_verify" ? "btn-primary" : "btn-outline-primary")"
+                            style="white-space: nowrap;"
+                            @onclick='() => { pdvDebtStatusFilter = "pending_verify"; pager.Page = 1; }'>
+                        Chờ PDV XN (@basePendingCount)
+                    </button>
+                    <button type="button"
+                            class="btn @(pdvDebtStatusFilter == "paid" ? "btn-success" : "btn-outline-success")"
+                            style="white-space: nowrap;"
+                            @onclick='() => { pdvDebtStatusFilter = "paid"; pager.Page = 1; }'>
+                        Đã trả (@basePaidCount)
+                    </button>
+                </div>
             </div>
 
             @RenderDebtItemReportTable(filteredItems, pager)
         </div>
     };
 
-    async Task ExportPqlnReceivedSummaryCsv(
-        List<PqlnReceivedDocumentReportRow> exportDocs,
-        List<SupDebtItemReportRow> exportItems,
-        Dictionary<Guid, PqlnReceivedDocumentReportRow> docById)
-    {
-        var vnNow = DateTime.UtcNow.AddHours(7);
-        var modeLabel = groupByDocument ? "Gom theo Hồ sơ" : "Tách từng chứng từ";
-
-        var filterParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(searchText))
-            filterParts.Add("Từ khóa: " + searchText.Trim());
-        if (!string.IsNullOrEmpty(creatorFilter))
-            filterParts.Add("CB PQLN tiếp nhận: " + creatorFilter);
-        if (receivedStatusFilter == "unpaid")
-            filterParts.Add("Văn bản: Còn CT chưa trả");
-        else if (receivedStatusFilter == "paid")
-            filterParts.Add("Văn bản: Đã trả đủ CT");
-        if (!groupByDocument && pqlnReceivedSubFilter != "all")        {
-            var subLabel = pqlnReceivedSubFilter switch
-            {
-                "not_supplemented" => "Chưa bổ sung",
-                "pending_verify" => "Chờ PQLN XN",
-                "paid" => "Đã trả",
-                _ => "Tất cả"
-            };
-            filterParts.Add("Trạng thái CT: " + subLabel);
-        }
-        var filterDesc = filterParts.Count == 0 ? "Tất cả" : string.Join(" | ", filterParts);
-
-        var totalItems = exportItems.Count;
-        var totalQty = exportItems.Sum(x => Math.Max(1, x.Quantity));
-        var notSuppCount = exportItems.Count(x => !x.IsSupplemented && !x.IsPaid);
-        var pendingVerifyCount = exportItems.Count(x => x.IsSupplemented && !x.IsPaid);
-        var paidCount = exportItems.Count(x => x.IsPaid);
-        var unpaidCount = notSuppCount + pendingVerifyCount;
-
-        var byOrigin = BuildSummaryByOriginDept(exportItems);
-        var byReceiver = BuildSummaryByPqlnReceiver(exportItems, docById);
-        var byItem = GroupReceivedItemsByName(exportItems);
-
-        var deptCode = Session.CurrentUser?.DepartmentCode ?? "—";
-        var roleName = Session.CurrentUser?.Role ?? "—";
-
-        var sb = new System.Text.StringBuilder();
-
-        // PHẦN I: THÔNG TIN CHUNG & KPI TỔNG HỢP
-        sb.AppendLine(CsvRow(CsvEsc("BÁO CÁO TỔNG HỢP CHỨNG TỪ NỢ — PQLN TIẾP NHẬN TỪ KHỐI BÁN HÀNG")));
-        sb.AppendLine(CsvRow(CsvEsc("Ngày xuất"), CsvText(vnNow.ToString("dd/MM/yyyy HH:mm"))));
-        sb.AppendLine(CsvRow(CsvEsc("Đơn vị / Vai trò xuất"), CsvEsc(deptCode + " (" + roleName + ")")));
-        sb.AppendLine(CsvRow(CsvEsc("Chế độ đang xem"), CsvEsc(modeLabel)));
-        sb.AppendLine(CsvRow(CsvEsc("Bộ lọc áp dụng"), CsvEsc(filterDesc)));
-        sb.AppendLine();
-
-        sb.AppendLine(CsvRow(CsvEsc("I. CHỈ TIÊU TỔNG HỢP")));
-        sb.AppendLine(CsvRow(
-            CsvEsc("Tổng VB nhận PKH"),
-            CsvEsc("Tổng đầu mục CT"),
-            CsvEsc("Tổng SL chứng từ"),
-            CsvEsc("Chưa bổ sung (CT)"),
-            CsvEsc("Chờ PQLN XN (CT)"),
-            CsvEsc("Tổng chưa trả (CT)"),
-            CsvEsc("Đã trả (CT)")));
-        sb.AppendLine(CsvRow(
-            exportDocs.Count.ToString(),
-            totalItems.ToString(),
-            totalQty.ToString(),
-            notSuppCount.ToString(),
-            pendingVerifyCount.ToString(),
-            unpaidCount.ToString(),
-            paidCount.ToString()));
-        sb.AppendLine();
-
-        // PHẦN II: THỐNG KÊ THEO PKH & CB PQLN TIẾP NHẬN
-        sb.AppendLine(CsvRow(CsvEsc("II.A. THỐNG KÊ THEO PKH NỢ")));
-        AppendSummaryTable(sb, "PKH", byOrigin);
-        sb.AppendLine();
-
-        sb.AppendLine(CsvRow(CsvEsc("II.B. THỐNG KÊ THEO CB PQLN TIẾP NHẬN")));
-        AppendSummaryTable(sb, "CB PQLN tiếp nhận", byReceiver);
-        sb.AppendLine();
-
-        // PHẦN III: TỔNG HỢP GOM THEO CHỨNG TỪ NỢ
-        sb.AppendLine(CsvRow(CsvEsc("III. TỔNG HỢP GOM THEO CHỨNG TỪ NỢ")));
-        sb.AppendLine(CsvRow(
-            CsvEsc("STT"),
-            CsvEsc("Tên chứng từ nợ"),
-            CsvEsc("Số VB liên quan"),
-            CsvEsc("Tổng đầu mục (CT)"),
-            CsvEsc("Tổng SL"),
-            CsvEsc("Chưa bổ sung (CT)"),
-            CsvEsc("Chờ PQLN XN (CT)"),
-            CsvEsc("Đã trả (CT)"),
-            CsvEsc("Còn nợ (CT)"),
-            CsvEsc("Danh sách số VB")));
-        for (var i = 0; i < byItem.Count; i++)
-        {
-            var g = byItem[i];
-            sb.AppendLine(CsvRow(
-                (i + 1).ToString(),
-                CsvEsc(g.DisplayName),
-                g.DocCount.ToString(),
-                g.ItemCount.ToString(),
-                g.TotalQuantity.ToString(),
-                g.NotSupplementedCount.ToString(),
-                g.PendingVerifyCount.ToString(),
-                g.PaidCount.ToString(),
-                g.UnpaidCount.ToString(),
-                CsvEsc(string.Join("; ", g.RelatedDocNumbers))));
-        }
-        sb.AppendLine();
-
-        // PHẦN IV: CHI TIẾT TỪNG HỒ SƠ & CHỨNG TỪ NỢ
-        sb.AppendLine(CsvRow(CsvEsc("IV. CHI TIẾT TỪNG HỒ SƠ & CHỨNG TỪ NỢ")));
-        sb.AppendLine(CsvRow(
-            CsvEsc("STT"),
-            CsvEsc("Số văn bản"),
-            CsvEsc("Khách hàng"),
-            CsvEsc("Mã CIF"),
-            CsvEsc("Luồng xử lý"),
-            CsvEsc("Ngày phát sinh"),
-            CsvEsc("Trạng thái HS"),
-            CsvEsc("CB PKH nợ"),
-            CsvEsc("PKH"),
-            CsvEsc("CB PQLN tiếp nhận"),
-            CsvEsc("Tên chứng từ nợ"),
-            CsvEsc("SL"),
-            CsvEsc("Trạng thái CT"),
-            CsvEsc("Đã trả VB (CT)"),
-            CsvEsc("Tổng CT VB"),
-            CsvEsc("Còn nợ VB (CT)"),
-            CsvEsc("Tiến độ VB"),
-            CsvEsc("Thời điểm PQLN XN")));
-
-        var stt = 1;
-        var itemsByDoc = exportItems.GroupBy(x => x.DocumentId).ToDictionary(g => g.Key, g => g.ToList());
-        foreach (var d in exportDocs)
-        {
-            var fullTotal = d.Items.Count;
-            var fullPaid = d.Items.Count(x => x.IsPaid);
-            var fullUnpaid = fullTotal - fullPaid;
-            var progressText = fullPaid + "/" + fullTotal;
-
-            if (!itemsByDoc.TryGetValue(d.DocumentId, out var docItems) || docItems.Count == 0)
-            {
-                sb.AppendLine(CsvRow(
-                    (stt++).ToString(),
-                    CsvEsc(d.DocumentNumber),
-                    CsvEsc(d.CustomerName),
-                    CsvText(d.CustomerCif),
-                    CsvEsc(WorkflowBadgeText(d.WorkflowType)),
-                    CsvText(FormatDate(d.IssueDate)),
-                    CsvEsc(StatusLabel(d.DocumentStatus)),
-                    CsvEsc(d.PkhCreatorName),
-                    CsvEsc(d.Items.FirstOrDefault()?.SourceDepartmentCode ?? DeptPkh),
-                    CsvEsc(d.PqlnReceiverName),
-                    CsvEsc("Không có"),
-                    "0",
-                    CsvEsc("—"),
-                    fullPaid.ToString(),
-                    fullTotal.ToString(),
-                    fullUnpaid.ToString(),
-                    CsvText(progressText),
-                    CsvEsc(string.Empty)));
-                continue;
-            }
-
-            foreach (var it in docItems)
-            {
-                var statusText = it.IsPaid ? "Đã trả" : (it.IsSupplemented ? "Chờ PQLN XN" : "Chưa bổ sung");
-                sb.AppendLine(CsvRow(
-                    (stt++).ToString(),
-                    CsvEsc(d.DocumentNumber),
-                    CsvEsc(d.CustomerName),
-                    CsvText(d.CustomerCif),
-                    CsvEsc(WorkflowBadgeText(d.WorkflowType)),
-                    CsvText(FormatDate(d.IssueDate)),
-                    CsvEsc(StatusLabel(d.DocumentStatus)),
-                    CsvEsc(it.CreatedByName),
-                    CsvEsc(it.SourceDepartmentCode),
-                    CsvEsc(d.PqlnReceiverName),
-                    CsvEsc(it.ItemName),
-                    Math.Max(1, it.Quantity).ToString(),
-                    CsvEsc(statusText),
-                    fullPaid.ToString(),
-                    fullTotal.ToString(),
-                    fullUnpaid.ToString(),
-                    CsvText(progressText),
-                    CsvText(it.VerifiedAt.HasValue ? FormatVnTime(it.VerifiedAt.Value) : string.Empty)));
-            }
-        }
-
-        var fileName = "Bao_cao_SUP_PQLN_TiepNhan_TongHop_" + vnNow.ToString("yyyyMMdd_HHmm") + ".csv";
-        await DownloadCsvAsync(sb.ToString(), fileName);
-    }
-        static List<DeptOrHandlerSummary> BuildSummaryByKey(
+    static List<DeptOrHandlerSummary> BuildSummaryByKey(
         List<SupDebtItemReportRow> items,
         Func<SupDebtItemReportRow, string> keySelector)
     {
@@ -1928,28 +1789,6 @@ else
             .OrderByDescending(x => x.UnpaidCount)
             .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
-    }
-
-    sealed class DetailExportRow
-    {
-        public string DocumentNumber { get; init; } = "";
-        public string CustomerName { get; init; } = "";
-        public string? CustomerCif { get; init; }
-        public string WorkflowType { get; init; } = "";
-        public string IssueDate { get; init; } = "";
-        public string DocumentStatus { get; init; } = "";
-        public string CreatorName { get; init; } = "";
-        public string SourceDept { get; init; } = "";
-        public string ReceiverHandler { get; init; } = "";
-        public string ReceiverDept { get; init; } = "";
-        public string ItemName { get; init; } = "";
-        public int Quantity { get; init; }
-        public string ItemStatus { get; init; } = "";
-        public string StatusTone { get; init; } = "none"; // "red" | "blue" | "green" | "none"
-        public int DocPaidCount { get; init; }
-        public int DocTotalCount { get; init; }
-        public int DocUnpaidCount { get; init; }
-        public string VerifiedAtText { get; init; } = "";
     }
 
     static string GetItemStatusTone(SupDebtItemReportRow it)
@@ -1993,6 +1832,7 @@ else
                 var docAll = fullItemsByDoc.TryGetValue(it.DocumentId, out var lst) ? lst : new List<SupDebtItemReportRow> { it };
                 var total = docAll.Count;
                 var paid = docAll.Count(x => x.IsPaid);
+
                 return new DetailExportRow
                 {
                     DocumentNumber = it.DocumentNumber,
@@ -2007,7 +1847,7 @@ else
                     ReceiverDept = it.OwedToDepartment,
                     ItemName = it.ItemName,
                     Quantity = Math.Max(1, it.Quantity),
-                    ItemStatus = GetItemStatusText(it, "Chờ " + it.OwedToDepartment + " XN"),
+                    ItemStatus = GetItemStatusText(it, GetPendingVerifyLabel(it.OwedToDepartment)),
                     StatusTone = GetItemStatusTone(it),
                     DocPaidCount = paid,
                     DocTotalCount = total,
@@ -2047,9 +1887,7 @@ else
         var filterParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(searchText)) filterParts.Add("Từ khóa: " + searchText.Trim());
         if (!string.IsNullOrEmpty(creatorFilter)) filterParts.Add("CB PQLN tiếp nhận: " + creatorFilter);
-        if (receivedStatusFilter == "unpaid") filterParts.Add("Văn bản: Còn CT chưa trả");
-        else if (receivedStatusFilter == "paid") filterParts.Add("Văn bản: Đã trả đủ CT");
-        if (!groupByDocument && pqlnReceivedSubFilter != "all")
+        if (pqlnReceivedSubFilter != "all")
         {
             filterParts.Add("Trạng thái CT: " + pqlnReceivedSubFilter switch
             {
@@ -2156,6 +1994,8 @@ else
         var filterParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(searchText)) filterParts.Add("Từ khóa: " + searchText.Trim());
         if (!string.IsNullOrEmpty(creatorFilter)) filterParts.Add("CB tạo: " + creatorFilter);
+        if (!string.IsNullOrEmpty(pdvWorkflowFilter))
+            filterParts.Add("Luồng: " + WorkflowBadgeText(pdvWorkflowFilter));
         if (pdvDebtStatusFilter != "all")
         {
             filterParts.Add("Trạng thái CT: " + pdvDebtStatusFilter switch
@@ -2178,6 +2018,7 @@ else
                 var docAll = fullItemsByDoc.TryGetValue(it.DocumentId, out var lst) ? lst : new List<SupDebtItemReportRow> { it };
                 var total = docAll.Count;
                 var paid = docAll.Count(x => x.IsPaid);
+
                 return new DetailExportRow
                 {
                     DocumentNumber = it.DocumentNumber,
@@ -2365,7 +2206,7 @@ else
         AppendPdvDocGroupTable("II.A. THỐNG KÊ THEO LUỒNG XỬ LÝ", "Luồng xử lý", XlsxStyle.HeaderGreen,
             d => d.WorkflowType ?? string.Empty, k => WorkflowBadgeText(k));
         AppendPdvDocGroupTable("II.B. THỐNG KÊ THEO CB PDV TIẾP NHẬN", "CB PDV tiếp nhận", XlsxStyle.HeaderBlue,
-            d => string.IsNullOrWhiteSpace(d.PdvReceiverName) ? "Chờ tiếp nhận" : d.PdvReceiverName.Trim(), k => k);
+            d => GetPdvReceiver(d.PdvReceiverName), k => k);
 
         // ---- Sheet 2: 2. Gom chứng từ ----
         var pkhDocKeys = pkhScope.Select(x => (Key: NormalizeDebtItemKey(x.ItemName), Src: "PKH")).ToList();
@@ -2450,7 +2291,7 @@ else
             r.Cells.Add(XlsxSheet.Text(7, StatusLabel(d.DocumentStatus), textStyle));
             r.Cells.Add(XlsxSheet.Text(8, d.PkhCreatorName, textStyle));
             r.Cells.Add(XlsxSheet.Text(9, d.PqlnHandlerName, textStyle));
-            r.Cells.Add(XlsxSheet.Text(10, d.PdvReceiverName, textStyle));
+            r.Cells.Add(XlsxSheet.Text(10, GetPdvReceiver(d.PdvReceiverName), textStyle));
             r.Cells.Add(XlsxSheet.Number(11, pkhC.Paid, intStyle));
             r.Cells.Add(XlsxSheet.Number(12, pkhC.Total, intStyle));
             r.Cells.Add(XlsxSheet.Number(13, pqlnC.Paid, intStyle));
@@ -2754,166 +2595,5 @@ else
             safeFileName,
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             streamRef);
-    }
-
-    static void AppendSummaryTable(System.Text.StringBuilder sb, string labelHeader, List<DeptOrHandlerSummary> rows)
-    {
-        sb.AppendLine(CsvRow(
-            CsvEsc("STT"),
-            CsvEsc(labelHeader),
-            CsvEsc("Số VB"),
-            CsvEsc("Tổng đầu mục (CT)"),
-            CsvEsc("Tổng SL"),
-            CsvEsc("Chưa bổ sung (CT)"),
-            CsvEsc("Chờ PQLN XN (CT)"),
-            CsvEsc("Đã trả (CT)"),
-            CsvEsc("Còn nợ (CT)")));
-        for (var i = 0; i < rows.Count; i++)
-        {
-            var r = rows[i];
-            sb.AppendLine(CsvRow(
-                (i + 1).ToString(),
-                CsvEsc(r.Name),
-                r.DocCount.ToString(),
-                r.ItemCount.ToString(),
-                r.TotalQuantity.ToString(),
-                r.NotSupplementedCount.ToString(),
-                r.PendingVerifyCount.ToString(),
-                r.PaidCount.ToString(),
-                r.UnpaidCount.ToString()));
-        }
-    }
-
-    static string CsvRow(params string[] cells) => string.Join(",", cells);
-
-    static string CsvEsc(string? value)
-    {
-        if (string.IsNullOrEmpty(value)) return "\"\"";
-        var s = value.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ");
-        var trimmed = s.TrimStart();
-        if (trimmed.Length > 0 &&
-            ("=@+".IndexOf(trimmed[0]) >= 0
-             || (trimmed[0] == '-' && (trimmed.Length == 1 || !char.IsDigit(trimmed[1])))))
-        {
-            s = "'" + s;
-        }
-        var escaped = s.Replace("\"", "\"\"");
-        return "\"" + escaped + "\"";
-    }
-
-    static string CsvText(string? value)
-    {
-        if (string.IsNullOrEmpty(value)) return "\"\"";
-        var s = value.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ");
-        var escaped = s.Replace("\"", "\"\"\"\"");
-        return "\"=\"\"" + escaped + "\"\"\"";
-    }
-
-    async Task ExportOriginatedCsv(SupOriginatedDebtReportDto report, bool isPqlnOriginated)
-    {
-        var sb = new System.Text.StringBuilder();
-        sb.AppendLine("Tình trạng trả,Số văn bản,Khách hàng,Mã CIF,Luồng xử lý,Tên chứng từ nợ,Số lượng,Đơn vị tạo,Cán bộ tạo,Đơn vị nhận nợ,Cán bộ nhận nợ,Ngày phát sinh");
-
-        void AppendRows(IEnumerable<SupDebtItemReportRow> list)
-        {
-            foreach (var r in list.Where(MatchRow))
-            {
-                var paidText = r.IsPaid ? "Đã trả" : (r.IsSupplemented ? "Chờ xác nhận" : "Chưa bổ sung");
-                sb.AppendLine(CsvRow(
-                    CsvEsc(paidText),
-                    CsvEsc(r.DocumentNumber),
-                    CsvEsc(r.CustomerName),
-                    CsvEsc(r.CustomerCif),
-                    CsvEsc(WorkflowBadgeText(r.WorkflowType)),
-                    CsvEsc(r.ItemName),
-                    Math.Max(1, r.Quantity).ToString(),
-                    CsvEsc(r.SourceDepartmentCode),
-                    CsvEsc(r.CreatedByName),
-                    CsvEsc(r.OwedToDepartment),
-                    CsvEsc(r.OwedToHandlerName),
-                    CsvEsc(FormatDate(r.IssueDate))));
-            }
-        }
-
-        AppendRows(report.UnpaidItems);
-        AppendRows(report.PaidItems);
-
-        var prefix = isPqlnOriginated ? "Bao_cao_SUP_PQLN_KhoiTao" : "Bao_cao_SUP_" + ActiveReportDept;
-        var fileName = prefix + "_" + DateTime.UtcNow.AddHours(7).ToString("yyyyMMdd_HHmm") + ".csv";
-        await DownloadCsvAsync(sb.ToString(), fileName);
-    }
-
-    async Task ExportPdvSummaryCsv(
-        List<PdvDocumentSummaryRow> rows,
-        Dictionary<Guid, (int Total, int Paid, int Unpaid)> pkhCountsByDoc,
-        Dictionary<Guid, (int Total, int Paid, int Unpaid)> pqlnCountsByDoc)
-    {
-        var sb = new System.Text.StringBuilder();
-        sb.AppendLine("Số văn bản,Khách hàng,Mã CIF,Luồng xử lý,CB PKH tạo,CB PQLN xử lý,CB PDV nhận,Nợ PKH đã trả,Tổng nợ PKH,Nợ PQLN đã trả,Tổng nợ PQLN,Ngày phát sinh,Trạng thái HS");
-        foreach (var d in rows)
-        {
-            var pkhC = GetDocCounts(pkhCountsByDoc, d.DocumentId);
-            var pqlnC = GetDocCounts(pqlnCountsByDoc, d.DocumentId);
-            sb.AppendLine(CsvRow(
-                CsvEsc(d.DocumentNumber),
-                CsvEsc(d.CustomerName),
-                CsvEsc(d.CustomerCif),
-                CsvEsc(WorkflowBadgeText(d.WorkflowType)),
-                CsvEsc(d.PkhCreatorName),
-                CsvEsc(d.PqlnHandlerName),
-                CsvEsc(d.PdvReceiverName),
-                pkhC.Paid.ToString(),
-                pkhC.Total.ToString(),
-                pqlnC.Paid.ToString(),
-                pqlnC.Total.ToString(),
-                CsvEsc(FormatDate(d.IssueDate)),
-                CsvEsc(StatusLabel(d.DocumentStatus))));
-        }
-
-        var fileName = "Bao_cao_SUP_PDV_TongHop_" + DateTime.UtcNow.AddHours(7).ToString("yyyyMMdd_HHmm") + ".csv";
-        await DownloadCsvAsync(sb.ToString(), fileName);
-    }
-
-    async Task ExportPdvDeptDebtCsv(List<SupDebtItemReportRow> rows, string sourceDeptLabel)
-    {
-        var sb = new System.Text.StringBuilder();
-        sb.AppendLine("Nguồn nợ,Tình trạng trả,Số văn bản,Khách hàng,Mã CIF,Tên chứng từ nợ,Số lượng,Cán bộ tạo,Đơn vị nhận xác nhận,Cán bộ nhận xác nhận,Ngày phát sinh");
-        foreach (var r in rows)
-        {
-            var paidText = r.IsPaid ? "Đã trả" : (r.IsSupplemented ? "Chờ xác nhận" : "Chưa bổ sung");
-            sb.AppendLine(CsvRow(
-                CsvEsc(r.SourceDepartmentCode),
-                CsvEsc(paidText),
-                CsvEsc(r.DocumentNumber),
-                CsvEsc(r.CustomerName),
-                CsvEsc(r.CustomerCif),
-                CsvEsc(r.ItemName),
-                Math.Max(1, r.Quantity).ToString(),
-                CsvEsc(r.CreatedByName),
-                CsvEsc(r.OwedToDepartment),
-                CsvEsc(r.OwedToHandlerName),
-                CsvEsc(FormatDate(r.IssueDate))));
-        }
-
-        var fileName = "Bao_cao_SUP_PDV_No_" + sourceDeptLabel + "_" + DateTime.UtcNow.AddHours(7).ToString("yyyyMMdd_HHmm") + ".csv";
-        await DownloadCsvAsync(sb.ToString(), fileName);
-    }
-
-    async Task DownloadCsvAsync(string csvContent, string fileName)
-    {
-        var bytes = System.Text.Encoding.UTF8.GetPreamble()
-            .Concat(System.Text.Encoding.UTF8.GetBytes(csvContent))
-            .ToArray();
-        var base64 = Convert.ToBase64String(bytes);
-        var safeFileName = fileName.Replace("\\", "_").Replace("'", "_").Replace("\r", "").Replace("\n", "");
-
-        var js = "(function(){var bin=atob('" + base64
-            + "');var u8=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);"
-            + "var url=URL.createObjectURL(new Blob([u8],{type:'text/csv;charset=utf-8;'}));"
-            + "var a=document.createElement('a');a.href=url;a.download='" + safeFileName
-            + "';document.body.appendChild(a);a.click();document.body.removeChild(a);"
-            + "setTimeout(function(){URL.revokeObjectURL(url);},1000);})()";
-
-        await JS.InvokeVoidAsync("eval", js);
     }
 }
