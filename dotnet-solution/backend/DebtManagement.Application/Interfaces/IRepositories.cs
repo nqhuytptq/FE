@@ -23,6 +23,14 @@ public interface IDebtDocumentRepository
     Task RemoveDebtItemsAsync(Guid documentId);
     Task UpdateDebtItemAsync(DebtItem item);
     Task DeleteDebtItemAsync(Guid itemId);
+
+    /// <summary>
+    /// Chạy toàn bộ thao tác trong một transaction DB: lỗi giữa chừng sẽ rollback hết
+    /// (trạng thái hồ sơ, chứng từ nợ và lịch sử luân chuyển luôn khớp nhau).
+    /// Nếu đang ở trong một transaction thì chạy luôn trong transaction đó.
+    /// </summary>
+    Task ExecuteInTransactionAsync(Func<Task> action);
+    Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action);
 }
 
 public interface IDepartmentRepository

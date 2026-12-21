@@ -32,10 +32,16 @@ public class DebtItemVerificationService(
         if (!allCompleted)
             return;
 
-        if (wf == WorkflowStandard && string.Equals(actorDeptCode, WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase))
+        // Luồng tiêu chuẩn luôn phải qua bước PDV bàn giao bộ hồ sơ sang PKT,
+        // kể cả khi chứng từ cuối cùng được xác nhận bởi PQLN (chiều nợ Bán hàng -> PQLN).
+        if (wf == WorkflowStandard)
         {
+            var isPdvActor = string.Equals(actorDeptCode, WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase);
+
             d.Status = DocumentStatus.PdvPendingTransferPkt;
-            d.PdvFinalVerifierId = actorUserId;
+            // Người chuyển sang PKT phải là cán bộ PDV: nếu người xác nhận cuối không thuộc PDV
+            // thì giao cho cán bộ PDV đang xử lý hồ sơ.
+            d.PdvFinalVerifierId = isPdvActor ? actorUserId : d.PdvReceiverId;
             d.CompletedAt ??= completedAt;
             await docs.UpdateAsync(d);
 
@@ -46,7 +52,9 @@ public class DebtItemVerificationService(
                 CirculationAction.Completed,
                 DocumentStatus.PdvPendingTransferPkt,
                 actorUserId,
-                "Đã xác nhận đủ toàn bộ chứng từ nợ — Chờ cán bộ PDV chuyển toàn bộ hồ sơ sang PKT");
+                isPdvActor
+                    ? "Đã xác nhận đủ toàn bộ chứng từ nợ — Chờ cán bộ PDV chuyển toàn bộ hồ sơ sang PKT"
+                    : $"Đã xác nhận đủ toàn bộ chứng từ nợ (xác nhận cuối bởi NV {actorDeptCode}) — Chờ cán bộ PDV chuyển toàn bộ hồ sơ sang PKT");
             return;
         }
 

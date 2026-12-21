@@ -51,7 +51,8 @@ public class DebtDocumentsController(IDebtDocumentService service) : ControllerB
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
     {
-        try { await service.DeleteAsync(id); return NoContent(); }
+        try { await service.DeleteAsync(id, CurrentUserId); return NoContent(); }
+        catch (UnauthorizedAccessException ex) { return StatusCode(StatusCodes.Status403Forbidden, new { error = ex.Message }); }
         catch (Exception ex) { return BadRequest(new { error = ex.Message }); }
     }
 

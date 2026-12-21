@@ -19,14 +19,14 @@ public interface IKpiCalculationService
     Task<KpiConfigDto> GetConfigAsync();
     Task<KpiConfigDto> UpdateConfigAsync(UpdateKpiConfigRequest request, Guid adminUserId);
 
-    Task<KpiPeriodDetailDto?> GetPeriodAsync(int year, int month);
+    Task<KpiPeriodDetailDto?> GetPeriodAsync(int year, int month, Guid currentUserId);
     Task<KpiPeriodDetailDto> CalculateOrRefreshPeriodAsync(int year, int month, Guid adminUserId);
     Task<KpiPeriodDetailDto> UpdateViolationOverrideAsync(Guid violationId, UpdateViolationOverrideRequest request, Guid adminUserId);
     Task<KpiPeriodDetailDto> FinalizePeriodAsync(int year, int month, string? notes, Guid adminUserId);
     Task<KpiPeriodDetailDto> ReopenPeriodAsync(int year, int month, Guid adminUserId);
 
-    Task<KpiCumulativeReportDto> GetCumulativeReportAsync(int fromYear, int fromMonth, int toYear, int toMonth);
-    Task<byte[]> ExportCumulativeExcelAsync(int fromYear, int fromMonth, int toYear, int toMonth);
+    Task<KpiCumulativeReportDto> GetCumulativeReportAsync(int fromYear, int fromMonth, int toYear, int toMonth, Guid currentUserId);
+    Task<byte[]> ExportCumulativeExcelAsync(int fromYear, int fromMonth, int toYear, int toMonth, Guid currentUserId);
     byte[] ExportDepartmentDetailExcel(
     string departmentCode,
     string departmentName,

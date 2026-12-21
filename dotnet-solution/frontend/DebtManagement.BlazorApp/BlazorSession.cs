@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 
 namespace DebtManagement.BlazorApp;
 
-public sealed class BlazorSession(IAuthService authService, ProtectedLocalStorage storage)
+public sealed class BlazorSession(IAuthService authService, IUserService userService, ProtectedLocalStorage storage)
 {
     private const string StorageKey = "vcb-current-user";
     public AppUserDto? CurrentUser { get; private set; }
@@ -19,7 +19,22 @@ public sealed class BlazorSession(IAuthService authService, ProtectedLocalStorag
         try
         {
             var stored = await storage.GetAsync<AppUserDto>(StorageKey);
-            if (stored.Success) CurrentUser = stored.Value;
+            if (stored.Success && stored.Value != null)
+            {
+                // Luôn đọc lại tài khoản từ DB: tài khoản bị khóa/xóa sẽ bị đăng xuất,
+                // quyền và phòng ban luôn lấy theo dữ liệu mới nhất thay vì bản lưu ở trình duyệt.
+                var fresh = await userService.GetByIdAsync(stored.Value.Id);
+                if (fresh != null && fresh.IsActive)
+                {
+                    CurrentUser = fresh;
+                    await storage.SetAsync(StorageKey, fresh);
+                }
+                else
+                {
+                    CurrentUser = null;
+                    await storage.DeleteAsync(StorageKey);
+                }
+            }
         }
         catch
         {

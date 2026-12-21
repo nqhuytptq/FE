@@ -18,6 +18,8 @@ internal static class DebtDocumentRules
     {
         var user = await users.GetByIdAsync(userId)
             ?? throw new UnauthorizedAccessException("Không tìm thấy người dùng");
+        if (!user.IsActive)
+            throw new UnauthorizedAccessException("Tài khoản đã bị khóa. Vui lòng liên hệ Quản trị viên.");
         var dept = user.DepartmentId.HasValue
             ? await departments.GetByIdAsync(user.DepartmentId.Value)
             : null;

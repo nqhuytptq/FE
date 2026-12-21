@@ -37,8 +37,7 @@ private static IQueryable<DebtDocument> Base(AppDbContext db) => db.DebtDocument
     {
         var affected = await db.DebtDocuments
             .Where(d => d.Id == id
-                    && d.Status == DocumentStatus.PqlnPendingReceive
-                    && d.PqlnReceiverId == null)
+                    && d.Status == DocumentStatus.PqlnPendingReceive)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(d => d.PqlnReceiverId, staffUserId)
                 .SetProperty(d => d.PqlnReceivedAt, receivedAt)
@@ -63,8 +62,7 @@ private static IQueryable<DebtDocument> Base(AppDbContext db) => db.DebtDocument
     {
         var affected = await db.DebtDocuments
             .Where(d => d.Id == id
-                    && d.Status == DocumentStatus.PdvPendingReceive
-                    && d.PdvReceiverId == null)
+                    && d.Status == DocumentStatus.PdvPendingReceive)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(d => d.PdvReceiverId, staffUserId)
                 .SetProperty(d => d.PdvReceivedAt, receivedAt)
@@ -124,5 +122,35 @@ private static IQueryable<DebtDocument> Base(AppDbContext db) => db.DebtDocument
     public async Task AddDebtItemsAsync(IEnumerable<DebtItem> items) { db.DebtItems.AddRange(items); await db.SaveChangesAsync(); }
     public async Task RemoveDebtItemsAsync(Guid documentId) { var items = await db.DebtItems.Where(i => i.DebtDocumentId == documentId).ToListAsync(); if (items.Count > 0) { db.DebtItems.RemoveRange(items); await db.SaveChangesAsync(); } }
     public async Task UpdateDebtItemAsync(DebtItem item) { db.DebtItems.Update(item); await db.SaveChangesAsync(); }
+    public Task ExecuteInTransactionAsync(Func<Task> action)
+        => ExecuteInTransactionAsync(async () => { await action(); return true; });
+
+    public async Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> action)
+    {
+        // Đã có transaction bao ngoài -> dùng chung, không mở transaction lồng nhau
+        if (db.Database.CurrentTransaction != null)
+            return await action();
+
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            try
+            {
+                var result = await action();
+                await tx.CommitAsync();
+                return result;
+            }
+            catch
+            {
+                await tx.RollbackAsync();
+                // DbContext sống lâu (Blazor Server circuit): bỏ các thay đổi đang track
+                // để lần SaveChanges sau không ghi lại dữ liệu của thao tác đã rollback.
+                db.ChangeTracker.Clear();
+                throw;
+            }
+        });
+    }
+
     public async Task DeleteDebtItemAsync(Guid itemId) { var item = await db.DebtItems.FindAsync(itemId); if (item != null) { db.DebtItems.Remove(item); await db.SaveChangesAsync(); } }
 }

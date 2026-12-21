@@ -40,7 +40,7 @@ public class KpiController(
 
     [HttpGet("periods/{year:int}/{month:int}")]
     public async Task<IActionResult> GetPeriod(int year, int month)
-        => Ok(await kpiService.GetPeriodAsync(year, month));
+        => Ok(await kpiService.GetPeriodAsync(year, month, CurrentUserId));
 
     [HttpPost("periods/{year:int}/{month:int}/calculate")]
     public async Task<IActionResult> CalculatePeriod(int year, int month)
@@ -62,14 +62,14 @@ public class KpiController(
     public async Task<IActionResult> GetReport(
         [FromQuery] int fromYear, [FromQuery] int fromMonth,
         [FromQuery] int toYear, [FromQuery] int toMonth)
-        => Ok(await kpiService.GetCumulativeReportAsync(fromYear, fromMonth, toYear, toMonth));
+        => Ok(await kpiService.GetCumulativeReportAsync(fromYear, fromMonth, toYear, toMonth, CurrentUserId));
 
     [HttpGet("export")]
     public async Task<IActionResult> ExportExcel(
         [FromQuery] int fromYear, [FromQuery] int fromMonth,
         [FromQuery] int toYear, [FromQuery] int toMonth)
     {
-        var bytes = await kpiService.ExportCumulativeExcelAsync(fromYear, fromMonth, toYear, toMonth);
+        var bytes = await kpiService.ExportCumulativeExcelAsync(fromYear, fromMonth, toYear, toMonth, CurrentUserId);
         var fileName = $"KPI_ChungTuNo_{fromYear}{fromMonth:D2}_{toYear}{toMonth:D2}.xlsx";
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
     }

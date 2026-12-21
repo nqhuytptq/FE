@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DebtManagement.Shared.Constants;
 using DebtManagement.Shared.DTOs;
 using DebtManagement.Application.Interfaces;
@@ -189,7 +190,10 @@ public class DebtDocumentService(
         return result;
     }
 
-    public async Task<DebtDocumentDto> CreateAsync(CreateDebtDocumentRequest r, Guid uid)
+    public Task<DebtDocumentDto> CreateAsync(CreateDebtDocumentRequest r, Guid uid)
+        => docs.ExecuteInTransactionAsync(() => CreateCoreAsync(r, uid));
+
+    private async Task<DebtDocumentDto> CreateCoreAsync(CreateDebtDocumentRequest r, Guid uid)
     {
         var (user, salesDept) = await GetActorAsync(users, departments, uid);
         if (salesDept == null || !WorkflowConstants.IsSalesDept(salesDept.Code) || user.Role != WorkflowConstants.RoleStaff)
@@ -282,7 +286,10 @@ public class DebtDocumentService(
         return $"VB-{nowVn:yyyy-MM-dd}-{Random.Shared.Next(10000000, 100000000)}";
     }
 
-    public async Task<DebtDocumentDto> UpdateAsync(Guid id, UpdateDebtDocumentRequest r, Guid uid)
+    public Task<DebtDocumentDto> UpdateAsync(Guid id, UpdateDebtDocumentRequest r, Guid uid)
+        => docs.ExecuteInTransactionAsync(() => UpdateCoreAsync(id, r, uid));
+
+    private async Task<DebtDocumentDto> UpdateCoreAsync(Guid id, UpdateDebtDocumentRequest r, Guid uid)
     {
         var (user, dept) = await GetActorAsync(users, departments, uid);
         var pkh = await departments.GetByCodeAsync("PKH");
@@ -294,12 +301,34 @@ public class DebtDocumentService(
         if (!CanEdit(user, dept, d))
             throw new UnauthorizedAccessException("Bạn chỉ được sửa hồ sơ do chính mình khởi tạo hoặc tiếp nhận");
 
-        d.CustomerName = r.CustomerName.Trim();
-        d.CustomerCif = string.IsNullOrWhiteSpace(r.CustomerCif) ? null : r.CustomerCif.Trim();
-        d.CustomerType = NormalizeCustomerType(r.CustomerType);
+        var changes = new List<EditChange>();
+        void Track(string field, string? oldValue, string? newValue)
+        {
+            if (!string.Equals(oldValue ?? "", newValue ?? "", StringComparison.Ordinal))
+                changes.Add(new EditChange(field, oldValue, newValue));
+        }
+
+        var newCustomerName = r.CustomerName.Trim();
+        var newCif = string.IsNullOrWhiteSpace(r.CustomerCif) ? null : r.CustomerCif.Trim();
+        var newCustomerType = NormalizeCustomerType(r.CustomerType);
+        var newPriority = Enum.TryParse<DocumentPriority>(r.Priority, true, out var parsedPriority) ? parsedPriority : DocumentPriority.Normal;
+
+        Track("Tên khách hàng", d.CustomerName, newCustomerName);
+        Track("CIF", d.CustomerCif, newCif);
+        Track("Loại khách hàng", d.CustomerType, newCustomerType);
+        Track("Độ ưu tiên", d.Priority.ToString(), newPriority.ToString());
+        Track("Ghi chú", d.Notes, r.Notes);
+
+        d.CustomerName = newCustomerName;
+        d.CustomerCif = newCif;
+        d.CustomerType = newCustomerType;
         if (d.Status is DocumentStatus.PkhPendingSup or DocumentStatus.ReturnedToPkh)
-            d.WorkflowType = NormalizeWorkflowType(r.WorkflowType);
-        d.Priority = Enum.TryParse<DocumentPriority>(r.Priority, true, out var parsedPriority) ? parsedPriority : DocumentPriority.Normal;
+        {
+            var newWorkflow = NormalizeWorkflowType(r.WorkflowType);
+            Track("Luồng xử lý", d.WorkflowType, newWorkflow);
+            d.WorkflowType = newWorkflow;
+        }
+        d.Priority = newPriority;
         d.Notes = r.Notes;
 
         if (r.DebtItems != null)
@@ -307,14 +336,13 @@ public class DebtDocumentService(
             var isPqlnEditor = string.Equals(dept?.Code, "PQLN", StringComparison.OrdinalIgnoreCase);
             var existingItems = d.DebtItems.ToList();
 
-            // Bảo toàn tuyệt đối các chứng từ đã bổ sung/xác nhận và chứng từ thuộc phòng ban khác
-            var lockedItems = existingItems
-                .Where(x => x.IsSupplemented || (isPqlnEditor ? x.SourceDepartmentId != pqln?.Id : x.SourceDepartmentId == pqln?.Id))
-                .ToList();
+            // Chỉ được sửa/xóa chứng từ chưa bổ sung thuộc phạm vi phòng đang sửa;
+            // chứng từ đã bổ sung/xác nhận hoặc của phòng khác được giữ nguyên tuyệt đối.
+            bool IsEditable(DebtItem x) =>
+                !x.IsSupplemented && (isPqlnEditor ? x.SourceDepartmentId == pqln?.Id : x.SourceDepartmentId != pqln?.Id);
 
-            var editableItems = existingItems
-                .Where(x => !x.IsSupplemented && (isPqlnEditor ? x.SourceDepartmentId == pqln?.Id : x.SourceDepartmentId != pqln?.Id))
-                .ToList();
+            var editableById = existingItems.Where(IsEditable).ToDictionary(x => x.Id);
+            var lockedItems = existingItems.Where(x => !IsEditable(x)).ToList();
 
             if (!r.HasDebtDocuments && lockedItems.Any(x => x.IsSupplemented))
                 throw new InvalidOperationException("Không thể xóa danh sách chứng từ nợ vì hồ sơ đã có chứng từ được bổ sung hoặc xác nhận.");
@@ -329,58 +357,71 @@ public class DebtDocumentService(
                     throw new InvalidOperationException($"Số lượng của chứng từ '{item.ItemName.Trim()}' phải lớn hơn hoặc bằng 1.");
             }
 
-            // Cập nhật tại chỗ các chứng từ chưa bổ sung thuộc phạm vi phòng đang sửa để giữ nguyên Id và CreatedAt
-            var matchedCount = Math.Min(editableItems.Count, incomingItems.Count);
-            for (int i = 0; i < matchedCount; i++)
-            {
-                var target = editableItems[i];
-                var src = incomingItems[i];
-                var targetCode = isPqlnEditor
-                    ? "PDV"
-                    : NormalizeTargetDeptCode(src.TargetDepartmentCode, d.WorkflowType);
+            string ResolveTargetCode(CreateDebtItemRequest src)
+                => isPqlnEditor ? "PDV" : NormalizeTargetDeptCode(src.TargetDepartmentCode, d.WorkflowType);
+            string TargetLabel(Guid? targetId) => targetId == pdv?.Id ? "PDV" : "PQLN";
 
-                target.ItemName = src.ItemName.Trim();
-                target.Quantity = src.Quantity;
-                target.Notes = src.Notes;
-                target.TargetDepartmentId = targetCode == "PDV" ? pdv?.Id : pqln?.Id;
-            }
-
-            // Xóa các chứng từ chưa bổ sung bị loại bỏ khỏi danh sách (không đụng vào lockedItems)
-            for (int i = matchedCount; i < editableItems.Count; i++)
-            {
-                d.DebtItems.Remove(editableItems[i]);
-            }
-
-            // Thêm mới các dòng phát sinh thêm
+            // Ghép theo Id chứng từ (không ghép theo vị trí) để giữ đúng danh tính chứng từ,
+            // tránh làm lệch dữ liệu đối soát KPI vốn gắn theo DebtItemId.
+            var keptIds = new HashSet<Guid>();
             var addedItems = new List<DebtItem>();
-            for (int i = matchedCount; i < incomingItems.Count; i++)
+            foreach (var src in incomingItems)
             {
-                var src = incomingItems[i];
-                var targetCode = isPqlnEditor
-                    ? "PDV"
-                    : NormalizeTargetDeptCode(src.TargetDepartmentCode, d.WorkflowType);
-
-                addedItems.Add(new DebtItem
+                if (src.Id.HasValue && src.Id.Value != Guid.Empty)
                 {
-                    DebtDocumentId = id,
-                    ItemName = src.ItemName.Trim(),
-                    Quantity = src.Quantity,
-                    Notes = src.Notes,
-                    SourceDepartmentId = dept?.Id,
-                    TargetDepartmentId = targetCode == "PDV" ? pdv?.Id : pqln?.Id,
-                    CreatedByUserId = uid
-                });
+                    if (lockedItems.Any(x => x.Id == src.Id.Value))
+                    {
+                        keptIds.Add(src.Id.Value); // chứng từ bị khóa: bỏ qua thay đổi
+                        continue;
+                    }
+                    if (!editableById.TryGetValue(src.Id.Value, out var target))
+                        throw new InvalidOperationException($"Không tìm thấy chứng từ nợ '{src.ItemName.Trim()}' trong hồ sơ (có thể đã bị xóa). Vui lòng tải lại hồ sơ.");
+                    if (!keptIds.Add(target.Id))
+                        throw new InvalidOperationException($"Chứng từ nợ '{target.ItemName}' bị gửi trùng trong yêu cầu.");
+
+                    var newTargetId = ResolveTargetCode(src) == "PDV" ? pdv?.Id : pqln?.Id;
+                    var oldDesc = $"{target.ItemName} (SL: {target.Quantity} - Nợ {TargetLabel(target.TargetDepartmentId)})";
+                    var newDesc = $"{src.ItemName.Trim()} (SL: {src.Quantity} - Nợ {TargetLabel(newTargetId)})";
+                    Track("Chứng từ nợ", oldDesc, newDesc);
+
+                    target.ItemName = src.ItemName.Trim();
+                    target.Quantity = src.Quantity;
+                    target.Notes = src.Notes;
+                    target.TargetDepartmentId = newTargetId;
+                }
+                else
+                {
+                    var newItem = new DebtItem
+                    {
+                        DebtDocumentId = id,
+                        ItemName = src.ItemName.Trim(),
+                        Quantity = src.Quantity,
+                        Notes = src.Notes,
+                        SourceDepartmentId = dept?.Id,
+                        TargetDepartmentId = ResolveTargetCode(src) == "PDV" ? pdv?.Id : pqln?.Id,
+                        CreatedByUserId = uid
+                    };
+                    addedItems.Add(newItem);
+                    Track("Thêm chứng từ nợ", null, $"{newItem.ItemName} (SL: {newItem.Quantity} - Nợ {TargetLabel(newItem.TargetDepartmentId)})");
+                }
             }
-            if ((lockedItems.Count + matchedCount + addedItems.Count) > 1
-                && !await settings.IsMultipleDebtItemsAllowedAsync())
+
+            // Chứng từ chưa bổ sung thuộc phạm vi phòng đang sửa nhưng không còn trong danh sách -> xóa
+            var removedItems = editableById.Values.Where(x => !keptIds.Contains(x.Id)).ToList();
+            foreach (var removed in removedItems)
             {
-                throw new InvalidOperationException("Hệ thống đang bật chế độ chỉ cho phép tối đa 1 chứng từ nợ trên mỗi hồ sơ.");
+                Track("Xóa chứng từ nợ", $"{removed.ItemName} (SL: {removed.Quantity} - Nợ {TargetLabel(removed.TargetDepartmentId)})", null);
+                d.DebtItems.Remove(removed);
             }
+
+            var totalAfter = lockedItems.Count + (editableById.Count - removedItems.Count) + addedItems.Count;
+            if (totalAfter > 1 && !await settings.IsMultipleDebtItemsAllowedAsync())
+                throw new InvalidOperationException("Hệ thống đang bật chế độ chỉ cho phép tối đa 1 chứng từ nợ trên mỗi hồ sơ.");
 
             if (addedItems.Count > 0)
                 await docs.AddDebtItemsAsync(addedItems);
 
-            d.HasDebtDocuments = (lockedItems.Count + matchedCount + addedItems.Count) > 0;
+            d.HasDebtDocuments = totalAfter > 0;
         }
         else
         {
@@ -388,33 +429,69 @@ public class DebtDocumentService(
         }
 
         await docs.UpdateAsync(d);
+
+        if (changes.Count > 0)
+        {
+            await docs.AddEditLogAsync(new DocumentEditLog
+            {
+                DebtDocumentId = id,
+                EditedByUserId = uid,
+                ChangesJson = JsonSerializer.Serialize(changes)
+            });
+
+            var summary = string.Join("; ", changes.Select(c =>
+                c.OldValue == null ? $"{c.Field}: {c.NewValue}"
+                : c.NewValue == null ? $"{c.Field}: {c.OldValue}"
+                : $"{c.Field}: '{c.OldValue}' → '{c.NewValue}'"));
+            var note = $"NV {dept?.Code} chỉnh sửa hồ sơ: {summary}";
+            if (note.Length > 2000) note = note[..1997] + "...";
+
+            await audit.AddHistoryAsync(id, d.CurrentDepartmentId, d.CurrentDepartmentId,
+                CirculationAction.Edited, d.Status, uid, note);
+        }
+
         return Map((await docs.GetByIdAsync(id))!, pkh?.Id, pqln?.Id, pdv?.Id, user, dept?.Code);
     }
 
-    public Task DeleteAsync(Guid id) => docs.DeleteAsync(id);
+    private sealed record EditChange(string Field, string? OldValue, string? NewValue);
 
-    public Task PkhSupApproveAsync(Guid id, string? n, Guid u) => workflow.PkhSupApproveAsync(id, n, u);
-    public Task PqlnTakeOwnershipAsync(Guid id, Guid u) => workflow.PqlnTakeOwnershipAsync(id, u);
-    public Task PqlnSubmitSupAsync(Guid id, string? n, Guid u) => workflow.PqlnSubmitSupAsync(id, n, u);
-    public Task PqlnSupApproveAsync(Guid id, string? n, Guid u) => workflow.PqlnSupApproveAsync(id, n, u);
-    public Task PdvTakeOwnershipAsync(Guid id, Guid u) => workflow.PdvTakeOwnershipAsync(id, u);
-    public Task PdvPostEntryAsync(Guid id, string? n, Guid u) => workflow.PdvPostEntryAsync(id, n, u);
-    public Task PdvSupApproveAsync(Guid id, string? n, Guid u) => workflow.PdvSupApproveAsync(id, n, u);
-    public Task ReturnAsync(Guid id, Guid to, string? n, Guid u) => workflow.ReturnAsync(id, to, n, u);
+    public async Task DeleteAsync(Guid id, Guid userId)
+    {
+        // Chỉ Quản trị viên (đang hoạt động) mới được xóa hồ sơ
+        var (user, _) = await GetActorAsync(users, departments, userId);
+        if (user.Role != WorkflowConstants.RoleAdmin)
+            throw new UnauthorizedAccessException("Chỉ Quản trị viên mới được xóa hồ sơ.");
 
-    public Task AddDebtItemsAsync(Guid id, AddDebtItemsRequest r, Guid u) => itemsService.AddDebtItemsAsync(id, r, u);
-    public Task UpdateDebtItemAsync(Guid documentId, Guid itemId, UpdateDebtItemRequest request, Guid userId) => itemsService.UpdateDebtItemAsync(documentId, itemId, request, userId);
-    public Task DeleteDebtItemAsync(Guid documentId, Guid itemId, Guid userId) => itemsService.DeleteDebtItemAsync(documentId, itemId, userId);
-    public Task SupplementItemsAsync(Guid id, SupplementItemsRequest r, Guid u) => itemsService.SupplementItemsAsync(id, r, u);
-    public Task VerifySupplementItemsAsync(Guid id, VerifySupplementItemsRequest r, Guid u) => itemsService.VerifySupplementItemsAsync(id, r, u);
-    public Task VerifyPqlnSupplementItemsAsync(Guid id, VerifyPqlnSupplementItemsRequest r, Guid u) => itemsService.VerifyPqlnSupplementItemsAsync(id, r, u);
-    public Task ReturnByCodeAsync(Guid id, string toDepartmentCode, string? n, Guid u) => workflow.ReturnByCodeAsync(id, toDepartmentCode, n, u);
-    public Task ResubmitPkhAsync(Guid id, string? n, Guid u) => workflow.ResubmitPkhAsync(id, n, u);
-    public Task RejectSupplementItemAsync(Guid documentId, Guid itemId, RejectSupplementItemRequest request, Guid userId) => itemsService.RejectSupplementItemAsync(documentId, itemId, request, userId);
+        _ = await docs.GetByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại");
+        await docs.ExecuteInTransactionAsync(() => docs.DeleteAsync(id));
+    }
+
+    // Mọi thao tác ghi đều chạy trong một transaction: trạng thái hồ sơ, chứng từ nợ
+    // và lịch sử luân chuyển được lưu cùng nhau hoặc rollback cùng nhau.
+    private Task Tx(Func<Task> action) => docs.ExecuteInTransactionAsync(action);
+
+    public Task PkhSupApproveAsync(Guid id, string? n, Guid u) => Tx(() => workflow.PkhSupApproveAsync(id, n, u));
+    public Task PqlnTakeOwnershipAsync(Guid id, Guid u) => Tx(() => workflow.PqlnTakeOwnershipAsync(id, u));
+    public Task PqlnSubmitSupAsync(Guid id, string? n, Guid u) => Tx(() => workflow.PqlnSubmitSupAsync(id, n, u));
+    public Task PqlnSupApproveAsync(Guid id, string? n, Guid u) => Tx(() => workflow.PqlnSupApproveAsync(id, n, u));
+    public Task PdvTakeOwnershipAsync(Guid id, Guid u) => Tx(() => workflow.PdvTakeOwnershipAsync(id, u));
+    public Task PdvPostEntryAsync(Guid id, string? n, Guid u) => Tx(() => workflow.PdvPostEntryAsync(id, n, u));
+    public Task PdvSupApproveAsync(Guid id, string? n, Guid u) => Tx(() => workflow.PdvSupApproveAsync(id, n, u));
+    public Task ReturnAsync(Guid id, Guid to, string? n, Guid u) => Tx(() => workflow.ReturnAsync(id, to, n, u));
+
+    public Task AddDebtItemsAsync(Guid id, AddDebtItemsRequest r, Guid u) => Tx(() => itemsService.AddDebtItemsAsync(id, r, u));
+    public Task UpdateDebtItemAsync(Guid documentId, Guid itemId, UpdateDebtItemRequest request, Guid userId) => Tx(() => itemsService.UpdateDebtItemAsync(documentId, itemId, request, userId));
+    public Task DeleteDebtItemAsync(Guid documentId, Guid itemId, Guid userId) => Tx(() => itemsService.DeleteDebtItemAsync(documentId, itemId, userId));
+    public Task SupplementItemsAsync(Guid id, SupplementItemsRequest r, Guid u) => Tx(() => itemsService.SupplementItemsAsync(id, r, u));
+    public Task VerifySupplementItemsAsync(Guid id, VerifySupplementItemsRequest r, Guid u) => Tx(() => itemsService.VerifySupplementItemsAsync(id, r, u));
+    public Task VerifyPqlnSupplementItemsAsync(Guid id, VerifyPqlnSupplementItemsRequest r, Guid u) => Tx(() => itemsService.VerifyPqlnSupplementItemsAsync(id, r, u));
+    public Task ReturnByCodeAsync(Guid id, string toDepartmentCode, string? n, Guid u) => Tx(() => workflow.ReturnByCodeAsync(id, toDepartmentCode, n, u));
+    public Task ResubmitPkhAsync(Guid id, string? n, Guid u) => Tx(() => workflow.ResubmitPkhAsync(id, n, u));
+    public Task RejectSupplementItemAsync(Guid documentId, Guid itemId, RejectSupplementItemRequest request, Guid userId) => Tx(() => itemsService.RejectSupplementItemAsync(documentId, itemId, request, userId));
     public Task ReassignReceiverAsync(Guid id, Guid newReceiverId, string targetDepartmentCode, string? reason, Guid u)
-        => workflow.ReassignReceiverAsync(id, newReceiverId, targetDepartmentCode, reason, u);
-    public Task PdvTransferToPktAsync(Guid id, string? n, Guid u) => workflow.PdvTransferToPktAsync(id, n, u);
-    public Task PktTakeOwnershipAsync(Guid id, Guid u) => workflow.PktTakeOwnershipAsync(id, u);
-    public Task PktConfirmReceiveAsync(Guid id, string? n, Guid u) => workflow.PktConfirmReceiveAsync(id, n, u);
-    public Task PktRejectReceiveAsync(Guid id, string reason, Guid u) => workflow.PktRejectReceiveAsync(id, reason, u);
+        => Tx(() => workflow.ReassignReceiverAsync(id, newReceiverId, targetDepartmentCode, reason, u));
+    public Task PdvTransferToPktAsync(Guid id, string? n, Guid u) => Tx(() => workflow.PdvTransferToPktAsync(id, n, u));
+    public Task PktTakeOwnershipAsync(Guid id, Guid u) => Tx(() => workflow.PktTakeOwnershipAsync(id, u));
+    public Task PktConfirmReceiveAsync(Guid id, string? n, Guid u) => Tx(() => workflow.PktConfirmReceiveAsync(id, n, u));
+    public Task PktRejectReceiveAsync(Guid id, string reason, Guid u) => Tx(() => workflow.PktRejectReceiveAsync(id, reason, u));
 }

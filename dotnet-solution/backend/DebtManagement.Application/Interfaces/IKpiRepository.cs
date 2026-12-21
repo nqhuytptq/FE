@@ -13,6 +13,7 @@ public interface IKpiRepository
     Task SaveConfigAsync(KpiConfig config);
 
     Task<List<DebtDocument>> GetDocumentsForKpiAsync(DateOnly effectiveFrom);
+    Task<List<DebtDocument>> GetDocumentsByIdsAsync(IReadOnlyCollection<Guid> ids);
     Task<KpiPeriod?> GetPeriodAsync(int year, int month);
     Task<List<KpiPeriod>> GetPeriodsInRangeAsync(int fromYear, int fromMonth, int toYear, int toMonth);
     Task SaveNewPeriodAsync(KpiPeriod period);

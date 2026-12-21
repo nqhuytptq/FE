@@ -328,6 +328,8 @@ public class KpiCalculationService(
     {
         var user = await users.GetByIdAsync(userId)
             ?? throw new UnauthorizedAccessException("Tài khoản không tồn tại");
+        if (!user.IsActive)
+            throw new UnauthorizedAccessException("Tài khoản đã bị khóa. Vui lòng liên hệ Quản trị viên.");
         var dept = user.DepartmentId.HasValue
             ? await departments.GetByIdAsync(user.DepartmentId.Value)
             : null;
@@ -384,8 +386,9 @@ public class KpiCalculationService(
         return MapConfig(cfg);
     }
 
-    public async Task<KpiPeriodDetailDto?> GetPeriodAsync(int year, int month)
+    public async Task<KpiPeriodDetailDto?> GetPeriodAsync(int year, int month, Guid currentUserId)
     {
+        await EnsureAdminAsync(currentUserId);
         var period = await kpiRepo.GetPeriodAsync(year, month);
         if (period == null) return null;
         var cfg = await kpiRepo.GetOrCreateConfigAsync();
@@ -419,7 +422,15 @@ public class KpiCalculationService(
         var pqlnDeptId = pqlnDept?.Id;
         var pdvDeptId = pdvDept?.Id;
 
-        var deptCodeCache = new Dictionary<Guid, string?>();
+        // Nạp sẵn toàn bộ phòng ban và người dùng một lần (tránh truy vấn N+1 trong vòng lặp)
+        var deptCodeCache = (await departments.GetAllAsync())
+            .ToDictionary(x => x.Id, x => (string?)x.Code?.Trim().ToUpperInvariant());
+        var allUsers = await users.GetAllAsync();
+        var userDeptCodeCache = allUsers.ToDictionary(
+            x => x.Id,
+            x => x.Department?.Code?.Trim().ToUpperInvariant()
+                 ?? (x.DepartmentId.HasValue && deptCodeCache.TryGetValue(x.DepartmentId.Value, out var c) ? c : null));
+
         async Task<string?> GetDeptCodeAsync(Guid? deptId)
         {
             if (!deptId.HasValue || deptId.Value == Guid.Empty) return null;
@@ -430,7 +441,6 @@ public class KpiCalculationService(
             return code;
         }
 
-        var userDeptCodeCache = new Dictionary<Guid, string?>();
         async Task<string?> GetUserDeptCodeAsync(Guid? userId)
         {
             if (!userId.HasValue || userId.Value == Guid.Empty) return null;
@@ -873,7 +883,13 @@ public class KpiCalculationService(
         return await BuildPeriodDtoAsync(period, cfg);
     }
 
-    public async Task<KpiCumulativeReportDto> GetCumulativeReportAsync(int fromYear, int fromMonth, int toYear, int toMonth)
+    public async Task<KpiCumulativeReportDto> GetCumulativeReportAsync(int fromYear, int fromMonth, int toYear, int toMonth, Guid currentUserId)
+    {
+        await EnsureAdminAsync(currentUserId);
+        return await BuildCumulativeReportAsync(fromYear, fromMonth, toYear, toMonth);
+    }
+
+    private async Task<KpiCumulativeReportDto> BuildCumulativeReportAsync(int fromYear, int fromMonth, int toYear, int toMonth)
     {
         var cfg = await kpiRepo.GetOrCreateConfigAsync();
         var periods = await kpiRepo.GetPeriodsInRangeAsync(fromYear, fromMonth, toYear, toMonth);
@@ -908,10 +924,11 @@ public class KpiCalculationService(
         return new KpiCumulativeReportDto(fromYear, fromMonth, toYear, toMonth, cumulative, monthlyBreakdown);
     }
 
-    public async Task<byte[]> ExportCumulativeExcelAsync(int fromYear, int fromMonth, int toYear, int toMonth)
+    public async Task<byte[]> ExportCumulativeExcelAsync(int fromYear, int fromMonth, int toYear, int toMonth, Guid currentUserId)
     {
+        await EnsureAdminAsync(currentUserId);
         var cfg = await kpiRepo.GetOrCreateConfigAsync();
-        var report = await GetCumulativeReportAsync(fromYear, fromMonth, toYear, toMonth);
+        var report = await BuildCumulativeReportAsync(fromYear, fromMonth, toYear, toMonth);
         var periods = await kpiRepo.GetPeriodsInRangeAsync(fromYear, fromMonth, toYear, toMonth);
 
         var summaryRows = new List<XlsxCell[]>
@@ -1063,12 +1080,12 @@ public class KpiCalculationService(
         if (violationList.Count == 0) return result;
 
         var docIds = violationList.Select(v => v.DebtDocumentId).ToHashSet();
-        var docs = (await kpiRepo.GetDocumentsForKpiAsync(DateOnly.MinValue))
-            .Where(d => docIds.Contains(d.Id))
+        var docs = (await kpiRepo.GetDocumentsByIdsAsync(docIds))
             .ToDictionary(d => d.Id);
 
         var userCache = new Dictionary<Guid, (string Display, string? DeptCode)>();
-        var deptCache = new Dictionary<Guid, string?>();
+        var deptCache = (await departments.GetAllAsync()).ToDictionary(x => x.Id, x => (string?)x.Code);
+        var userById = (await users.GetAllAsync()).ToDictionary(x => x.Id);
 
         async Task<(string Display, string? DeptCode)?> GetUserInfoAsync(Guid? userId)
         {
@@ -1078,7 +1095,8 @@ public class KpiCalculationService(
             if (userCache.TryGetValue(uid, out var cached))
                 return string.IsNullOrWhiteSpace(cached.Display) ? null : cached;
 
-            var u = await users.GetByIdAsync(uid);
+            if (!userById.TryGetValue(uid, out var u))
+                u = await users.GetByIdAsync(uid);
             if (u == null)
             {
                 userCache[uid] = ("", null);

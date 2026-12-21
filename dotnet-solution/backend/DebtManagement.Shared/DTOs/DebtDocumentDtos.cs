@@ -168,6 +168,8 @@ public record EditLogDto(Guid Id, Guid? EditedByUserId, string? EditedByUserName
 
 public class CreateDebtItemRequest
 {
+    // Id chứng từ đã có (khi sửa hồ sơ). Để trống = thêm chứng từ mới.
+    public Guid? Id { get; set; }
     public string ItemName { get; set; } = string.Empty;
     public int Quantity { get; set; } = 1;
     public string? Notes { get; set; }

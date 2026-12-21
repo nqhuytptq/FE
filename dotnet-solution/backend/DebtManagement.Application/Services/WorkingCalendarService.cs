@@ -13,6 +13,8 @@ public class WorkingCalendarService(
     {
         var user = await users.GetByIdAsync(userId)
             ?? throw new UnauthorizedAccessException("Tài khoản không tồn tại");
+        if (!user.IsActive)
+            throw new UnauthorizedAccessException("Tài khoản đã bị khóa. Vui lòng liên hệ Quản trị viên.");
         if (user.Role != WorkflowConstants.RoleAdmin)
             throw new UnauthorizedAccessException("Chỉ Quản trị viên (Admin) mới được thực hiện thao tác này");
     }

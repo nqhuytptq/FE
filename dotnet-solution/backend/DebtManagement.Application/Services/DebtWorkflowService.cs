@@ -74,10 +74,9 @@ public class DebtWorkflowService(
         if (d.Status != DocumentStatus.PqlnPendingReceive)
             throw new InvalidOperationException("Hồ sơ không ở trạng thái chờ PQLN tiếp nhận.");
 
-        d.Status = DocumentStatus.PqlnReceived;
-        d.PqlnReceiverId = u;
-        d.PqlnReceivedAt = DateTime.UtcNow;
-        await docs.UpdateAsync(d);
+        // Cập nhật có điều kiện (atomic) để tránh 2 cán bộ cùng tiếp nhận một hồ sơ
+        if (!await docs.TryTakePqlnOwnershipAsync(id, u, DateTime.UtcNow))
+            throw new InvalidOperationException("Hồ sơ đã được cán bộ PQLN khác tiếp nhận. Vui lòng tải lại danh sách.");
 
         await audit.AddHistoryAsync(
             id, dept.Id, dept.Id,
@@ -200,10 +199,9 @@ public class DebtWorkflowService(
         if (d.Status != DocumentStatus.PdvPendingReceive)
             throw new InvalidOperationException("Hồ sơ không ở trạng thái chờ PDV tiếp nhận.");
 
-        d.Status = DocumentStatus.PdvReceived;
-        d.PdvReceiverId = u;
-        d.PdvReceivedAt = DateTime.UtcNow;
-        await docs.UpdateAsync(d);
+        // Cập nhật có điều kiện (atomic) để tránh 2 cán bộ cùng tiếp nhận một hồ sơ
+        if (!await docs.TryTakePdvOwnershipAsync(id, u, DateTime.UtcNow))
+            throw new InvalidOperationException("Hồ sơ đã được cán bộ PDV khác tiếp nhận. Vui lòng tải lại danh sách.");
 
         await audit.AddHistoryAsync(
             id, dept.Id, dept.Id,

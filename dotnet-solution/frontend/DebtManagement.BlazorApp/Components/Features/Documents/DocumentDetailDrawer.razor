@@ -1449,6 +1449,7 @@
 
     string FormatHistoryActionLabel(CirculationHistoryDto h)
     {
+        if (h.Action == "Edited") return "Chỉnh sửa hồ sơ";
         if (h.Action == "PdvTransferredToPkt") return "Chuyển hồ sơ sang PKT";
         if (h.Action == "PktReceived") return "PKT tiếp nhận";
         if (h.Action == "PktConfirmedReceive") return "PKT xác nhận nhận đủ HS";
@@ -1798,7 +1799,7 @@
         actionMessage = null;
         try
         {
-            await DocService.DeleteAsync(selected.Id);
+            await DocService.DeleteAsync(selected.Id, Session.CurrentUser!.Id);
             showDeleteConfirmPanel = false;
             await OnDocumentChanged.InvokeAsync();
             await CloseAsync();

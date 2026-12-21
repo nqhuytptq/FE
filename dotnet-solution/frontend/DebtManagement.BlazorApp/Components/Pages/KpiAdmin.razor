@@ -1430,7 +1430,7 @@ else
 
         try
         {
-            var detail = preloadedPeriod ?? await KpiService.GetPeriodAsync(year, month);
+            var detail = preloadedPeriod ?? await KpiService.GetPeriodAsync(year, month, Session.CurrentUser!.Id);
             if (detail != null)
             {
                 AppendPeriodToModal(deptModalData, year, month, deptCode, detail);
@@ -1480,7 +1480,7 @@ else
                 }
                 else
                 {
-                    detail = await KpiService.GetPeriodAsync(m.Year, m.Month);
+                    detail = await KpiService.GetPeriodAsync(m.Year, m.Month, Session.CurrentUser!.Id);
                 }
 
                 if (detail != null)
@@ -1595,8 +1595,8 @@ else
             workingMonth = now.Month;
             workingYear = now.Year;
 
-            cumulativeReport = await KpiService.GetCumulativeReportAsync(fromYear, fromMonth, toYear, toMonth);
-            currentWorkingPeriod = await KpiService.GetPeriodAsync(workingYear, workingMonth);
+            cumulativeReport = await KpiService.GetCumulativeReportAsync(fromYear, fromMonth, toYear, toMonth, Session.CurrentUser!.Id);
+            currentWorkingPeriod = await KpiService.GetPeriodAsync(workingYear, workingMonth, Session.CurrentUser!.Id);
         });
     }
 
@@ -1609,7 +1609,7 @@ else
             workingYear = now.Year;
 
             currentWorkingPeriod = await KpiService.CalculateOrRefreshPeriodAsync(workingYear, workingMonth, Session.CurrentUser!.Id);
-            cumulativeReport = await KpiService.GetCumulativeReportAsync(fromYear, fromMonth, toYear, toMonth);
+            cumulativeReport = await KpiService.GetCumulativeReportAsync(fromYear, fromMonth, toYear, toMonth, Session.CurrentUser!.Id);
             successMessage = $"Đã cập nhật số liệu tạm tính tháng {workingMonth:D2}/{workingYear}.";
         });
     }
@@ -1618,7 +1618,7 @@ else
     {
         await RunSafeAsync(async () =>
         {
-            periodDetail = await KpiService.GetPeriodAsync(recYear, recMonth);
+            periodDetail = await KpiService.GetPeriodAsync(recYear, recMonth, Session.CurrentUser!.Id);
             SyncEditStates();
         });
     }
@@ -1755,7 +1755,7 @@ else
 
         await RunSafeAsync(async () =>
         {
-            var bytes = await KpiService.ExportCumulativeExcelAsync(fromYear, fromMonth, toYear, toMonth);
+            var bytes = await KpiService.ExportCumulativeExcelAsync(fromYear, fromMonth, toYear, toMonth, Session.CurrentUser!.Id);
             var base64 = Convert.ToBase64String(bytes);
             var fileName = $"KPI_ChungTuNo_{fromYear}{fromMonth:D2}_{toYear}{toMonth:D2}.xlsx";
             await JS.InvokeVoidAsync("eval",

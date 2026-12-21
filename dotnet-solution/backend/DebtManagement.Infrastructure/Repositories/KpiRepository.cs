@@ -52,18 +52,35 @@ public class KpiRepository(AppDbContext db) : IKpiRepository
     }
 
     public Task<List<DebtDocument>> GetDocumentsForKpiAsync(DateOnly effectiveFrom)
+        => KpiDocumentQuery()
+            .Where(d => d.IssueDate >= effectiveFrom)
+            // Chỉ hồ sơ đã có mốc bắt đầu tính SLA (T0) mới có thể phát sinh vi phạm
+            .Where(d => d.EntryPostedAt != null || d.SupPdvApprovedEntryAt != null
+                        || d.PqlnApprovedAt != null || d.SupPqlnApprovedAt != null)
+            .OrderBy(d => d.IssueDate)
+            .ToListAsync();
+
+    public Task<List<DebtDocument>> GetDocumentsByIdsAsync(IReadOnlyCollection<Guid> ids)
+        => ids.Count == 0
+            ? Task.FromResult(new List<DebtDocument>())
+            : KpiDocumentQuery().Where(d => ids.Contains(d.Id)).ToListAsync();
+
+    private IQueryable<DebtDocument> KpiDocumentQuery()
         => db.DebtDocuments
             .AsNoTracking()
             .Include(d => d.CreatedByUser)
                 .ThenInclude(u => u!.Department)
+            .Include(d => d.CurrentDepartment)
             .Include(d => d.DebtItems)
                 .ThenInclude(i => i.SourceDepartment)
             .Include(d => d.DebtItems)
                 .ThenInclude(i => i.TargetDepartment)
             .Include(d => d.History)
-            .Where(d => d.IssueDate >= effectiveFrom)
-            .OrderBy(d => d.IssueDate)
-            .ToListAsync();
+                .ThenInclude(h => h.FromDepartment)
+            .Include(d => d.History)
+                .ThenInclude(h => h.ToDepartment)
+            // Tránh "cartesian explosion" khi include đồng thời DebtItems và History
+            .AsSplitQuery();
 
     public Task<KpiPeriod?> GetPeriodAsync(int year, int month)
         => db.KpiPeriods
