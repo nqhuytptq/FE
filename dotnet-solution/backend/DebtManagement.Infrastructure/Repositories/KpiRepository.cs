@@ -36,6 +36,7 @@ public class KpiRepository(AppDbContext db) : IKpiRepository
 
     public async Task<KpiConfig> GetOrCreateConfigAsync()
     {
+        db.ChangeTracker.Clear(); // luôn đọc cấu hình mới nhất, không dùng bản cũ của phiên
         var cfg = await db.KpiConfigs.FirstOrDefaultAsync();
         if (cfg != null) return cfg;
 
@@ -83,9 +84,12 @@ public class KpiRepository(AppDbContext db) : IKpiRepository
             .AsSplitQuery();
 
     public Task<KpiPeriod?> GetPeriodAsync(int year, int month)
-        => db.KpiPeriods
+    {
+        db.ChangeTracker.Clear(); // kỳ có thể vừa được chốt/tính lại ở phiên khác
+        return db.KpiPeriods
             .Include(p => p.Violations.OrderBy(v => v.IssueDate).ThenBy(v => v.DocumentNumber))
             .FirstOrDefaultAsync(p => p.Year == year && p.Month == month);
+    }
 
     public Task<List<KpiPeriod>> GetPeriodsInRangeAsync(int fromYear, int fromMonth, int toYear, int toMonth)
     {
@@ -118,9 +122,12 @@ public class KpiRepository(AppDbContext db) : IKpiRepository
     }
 
     public Task<KpiViolationItem?> GetViolationItemAsync(Guid violationId)
-        => db.KpiViolationItems
+    {
+        db.ChangeTracker.Clear();
+        return db.KpiViolationItems
             .Include(v => v.KpiPeriod)
             .FirstOrDefaultAsync(v => v.Id == violationId);
+    }
 
     public async Task UpdateViolationItemAsync(KpiViolationItem item)
     {

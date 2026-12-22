@@ -38,7 +38,8 @@ public record DebtItemDto(
     string? RejectedByDepartmentCode = null,
     Guid? TargetDepartmentId = null,
     string? TargetDepartmentName = null,
-    string? TargetDepartmentCode = null);
+    string? TargetDepartmentCode = null,
+    Guid? BorrowedFromItemId = null);
 
 public record SupplementItemsRequest(List<Guid> SupplementedItemIds, string? Notes);
 public record AddDebtItemsRequest(List<CreateDebtItemRequest> Items, string? Notes);

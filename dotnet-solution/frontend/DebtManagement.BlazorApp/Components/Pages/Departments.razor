@@ -3,6 +3,7 @@
 @using DebtManagement.BlazorApp.Components.Features.Admin
 @using DebtManagement.BlazorApp.Components.Features.Auth
 @using DebtManagement.BlazorApp.Components.Layout
+@implements IDisposable
 @inject BlazorSession Session
 @inject NavigationManager Nav
 
@@ -32,8 +33,14 @@ else
 }
 
 @code {
+    // Phiên bị đăng xuất hoặc mất quyền giữa chừng: vẽ lại để hiện đúng màn hình đăng nhập / hết quyền.
+    void HandleSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Session.OnChange -= HandleSessionChanged;
+
     protected override async Task OnInitializedAsync()
     {
+        Session.OnChange += HandleSessionChanged;
         await Session.InitializeAsync();
     }
 

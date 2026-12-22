@@ -1,0 +1,305 @@
+using DebtManagement.Application.Services;
+using DebtManagement.Domain.Entities;
+using DebtManagement.Shared.DTOs;
+
+Console.OutputEncoding = System.Text.Encoding.UTF8;
+
+const string Standard = "pkh_pqln_pdv", Direct = "pkh_pdv", PkhPqln = "pkh_pqln";
+
+var depts = new FakeDepts();
+var users = new FakeUsers(depts);
+var khdn = depts.Add("KHDN");
+depts.Add("PKH");
+var pqln = depts.Add("PQLN");
+var pdv = depts.Add("PDV");
+depts.Add("PKT");
+var nv = users.Add("nvKHDN", "staff", khdn);
+var sup = users.Add("supKHDN", "manager", khdn);
+var ql = users.Add("nvPQLN", "staff", pqln);
+var dv = users.Add("nvPDV", "staff", pdv);
+var admin = users.Add("admin", "admin", null);
+
+var failed = 0;
+void Check(string name, string expected, string actual)
+{
+    var ok = expected == actual;
+    if (!ok) failed++;
+    Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {name}{(ok ? "" : $"\n       mong đợi: {expected}\n       thực tế : {actual}")}");
+}
+
+// ---------- KPI: tháng 11/2026, PDV đi bút toán thứ Hai 02/11 ----------
+DateTime Day(int d, int month = 11) => new(2026, month, d, 3, 0, 0, DateTimeKind.Utc);
+
+DebtItem Item(string name, Department from, Department to, DateTime? supplemented, bool verified = true) => new()
+{
+    ItemName = name,
+    SourceDepartment = from, SourceDepartmentId = from.Id,
+    TargetDepartment = to, TargetDepartmentId = to.Id,
+    IsSupplemented = supplemented != null, SupplementedAt = supplemented,
+    IsVerifiedByPqln = supplemented != null && verified && to == pqln,
+    IsVerifiedByPdv = supplemented != null && verified && to == pdv
+};
+
+// Kết quả: "chứng từ:phòng:ngày bắt đầu-hạn:số ngày trễ"
+async Task<string> Kpi(string wf, DateTime? transfer, int month, params DebtItem[] items)
+{
+    var doc = new DebtDocument
+    {
+        DocumentNumber = "HS", CustomerName = "KH", WorkflowType = wf, IssueDate = new(2026, 11, 2),
+        EntryPostedAt = Day(2), PqlnApprovedAt = Day(2), PktTransferredAt = transfer,
+        CreatedByUser = nv, CreatedByUserId = nv.Id,
+        Status = transfer != null ? DocumentStatus.PktPendingReceive : DocumentStatus.PdvEntryApproved
+    };
+    foreach (var i in items) doc.DebtItems.Add(i);
+    var repo = new FakeKpi { L = new() { doc } };
+    var service = new KpiCalculationService(repo, new WorkingCalendarService(repo, users), users, depts);
+    var period = await service.CalculateOrRefreshPeriodAsync(2026, month, admin.Id);
+    return string.Join(" | ", period.Violations
+        .OrderBy(v => v.DebtItemId == null).ThenBy(v => v.ItemName, StringComparer.Ordinal)
+        .Select(v => $"{(v.DebtItemId == null ? "PKT" : v.ItemName.Split(' ')[0])}:{v.FinalDepartmentCode}:{v.IssueDate:dd/MM}-{v.SlaDueDate:dd/MM}:{v.DelayWorkingDays}"));
+}
+
+Check("Chuẩn: 3 chứng từ PKH, PQLN tính từ chứng từ cuối, PDV tính từ khi đủ bộ",
+    "ct3:KHDN:02/11-10/11:2 | tb:PQLN:12/11-17/11:2 | PKT:PDV:19/11-24/11:1",
+    await Kpi(Standard, Day(25), 11, Item("ct1", khdn, pqln, Day(4)), Item("ct2", khdn, pqln, Day(6)), Item("ct3", khdn, pqln, Day(12)), Item("tb", pqln, pdv, Day(19))));
+Check("Chuẩn: PKH đúng hạn, PQLN trả trong 3 ngày -> không ai trễ", "",
+    await Kpi(Standard, Day(12), 11, Item("ct1", khdn, pqln, Day(9)), Item("tb", pqln, pdv, Day(11))));
+Check("Chuẩn: PKH còn thiếu 1 chứng từ -> chỉ PKH chịu lỗi", "ct2:KHDN:02/11-10/11:14",
+    await Kpi(Standard, null, 11, Item("ct1", khdn, pqln, Day(4)), Item("ct2", khdn, pqln, null), Item("tb", pqln, pdv, null)));
+Check("Chuẩn: PQLN chưa xác nhận không làm PKH bị trễ, đồng hồ PQLN vẫn chạy", "tb:PQLN:04/11-09/11:15",
+    await Kpi(Standard, null, 11, Item("ct1", khdn, pqln, Day(4), verified: false), Item("tb", pqln, pdv, null)));
+Check("Chuẩn: PQLN còn thiếu 1 chứng từ -> chưa tính PDV", "tb2:PQLN:04/11-09/11:15",
+    await Kpi(Standard, null, 11, Item("ct1", khdn, pqln, Day(4)), Item("tb1", pqln, pdv, Day(5)), Item("tb2", pqln, pdv, null)));
+Check("Chuẩn: PKH trả trước bút toán -> PQLN tính từ ngày bút toán", "tb:PQLN:02/11-05/11:1",
+    await Kpi(Standard, Day(9), 11, Item("ct1", khdn, pqln, Day(30, 10)), Item("tb", pqln, pdv, Day(6))));
+Check("Chuẩn: không có chứng từ nợ -> PDV tính từ ngày bút toán", "PKT:PDV:02/11-05/11:2",
+    await Kpi(Standard, Day(9), 11));
+Check("Chuẩn: PKH trả sang tháng 12 -> tháng 11 PQLN không có lỗi", "ct1:KHDN:02/11-10/11:14",
+    await Kpi(Standard, null, 11, Item("ct1", khdn, pqln, Day(3, 12)), Item("tb", pqln, pdv, null)));
+
+Check("Chuẩn: chờ PQLN xác nhận chứng từ PKH -> chưa tính PDV", "",
+    await Kpi(Standard, null, 11, Item("ct1", khdn, pqln, Day(4), verified: false)));
+var lateVerified = Item("ct1", khdn, pqln, Day(4));
+lateVerified.PqlnVerifiedAt = Day(16);
+Check("Chuẩn: PQLN xác nhận muộn -> PDV tính từ ngày PQLN xác nhận", "PKT:PDV:16/11-19/11:1",
+    await Kpi(Standard, Day(20), 11, lateVerified));
+
+// Hai luồng còn lại: kết quả phải giống hệt trước khi sửa
+Check("Chuyển thẳng PDV: giữ nguyên", "a:KHDN:02/11-13/11:3 | b:KHDN:02/11-13/11:11",
+    await Kpi(Direct, null, 11, Item("a", khdn, pdv, Day(18)), Item("b", khdn, pdv, Day(4), verified: false)));
+Check("PKH-PQLN: giữ nguyên", "a:KHDN:02/11-10/11:6 | b:KHDN:02/11-10/11:14",
+    await Kpi(PkhPqln, null, 11, Item("a", khdn, pqln, Day(18)), Item("b", khdn, pqln, Day(4), verified: false)));
+
+// ---------- Chiều nợ: luồng tiêu chuẩn PKH chỉ nợ PQLN ----------
+var docs = new FakeDocs(depts, users);
+var settings = new FakeSettings();
+var audit = new DocumentAuditService(docs);
+var service = new DebtDocumentService(docs, depts, users, audit,
+    new DebtWorkflowService(docs, depts, users, audit),
+    new DebtItemVerificationService(docs, depts, users, audit, settings), settings);
+
+async Task<Guid> Create(string wf) => (await service.CreateAsync(new CreateDebtDocumentRequest
+{
+    CustomerName = "KH", WorkflowType = wf, HasDebtDocuments = true,
+    DebtItems = new() { new() { ItemName = "A", TargetDepartmentCode = "PDV" } }
+}, nv.Id)).Id;
+string Targets(Guid id) => string.Join(",", docs.L[id].DebtItems.OrderBy(i => i.ItemName)
+    .Select(i => $"{i.ItemName}>{depts.L.Find(d => d.Id == i.TargetDepartmentId).Code}"));
+
+var std = await Create(Standard);
+Check("Tạo hồ sơ chuẩn, gửi chiều nợ PDV -> về PQLN", "A>PQLN", Targets(std));
+await service.AddDebtItemsAsync(std, new AddDebtItemsRequest(new() { new() { ItemName = "B", TargetDepartmentCode = "PDV" } }, null), nv.Id);
+await service.UpdateDebtItemAsync(std, docs.L[std].DebtItems.First().Id, new UpdateDebtItemRequest("A", 1, null, "PDV"), nv.Id);
+Check("Thêm / sửa chứng từ với chiều nợ PDV -> về PQLN", "A>PQLN,B>PQLN", Targets(std));
+
+var switched = await Create(Direct);
+Check("Luồng chuyển thẳng vẫn nợ PDV", "A>PDV", Targets(switched));
+await service.UpdateAsync(switched, new UpdateDebtDocumentRequest { CustomerName = "KH", WorkflowType = Standard, HasDebtDocuments = true }, nv.Id);
+Check("Đổi từ chuyển thẳng sang chuẩn -> về PQLN", "A>PQLN", Targets(switched));
+
+docs.L[std].DebtItems.First().TargetDepartmentId = pdv.Id; // hồ sơ tạo trước khi có quy tắc
+await service.PkhSupApproveAsync(std, null, sup.Id);
+Check("SUP duyệt hồ sơ cũ còn nợ PDV -> về PQLN", "A>PQLN,B>PQLN", Targets(std));
+
+await service.PqlnTakeOwnershipAsync(std, ql.Id);
+await service.AddDebtItemsAsync(std, new AddDebtItemsRequest(new() { new() { ItemName = "TB" } }, null), ql.Id);
+Check("PQLN thêm chứng từ -> vẫn nợ PDV", "A>PQLN,B>PQLN,TB>PDV", Targets(std));
+
+// ---------- PQLN chỉ trả PDV sau khi xác nhận đủ chứng từ PKH ----------
+Guid ItemId(Guid id, string name) => docs.L[id].DebtItems.First(i => i.ItemName == name).Id;
+async Task<string> Try(Func<Task> action)
+{
+    try { await action(); return "OK"; }
+    catch (InvalidOperationException e) { return e.Message[(e.Message.IndexOf("Còn thiếu") is var i && i >= 0 ? i : 0)..]; }
+}
+Task Supplement(Guid id, Guid user, params string[] names) =>
+    service.SupplementItemsAsync(id, new SupplementItemsRequest(names.Select(n => ItemId(id, n)).ToList(), null), user);
+Task Verify(Guid id, Guid user, params string[] names) =>
+    service.VerifySupplementItemsAsync(id, new VerifySupplementItemsRequest(names.Select(n => ItemId(id, n)).ToList()), user);
+
+Check("PKH chưa bổ sung -> chặn PQLN trả PDV", "Còn thiếu: A (chưa bổ sung), B (chưa bổ sung)",
+    await Try(() => Supplement(std, ql.Id, "TB")));
+await Supplement(std, nv.Id, "A", "B");
+await Verify(std, ql.Id, "A");
+Check("PQLN mới xác nhận 1/2 -> vẫn chặn", "Còn thiếu: B (chờ PQLN xác nhận)",
+    await Try(() => Supplement(std, ql.Id, "TB")));
+Check("Lần bị chặn không ghi nhận bổ sung", "False", docs.L[std].DebtItems.First(i => i.ItemName == "TB").IsSupplemented.ToString());
+await service.RejectSupplementItemAsync(std, ItemId(std, "B"), new RejectSupplementItemRequest("sai mẫu"), ql.Id);
+Check("PQLN từ chối B -> vẫn chặn", "Còn thiếu: B (chưa bổ sung)", await Try(() => Supplement(std, ql.Id, "TB")));
+
+// PQLN chuyển hồ sơ, PDV đi bút toán khi còn nợ, rồi trả nốt chứng từ
+await service.PqlnSubmitSupAsync(std, null, ql.Id);
+await service.PdvTakeOwnershipAsync(std, dv.Id);
+await service.PdvPostEntryAsync(std, null, dv.Id);
+await Supplement(std, nv.Id, "B");
+await Verify(std, ql.Id, "B");
+Check("Đã xác nhận đủ -> PQLN trả được PDV", "OK", await Try(() => Supplement(std, ql.Id, "TB")));
+await Verify(std, dv.Id, "TB");
+Check("Đủ bộ -> hồ sơ chờ PDV chuyển PKT", DocumentStatus.PdvPendingTransferPkt.ToString(), docs.L[std].Status.ToString());
+
+var old = await Create(Standard); // hồ sơ cũ: PKH nợ thẳng PDV, PQLN không xác nhận được nên không chặn
+await service.PkhSupApproveAsync(old, null, sup.Id);
+docs.L[old].DebtItems.First().TargetDepartmentId = pdv.Id;
+await service.PqlnTakeOwnershipAsync(old, ql.Id);
+await service.AddDebtItemsAsync(old, new AddDebtItemsRequest(new() { new() { ItemName = "TB" } }, null), ql.Id);
+Check("Hồ sơ cũ PKH nợ thẳng PDV -> không chặn PQLN", "OK", await Try(() => Supplement(old, ql.Id, "TB")));
+
+// ---------- Nút "+": PQLN mượn chứng từ PKH ----------
+string PqlnItems(Guid id) => string.Join(",", docs.L[id].DebtItems.Where(i => i.SourceDepartmentId == pqln.Id)
+    .OrderBy(i => i.ItemName, StringComparer.Ordinal).Select(i => $"{i.ItemName}x{i.Quantity}{(i.BorrowedFromItemId != null ? "(mượn)" : "")}"));
+async Task<Guid> AtPqln(params string[] names)
+{
+    var id = (await service.CreateAsync(new CreateDebtDocumentRequest
+    {
+        CustomerName = "KH", WorkflowType = Standard, HasDebtDocuments = true,
+        DebtItems = names.Select(n => new CreateDebtItemRequest { ItemName = n }).ToList()
+    }, nv.Id)).Id;
+    await service.PkhSupApproveAsync(id, null, sup.Id);
+    await service.PqlnTakeOwnershipAsync(id, ql.Id);
+    return id;
+}
+Task Edit(Guid id, string wf) =>
+    service.UpdateAsync(id, new UpdateDebtDocumentRequest { CustomerName = "KH", WorkflowType = wf, HasDebtDocuments = true }, nv.Id);
+
+var b = await AtPqln("ct1", "ct2", "ct3");
+await service.BorrowDebtItemAsync(b, ItemId(b, "ct1"), ql.Id);
+await service.BorrowDebtItemAsync(b, ItemId(b, "ct2"), ql.Id);
+await service.AddDebtItemsAsync(b, new AddDebtItemsRequest(new() { new() { ItemName = "tay" } }, null), ql.Id);
+Check("Mượn ct1, ct2 và nhập tay 1 chứng từ", "ct1x1(mượn),ct2x1(mượn),tayx1", PqlnItems(b));
+Check("Mượn trùng -> chặn", "Chứng từ 'ct1' đã được mượn sang PQLN.",
+    await Try(() => service.BorrowDebtItemAsync(b, docs.L[b].DebtItems.First(i => i.ItemName == "ct1" && i.BorrowedFromItemId == null).Id, ql.Id)));
+var copy = docs.L[b].DebtItems.First(i => i.ItemName == "ct1" && i.BorrowedFromItemId != null);
+Check("Không sửa riêng được bản mượn", "True",
+    (await Try(() => service.UpdateDebtItemAsync(b, copy.Id, new UpdateDebtItemRequest("khác"), ql.Id))).StartsWith("Chứng từ mượn").ToString());
+Check("Hồ sơ PQLN nhìn thấy có liên kết", "2",
+    (await service.GetByIdAsync(b, ql.Id)).DebtItems.Count(i => i.BorrowedFromItemId != null).ToString());
+Check("PKH không bị che tên chứng từ của mình trong lịch sử", "True",
+    (await service.GetByIdAsync(b, nv.Id)).CirculationHistory.Any(h => h.Notes != null && h.Notes.Contains("mượn") && h.Notes.Contains("ct1")).ToString());
+
+// Trả về PKH: sửa / xóa bản gốc thì bản mượn theo
+await service.ReturnByCodeAsync(b, "KHDN", "sai", ql.Id);
+await service.UpdateDebtItemAsync(b, ItemId(b, "ct1"), new UpdateDebtItemRequest("ct1b", 5), nv.Id);
+await service.DeleteDebtItemAsync(b, docs.L[b].DebtItems.First(i => i.ItemName == "ct2" && i.BorrowedFromItemId == null).Id, nv.Id);
+Check("PKH sửa ct1, xóa ct2 -> bản mượn theo", "ct1bx5(mượn),tayx1", PqlnItems(b));
+Check("Còn chứng từ nhập tay -> chặn đổi luồng", "True", (await Try(() => Edit(b, Direct))).Contains("tay").ToString());
+
+// Chuyển PDV: ghi lịch sử chứng từ không mượn
+await service.ResubmitPkhAsync(b, null, nv.Id);
+await service.PkhSupApproveAsync(b, null, sup.Id);
+await service.PqlnTakeOwnershipAsync(b, ql.Id);
+await service.PqlnSubmitSupAsync(b, null, ql.Id);
+Check("Lịch sử ghi chứng từ PQLN không mượn", "True",
+    docs.L[b].History.Any(h => h.Notes != null && h.Notes.Contains("không nợ PDV: ct3")).ToString());
+async Task<string> Denied(Func<Task> action)
+{
+    try { await action(); return "OK"; } catch (UnauthorizedAccessException) { return "chặn"; }
+}
+await service.PdvTakeOwnershipAsync(b, dv.Id);
+await service.PdvPostEntryAsync(b, null, dv.Id);
+await service.BorrowDebtItemAsync(b, ItemId(b, "ct3"), ql.Id);
+Check("Đã đi bút toán, PKH còn nợ -> vẫn mượn được", "ct1bx5(mượn),ct3x1(mượn),tayx1", PqlnItems(b));
+Check("Lịch sử ghi rõ mượn bổ sung", "True", docs.L[b].History.Any(h => h.Notes != null && h.Notes.Contains("mượn bổ sung")).ToString());
+Check("Mượn sau khi chuyển -> PQLN không tự gỡ được", "chặn",
+    await Denied(() => service.DeleteDebtItemAsync(b, docs.L[b].DebtItems.First(i => i.ItemName == "ct3" && i.BorrowedFromItemId != null).Id, ql.Id)));
+
+var e = await AtPqln("y");
+await service.PqlnSubmitSupAsync(e, null, ql.Id);
+await service.PdvTakeOwnershipAsync(e, dv.Id);
+await service.PdvPostEntryAsync(e, null, dv.Id);
+Check("Người không phụ trách -> không mượn được", "chặn", await Denied(() => service.BorrowDebtItemAsync(e, ItemId(e, "y"), dv.Id)));
+await Supplement(e, nv.Id, "y");
+await Verify(e, ql.Id, "y");
+Check("Hồ sơ đã đủ chứng từ -> không mượn thêm được", "chặn", await Denied(() => service.BorrowDebtItemAsync(e, ItemId(e, "y"), ql.Id)));
+
+var c = await AtPqln("x");
+settings.Multiple = false;
+await service.BorrowDebtItemAsync(c, ItemId(c, "x"), ql.Id);
+Check("Chế độ 1 chứng từ vẫn mượn được", "xx1(mượn)", PqlnItems(c));
+settings.Multiple = true;
+await service.DeleteDebtItemAsync(c, docs.L[c].DebtItems.First(i => i.BorrowedFromItemId != null).Id, ql.Id);
+Check("PQLN gỡ bản mượn, bản gốc còn nguyên", "|x>PQLN", PqlnItems(c) + "|" + Targets(c));
+await service.BorrowDebtItemAsync(c, ItemId(c, "x"), ql.Id);
+await service.ReturnByCodeAsync(c, "KHDN", "sai", ql.Id);
+await Edit(c, Direct);
+Check("Đổi luồng -> tự gỡ bản mượn", "", PqlnItems(c));
+
+Check("KPI: ct3 không mượn vẫn giữ mốc PQLN tới ngày 12, tính lỗi từng chứng từ",
+    "ct3:KHDN:02/11-10/11:2 | m1:PQLN:12/11-17/11:2 | m2:PQLN:12/11-17/11:1 | PKT:PDV:19/11-24/11:4",
+    await Kpi(Standard, null, 11, Item("ct1", khdn, pqln, Day(4)), Item("ct2", khdn, pqln, Day(4)), Item("ct3", khdn, pqln, Day(12)),
+        Item("m1", pqln, pdv, Day(19)), Item("m2", pqln, pdv, Day(18))));
+
+// ---------- Ví dụ chấm điểm KPI: 6 hồ sơ trong tháng 11/2026 (21 ngày làm việc) ----------
+// Cấu hình: trừ tối đa 0,25 điểm/tháng theo số ngày phát sinh nợ; 0,01 điểm cho mỗi 5 ngày trễ (chia theo tỷ lệ).
+DebtDocument Doc(string no, string wf, DateTime start, DateTime? transfer, params DebtItem[] items)
+{
+    var doc = new DebtDocument
+    {
+        DocumentNumber = no, CustomerName = "KH", WorkflowType = wf, IssueDate = new(2026, 11, 2),
+        EntryPostedAt = wf == PkhPqln ? null : start, PqlnApprovedAt = start, PktTransferredAt = transfer,
+        CreatedByUser = nv, CreatedByUserId = nv.Id, Status = DocumentStatus.Completed
+    };
+    foreach (var i in items) doc.DebtItems.Add(i);
+    return doc;
+}
+async Task<KpiPeriodDetailDto> Score(int month, params DebtDocument[] list)
+{
+    var repo = new FakeKpi
+    {
+        L = list.ToList(),
+        c = new KpiConfig
+        {
+            MonthlyMaxCountPenalty = 0.25m, DelayPenaltyRate = 0.01m, DelayCycleDays = 5, DelayRoundingMode = "Linear",
+            SlaPkhToPqlnDays = 6, SlaPkhToPdvDays = 6, SlaPqlnToPdvDays = 3, SlaPdvToPktDays = 3
+        }
+    };
+    var kpi = new KpiCalculationService(repo, new WorkingCalendarService(repo, users), users, depts);
+    var period = await kpi.CalculateOrRefreshPeriodAsync(2026, month, admin.Id);
+    Console.WriteLine($"\n  Kỳ {month}/2026");
+    foreach (var v in period.Violations.OrderBy(v => v.DocumentNumber))
+        Console.WriteLine($"    {v.DocumentNumber} | {v.FinalDepartmentCode,-4} | {v.ItemName} | tính từ {v.IssueDate:dd/MM} | hạn {v.SlaDueDate:dd/MM} | trễ {v.DelayWorkingDays} ngày{(v.IsCarriedOver ? " | chuyển kỳ" : "")}");
+    return period;
+}
+string Line(KpiPeriodDetailDto period, string code)
+{
+    var s = period.DepartmentScores.First(x => x.DepartmentCode == code);
+    return FormattableString.Invariant($"{s.DistinctLateDays} ngày nợ -{s.CountPenalty:0.0000}; {s.TotalDelayWorkingDays} ngày trễ -{s.DelayPenalty:0.0000}; tổng -{s.TotalPenalty:0.0000}");
+}
+DebtDocument[] sample =
+[
+    Doc("HS1", Standard, Day(2), Day(25), Item("ct1", khdn, pqln, Day(4)), Item("ct2", khdn, pqln, Day(6)), Item("ct3", khdn, pqln, Day(12)),
+        Item("m1", pqln, pdv, Day(19)), Item("m2", pqln, pdv, Day(18))),
+    Doc("HS2", Standard, Day(3), Day(23), Item("ct", khdn, pqln, Day(16)), Item("m", pqln, pdv, Day(18))),
+    Doc("HS3", Direct, Day(4), null, Item("ct", khdn, pdv, Day(17))),
+    Doc("HS4", PkhPqln, Day(3), null, Item("ct", khdn, pqln, Day(12))),
+    Doc("HS5", Standard, Day(9), Day(9, 12), Item("ct", khdn, pqln, Day(10)), Item("m", pqln, pdv, Day(4, 12))),
+    Doc("HS6", Standard, Day(5), Day(18))
+];
+var nov = await Score(11, sample);
+Check("Điểm T11 phòng KH", "3 ngày nợ -0.0357; 9 ngày trễ -0.0180; tổng -0.0537", Line(nov, "KHDN"));
+Check("Điểm T11 PQLN", "2 ngày nợ -0.0238; 14 ngày trễ -0.0280; tổng -0.0518", Line(nov, "PQLN"));
+Check("Điểm T11 PDV", "2 ngày nợ -0.0238; 7 ngày trễ -0.0140; tổng -0.0378", Line(nov, "PDV"));
+var dec = await Score(12, sample);
+Check("Điểm T12 PQLN: nợ chuyển kỳ chỉ trừ số ngày trễ", "0 ngày nợ -0.0000; 4 ngày trễ -0.0080; tổng -0.0080", Line(dec, "PQLN"));
+
+Console.WriteLine(failed == 0 ? "\nTất cả đều đạt." : $"\n{failed} kiểm tra KHÔNG đạt.");
+return failed == 0 ? 0 : 1;

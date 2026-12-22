@@ -106,7 +106,7 @@ public class DebtItemVerificationService(
 
                 var targetCode = dept.Code == WorkflowConstants.DeptPqln
                     ? WorkflowConstants.DeptPdv
-                    : NormalizeTargetDeptCode(x.TargetDepartmentCode, d.WorkflowType);
+                    : NormalizeSalesTargetDeptCode(d.WorkflowType);
                 var targetDeptId = targetCode == WorkflowConstants.DeptPdv ? pdv?.Id : pqln?.Id;
                 return new DebtItem
                 {
@@ -121,7 +121,7 @@ public class DebtItemVerificationService(
             }).ToList();
 
         if (items.Count == 0) throw new InvalidOperationException("Vui lòng nhập ít nhất một chứng từ");
-        if (!await settings.IsMultipleDebtItemsAllowedAsync() && (d.DebtItems.Count + items.Count) > 1)
+        if (!await settings.IsMultipleDebtItemsAllowedAsync() && (d.DebtItems.Count(x => x.BorrowedFromItemId == null) + items.Count) > 1)
              throw new InvalidOperationException("Hệ thống đang bật chế độ chỉ cho phép tối đa 1 chứng từ nợ trên mỗi hồ sơ.");
         await docs.AddDebtItemsAsync(items);
 
@@ -141,6 +141,51 @@ public class DebtItemVerificationService(
             : $"{r.Notes!.Trim()} ({itemsText})";
 
         await audit.AddHistoryAsync(id, d.CurrentDepartmentId, d.CurrentDepartmentId, CirculationAction.Supplemented, d.Status, u, note);
+    }
+
+    public async Task BorrowDebtItemAsync(Guid documentId, Guid itemId, Guid userId)
+    {
+        var (user, dept) = await GetActorAsync(users, departments, userId);
+        var d = await docs.GetDetailByIdAsync(documentId) ?? throw new InvalidOperationException("Hồ sơ không tồn tại");
+
+        // Vẫn cho mượn sau khi đã chuyển PDV (hồ sơ cũ, hoặc PQLN quên mượn) chừng nào bán hàng còn nợ PQLN.
+        // Bản mượn ở giai đoạn này không tự gỡ được: GetEditableItemAsync chỉ cho gỡ khi PQLN đang xử lý.
+        var atPqln = d.Status is DocumentStatus.PqlnReceived or DocumentStatus.ReturnedToPqln;
+        var afterPqln = d.Status is DocumentStatus.PqlnPendingSup
+            or DocumentStatus.PdvPendingReceive
+            or DocumentStatus.PdvReceived
+            or DocumentStatus.PdvEntryPosted
+            or DocumentStatus.PdvEntryApproved;
+
+        if (dept?.Code != WorkflowConstants.DeptPqln
+            || user.Role != WorkflowConstants.RoleStaff
+            || NormalizeWorkflowType(d.WorkflowType) != WorkflowStandard
+            || !(atPqln || afterPqln)
+            || d.PqlnReceiverId != userId)
+            throw new UnauthorizedAccessException("Chỉ cán bộ PQLN phụ trách hồ sơ luồng tiêu chuẩn mới được mượn chứng từ, khi hồ sơ chưa đủ chứng từ");
+
+        var original = d.DebtItems.FirstOrDefault(x => x.Id == itemId)
+            ?? throw new InvalidOperationException("Không tìm thấy chứng từ nợ");
+        if (d.DebtItems.Any(x => x.BorrowedFromItemId == itemId))
+            throw new InvalidOperationException($"Chứng từ '{original.ItemName}' đã được mượn sang PQLN.");
+        if (GetUnborrowedSalesItems(d.DebtItems, d.WorkflowType, dept.Id).All(x => x.Id != itemId))
+            throw new InvalidOperationException("Chỉ mượn được chứng từ phòng bán hàng còn nợ PQLN.");
+
+        var pdv = await departments.GetByCodeAsync(WorkflowConstants.DeptPdv)
+            ?? throw new InvalidOperationException("Không tìm thấy phòng PDV.");
+        var borrowed = new DebtItem
+        {
+            DebtDocumentId = documentId,
+            SourceDepartmentId = dept.Id,
+            TargetDepartmentId = pdv.Id,
+            BorrowedFromItemId = original.Id,
+            CreatedByUserId = userId
+        };
+        CopyToBorrowed(original, borrowed);
+        await docs.AddDebtItemsAsync([borrowed]);
+
+        await audit.AddHistoryAsync(documentId, d.CurrentDepartmentId, d.CurrentDepartmentId, CirculationAction.Supplemented, d.Status, userId,
+            $"NV PQLN mượn chứng từ nợ từ {GetOriginDepartmentCode(d)}: {borrowed.ItemName} (SL: {borrowed.Quantity}) [Nợ PDV]{(afterPqln ? " — mượn bổ sung sau khi PQLN đã hoàn tất xử lý" : "")}");
     }
 
     private async Task<(DebtDocument Document, DebtItem Item, Department ActorDept)> GetEditableItemAsync(Guid documentId, Guid itemId, Guid userId)
@@ -184,6 +229,9 @@ public class DebtItemVerificationService(
             throw new InvalidOperationException("Số lượng chứng từ phải lớn hơn hoặc bằng 1");
 
         var (document, item, dept) = await GetEditableItemAsync(documentId, itemId, userId);
+        if (item.BorrowedFromItemId != null)
+            throw new InvalidOperationException("Chứng từ mượn luôn theo bản gốc của phòng bán hàng, không sửa riêng được. Hãy gỡ ra nếu không nợ PDV.");
+
         var pqln = await departments.GetByCodeAsync("PQLN");
         var pdv = await departments.GetByCodeAsync("PDV");
 
@@ -197,11 +245,16 @@ public class DebtItemVerificationService(
         {
             var targetCode = dept.Code == WorkflowConstants.DeptPqln
                 ? WorkflowConstants.DeptPdv
-                : NormalizeTargetDeptCode(request.TargetDepartmentCode, document.WorkflowType);
+                : NormalizeSalesTargetDeptCode(document.WorkflowType);
             item.TargetDepartmentId = targetCode == WorkflowConstants.DeptPdv ? pdv?.Id : pqln?.Id;
         }
 
         await docs.UpdateDebtItemAsync(item);
+        foreach (var borrowed in document.DebtItems.Where(x => x.BorrowedFromItemId == item.Id))
+        {
+            CopyToBorrowed(item, borrowed);
+            await docs.UpdateDebtItemAsync(borrowed);
+        }
 
         await audit.AddHistoryAsync(document.Id, document.CurrentDepartmentId, document.CurrentDepartmentId,
             CirculationAction.Supplemented, document.Status, userId,
@@ -211,16 +264,20 @@ public class DebtItemVerificationService(
     public async Task DeleteDebtItemAsync(Guid documentId, Guid itemId, Guid userId)
     {
         var (document, item, dept) = await GetEditableItemAsync(documentId, itemId, userId);
+        // Xóa chứng từ gốc thì gỡ luôn bản PQLN đã mượn
+        var borrowedIds = document.DebtItems.Where(x => x.BorrowedFromItemId == itemId).Select(x => x.Id).ToList();
+        foreach (var borrowedId in borrowedIds)
+            await docs.DeleteDebtItemAsync(borrowedId);
         await docs.DeleteDebtItemAsync(itemId);
 
-        if (!document.DebtItems.Any(x => x.Id != itemId))
+        if (!document.DebtItems.Any(x => x.Id != itemId && !borrowedIds.Contains(x.Id)))
         {
             document.HasDebtDocuments = false;
             await docs.UpdateAsync(document);
         }
 
         await audit.AddHistoryAsync(document.Id, document.CurrentDepartmentId, document.CurrentDepartmentId,
-            CirculationAction.Supplemented, document.Status, userId, $"Xóa chứng từ nợ: {item.ItemName} (SL: {item.Quantity})");
+            CirculationAction.Supplemented, document.Status, userId, $"{(item.BorrowedFromItemId != null ? "Gỡ chứng từ mượn" : "Xóa chứng từ nợ")}: {item.ItemName} (SL: {item.Quantity})");
 
         await TryAutoCompleteDocumentAsync(document, userId, dept.Code, DateTime.UtcNow);
     }
@@ -251,6 +308,15 @@ public class DebtItemVerificationService(
 
         if (targetItems.Any(x => !BelongsToMyDept(x)))
             throw new UnauthorizedAccessException($"Nhân viên {dept.Code} không được phép bổ sung chứng từ nợ thuộc phòng ban khác");
+
+        if (dept.Code == WorkflowConstants.DeptPqln)
+        {
+            var awaiting = GetSalesItemsAwaitingPqln(allItems, d.WorkflowType, dept.Id);
+            if (awaiting.Count > 0)
+                throw new InvalidOperationException(
+                    "PQLN chỉ được trả chứng từ cho PDV sau khi đã xác nhận đủ chứng từ của phòng bán hàng. Còn thiếu: "
+                    + string.Join(", ", awaiting.Select(x => $"{x.ItemName} ({(x.IsSupplemented ? "chờ PQLN xác nhận" : "chưa bổ sung")})")));
+        }
 
         var supplementedNames = new List<string>();
         foreach (var x in targetItems)

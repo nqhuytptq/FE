@@ -326,7 +326,7 @@ public class KpiCalculationService(
 
     private async Task EnsureAdminAsync(Guid userId)
     {
-        var user = await users.GetByIdAsync(userId)
+        var user = await users.GetFreshByIdAsync(userId)
             ?? throw new UnauthorizedAccessException("Tài khoản không tồn tại");
         if (!user.IsActive)
             throw new UnauthorizedAccessException("Tài khoản đã bị khóa. Vui lòng liên hệ Quản trị viên.");
@@ -533,21 +533,41 @@ public class KpiCalculationService(
             var t0Date = ToVnDate(startUtc.Value);
             if (t0Date > periodEnd) continue;
 
+            var sourceCodes = new Dictionary<Guid, string>();
+            foreach (var item in doc.DebtItems)
+                sourceCodes[item.Id] = await ResolveItemSourceCodeAsync(doc, item);
+
+            // Luồng tiêu chuẩn tính nối tiếp: chặng sau chỉ bắt đầu khi chặng trước đã trả đủ chứng từ.
+            var isStandard = wf == WorkflowConstants.WorkflowStandard;
+            var pqlnStageStart = isStandard
+                ? ResolveStageStart(t0Date, doc.DebtItems.Where(x => sourceCodes[x.Id] != WorkflowConstants.DeptPqln))
+                : null;
+
             foreach (var item in doc.DebtItems)
             {
-                var resolvedSourceCode = await ResolveItemSourceCodeAsync(doc, item);
+                var resolvedSourceCode = sourceCodes[item.Id];
+                var stageStart = isStandard && resolvedSourceCode == WorkflowConstants.DeptPqln
+                    ? pqlnStageStart
+                    : t0Date;
+                if (!stageStart.HasValue) continue; // PKH chưa trả đủ -> chưa tính SLA cho PQLN
+
                 var violation = EvaluateDebtItem(
-                    periodId, doc, item, cfg, t0Date,
+                    periodId, doc, item, cfg, stageStart.Value,
                     periodStart, periodEnd, prevPeriodEnd, holidayMap, preservedOverrides,
                     resolvedSourceCode, pqlnDeptId, pdvDeptId);
                 if (violation != null)
                     newViolations.Add(violation);
             }
 
-            if (wf == WorkflowConstants.WorkflowStandard)
+            // PDV phải gom đủ bộ mới chuyển PKT: một lượt cho cả hồ sơ, tính từ khi trả đủ toàn bộ chứng từ.
+            // Chứng từ nợ PQLN phải được PQLN xác nhận mới coi là trả xong, để PDV không chịu thời gian PQLN chậm xác nhận.
+            var awaitingPqln = isStandard && pqlnDeptId.HasValue
+                && GetSalesItemsAwaitingPqln(doc.DebtItems, wf, pqlnDeptId.Value).Count > 0;
+            var pktStageStart = isStandard && !awaitingPqln ? ResolveStageStart(t0Date, doc.DebtItems, includePqlnVerification: true) : null;
+            if (pktStageStart.HasValue)
             {
                 var pktViolation = EvaluatePdvToPktTransfer(
-                    periodId, doc, cfg,
+                    periodId, doc, cfg, pktStageStart.Value,
                     periodStart, periodEnd, prevPeriodEnd, holidayMap, preservedOverrides);
                 if (pktViolation != null)
                     newViolations.Add(pktViolation);
@@ -586,6 +606,29 @@ public class KpiCalculationService(
             return doc.PqlnApprovedAt ?? doc.SupPqlnApprovedAt;
 
         return doc.EntryPostedAt ?? doc.SupPdvApprovedEntryAt;
+    }
+
+    /// <summary>
+    /// Ngày bắt đầu SLA của chặng sau = ngày bổ sung chứng từ cuối cùng trong <paramref name="requiredItems"/>,
+    /// không sớm hơn ngày đi bút toán. Trả về null nếu còn chứng từ chưa bổ sung (hoặc đang bị từ chối).
+    /// </summary>
+    private static DateOnly? ResolveStageStart(
+        DateOnly entryPostedDate, IEnumerable<DebtItem> requiredItems, bool includePqlnVerification = false)
+    {
+        var start = entryPostedDate;
+        foreach (var item in requiredItems)
+        {
+            if (!item.IsSupplemented || !item.SupplementedAt.HasValue)
+                return null;
+
+            var supplementedDate = ToVnDate(item.SupplementedAt.Value);
+            if (supplementedDate > start)
+                start = supplementedDate;
+
+            if (includePqlnVerification && item.PqlnVerifiedAt.HasValue && ToVnDate(item.PqlnVerifiedAt.Value) > start)
+                start = ToVnDate(item.PqlnVerifiedAt.Value);
+        }
+        return start;
     }
 
     private static int ResolveItemSlaDays(KpiConfig cfg, string wf, string sourceCode, string targetCode)
@@ -630,7 +673,7 @@ public class KpiCalculationService(
 
         var slaDays = ResolveItemSlaDays(cfg, wf, sourceCode, targetCode);
         var slaDueDate = calendar.AddWorkingDays(t0Date, slaDays, holidayMap);
-        var actualCompletedDate = ResolveDebtItemCompletedDate(item, targetCode);
+        var actualCompletedDate = ResolveDebtItemCompletedDate(item, wf, targetCode);
 
         // Nộp đúng hạn hoặc trước hạn -> không vi phạm
         if (actualCompletedDate.HasValue && actualCompletedDate.Value <= slaDueDate)
@@ -690,6 +733,7 @@ public class KpiCalculationService(
         Guid periodId,
         DebtDocument doc,
         KpiConfig cfg,
+        DateOnly t0Date,
         DateOnly periodStart,
         DateOnly periodEnd,
         DateOnly prevPeriodEnd,
@@ -697,28 +741,6 @@ public class KpiCalculationService(
         Dictionary<(Guid, Guid?), (string? OverrideDept, bool IsExcluded, string? AdminNote)> preservedOverrides)
     {
         if (NormalizeWorkflowType(doc.WorkflowType) != WorkflowConstants.WorkflowStandard)
-            return null;
-
-        var readyUtc = doc.History?
-            .Where(h => h.StatusAfter == DocumentStatus.PdvPendingTransferPkt)
-            .OrderBy(h => h.CreatedAt)
-            .Select(h => (DateTime?)h.CreatedAt)
-            .FirstOrDefault();
-
-        if (!readyUtc.HasValue && doc.Status is DocumentStatus.PdvPendingTransferPkt
-            or DocumentStatus.PktPendingReceive
-            or DocumentStatus.PktReceived
-            or DocumentStatus.PktRejected
-            or DocumentStatus.Completed)
-        {
-            readyUtc = doc.CompletedAt ?? doc.PktTransferredAt;
-        }
-
-        if (!readyUtc.HasValue)
-            return null;
-
-        var t0Date = ToVnDate(readyUtc.Value);
-        if (t0Date > periodEnd)
             return null;
 
         var slaDueDate = calendar.AddWorkingDays(t0Date, cfg.SlaPdvToPktDays, holidayMap);
@@ -781,10 +803,15 @@ public class KpiCalculationService(
         };
     }
 
-    private static DateOnly? ResolveDebtItemCompletedDate(DebtItem item, string targetCode)
+    private static DateOnly? ResolveDebtItemCompletedDate(DebtItem item, string wf, string targetCode)
     {
         if (!item.IsSupplemented || !item.SupplementedAt.HasValue)
             return null;
+
+        // Luồng tiêu chuẩn: tính theo lần bổ sung cuối cùng, không chờ phòng nhận xác nhận
+        // (khi bị từ chối, SupplementedAt đã bị xóa nên lần bổ sung lại sẽ là mốc mới).
+        if (wf == WorkflowConstants.WorkflowStandard)
+            return ToVnDate(item.SupplementedAt.Value);
 
         var isVerified = string.Equals(targetCode, WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase)
             ? item.IsVerifiedByPdv

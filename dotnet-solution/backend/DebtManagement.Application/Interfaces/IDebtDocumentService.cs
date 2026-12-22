@@ -23,6 +23,7 @@ public interface IDebtDocumentService
 
     Task SupplementItemsAsync(Guid id, SupplementItemsRequest request, Guid userId);
     Task AddDebtItemsAsync(Guid id, AddDebtItemsRequest request, Guid userId);
+    Task BorrowDebtItemAsync(Guid documentId, Guid itemId, Guid userId);
     Task UpdateDebtItemAsync(Guid documentId, Guid itemId, UpdateDebtItemRequest request, Guid userId);
     Task DeleteDebtItemAsync(Guid documentId, Guid itemId, Guid userId);
     Task ReturnAsync(Guid id, Guid toDepartmentId, string? notes, Guid userId);

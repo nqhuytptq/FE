@@ -324,20 +324,7 @@
                                                 <input type="number" min="1" class="form-control form-control-sm text-center fw-semibold" style="width: 78px;" @bind="editItemQuantity" title="Số lượng" />
                                             </div>
                                             <div class="d-flex align-items-center justify-content-between gap-2">
-                                                @if (selected.WorkflowType == WorkflowStandard)
-                                                {
-                                                    <div class="d-flex align-items-center gap-2">
-                                                        <span class="text-muted" style="font-size: 13px;">Nợ phòng:</span>
-                                                        <select class="form-select form-select-sm" style="width: 110px;" @bind="editItemTargetDept">
-                                                            <option value="PQLN">PQLN</option>
-                                                            <option value="PDV">PDV</option>
-                                                        </select>
-                                                    </div>
-                                                }
-                                                else
-                                                {
-                                                    <span></span>
-                                                }
+                                                <span></span>
                                                 <div class="d-flex gap-1">
                                                     <button class="btn btn-sm btn-success" @onclick="() => SaveEditItem(it)">Lưu</button>
                                                     <button class="btn btn-sm btn-secondary" @onclick="CancelEditItem">Hủy</button>
@@ -414,6 +401,14 @@
                                                     <span class="dot"></span>Đã bổ sung
                                                 </span>
                                             }
+                                            @if (CanBorrow && borrowConfirmItemId != it.Id && UnborrowedSalesItems.Contains(it))
+                                            {
+                                                <button type="button" class="btn btn-outline-success btn-sm py-0 px-2 fw-semibold" style="font-size: 12.5px;"
+                                                        title="PQLN cũng nợ PDV chứng từ này: mượn sang cột Chứng từ PQLN"
+                                                        disabled="@isSubmitting" @onclick="() => RequestBorrowItem(it.Id)">
+                                                    <i class="fa-solid fa-plus"></i> Nợ PDV
+                                                </button>
+                                            }
                                             @if (CanManagePkhItem && !it.IsSupplemented)
                                             {
                                                 <div class="d-flex gap-1">
@@ -432,6 +427,23 @@
                                         </div>
                                     }
                                 </div>
+                                @if (borrowConfirmItemId == it.Id && CanBorrow && UnborrowedSalesItems.Contains(it))
+                                {
+                                    <div class="p-2 mb-2 rounded-3 border border-warning-subtle bg-warning-subtle small">
+                                        <div class="mb-2">
+                                            Mượn <b>@it.ItemName</b> thành nợ PQLN → PDV? Hồ sơ đã qua bước PQLN nên <b>không tự gỡ lại được</b>.
+                                            Không mượn nếu PQLN đã nhập tay chứng từ này.
+                                            @if (it.IsSupplemented)
+                                            {
+                                                <span>@OriginCode đã bổ sung chứng từ này, PQLN có thể bị tính trễ SLA ngay nếu đã quá hạn.</span>
+                                            }
+                                        </div>
+                                        <div class="d-flex gap-2">
+                                            <button type="button" class="btn btn-sm btn-success" disabled="@isSubmitting" @onclick="() => BorrowItem(it.Id)">Xác nhận mượn</button>
+                                            <button type="button" class="btn btn-sm btn-light border" disabled="@isSubmitting" @onclick="() => borrowConfirmItemId = null">Hủy</button>
+                                        </div>
+                                    </div>
+                                }
                                 @if (rejectingItemId == it.Id)
                                 {
                                     <div class="p-2 mb-2 rounded-3 border border-danger-subtle bg-danger-subtle">
@@ -449,20 +461,12 @@
                                 }
                             }
 
-                            @if (CanManagePkhItem && (allowMultipleDebtItems || (selected.DebtItems.Count + selected.HiddenDebtItemsCount) == 0))
+                            @if (CanManagePkhItem && CanAddMoreItems)
                             {
                                 <div class="input-group input-group-sm mt-2">
                                     <input class="form-control" @bind="addItemName" placeholder="Tên chứng từ @OriginCode..." />
                                     <span class="input-group-text bg-light text-muted">SL</span>
                                     <input type="number" min="1" class="form-control text-center fw-semibold" style="max-width: 68px;" @bind="addItemQuantity" />
-                                    @if (selected.WorkflowType == WorkflowStandard)
-                                    {
-                                        <span class="input-group-text bg-light text-muted">Nợ</span>
-                                        <select class="form-select" style="max-width: 95px; font-weight: 600;" @bind="addItemTargetDept">
-                                            <option value="PQLN">PQLN</option>
-                                            <option value="PDV">PDV</option>
-                                        </select>
-                                    }
                                     <button class="btn btn-outline-success fw-semibold flex-shrink-0" @onclick="AddDebtItem">+ Thêm</button>
                                 </div>
                             }
@@ -509,6 +513,10 @@
                                                     <span class="ms-1 vcb-target-pill-pdv">
                                                         Nợ PDV
                                                     </span>
+                                                    @if (it.BorrowedFromItemId != null)
+                                                    {
+                                                        <span class="badge bg-success-subtle text-success-emphasis border ms-1" style="font-size: 11.5px;">Nợ từ @OriginCode</span>
+                                                    }
                                                 </div>
                                                 @if (isRejected)
                                                 {
@@ -525,7 +533,7 @@
                                                     <div class="text-muted mt-1" style="font-size: 13px;">
                                                         @if (it.CreatedAt != default)
                                                         {
-                                                            <span class="d-block">PQLN tạo: <b>@FormatFullVnTime(it.CreatedAt)</b></span>
+                                                            <span class="d-block">PQLN @(it.BorrowedFromItemId != null ? "chờ từ" : "tạo"): <b>@FormatFullVnTime(it.CreatedAt)</b></span>
                                                         }
                                                         @if (it.IsSupplemented)
                                                         {
@@ -570,9 +578,12 @@
                                                 @if (CanManagePqlnItem && !it.IsSupplemented)
                                                 {
                                                     <div class="d-flex gap-1">
-                                                        <button class="btn btn-link btn-sm p-0 text-primary text-decoration-none" style="font-size: 13px;" @onclick="() => StartEditItem(it)">Sửa</button>
-                                                        <span class="text-muted">·</span>
-                                                        <button class="btn btn-link btn-sm p-0 text-danger text-decoration-none" style="font-size: 13px;" @onclick="() => DeleteDebtItem(it.Id)">Xóa</button>
+                                                        @if (it.BorrowedFromItemId == null)
+                                                        {
+                                                            <button class="btn btn-link btn-sm p-0 text-primary text-decoration-none" style="font-size: 13px;" @onclick="() => StartEditItem(it)">Sửa</button>
+                                                            <span class="text-muted">·</span>
+                                                        }
+                                                        <button class="btn btn-link btn-sm p-0 text-danger text-decoration-none" style="font-size: 13px;" @onclick="() => DeleteDebtItem(it.Id)">@(it.BorrowedFromItemId == null ? "Xóa" : "Gỡ")</button>
                                                     </div>
                                                 }
                                                 @if (it.IsSupplemented && !it.IsVerifiedByPdv && CanRejectItem(it) && rejectingItemId != it.Id)
@@ -602,10 +613,10 @@
                                     }
                                 }
 
-                                @if (CanManagePqlnItem && (allowMultipleDebtItems || (selected.DebtItems.Count + selected.HiddenDebtItemsCount) == 0))
+                                @if (CanManagePqlnItem && CanAddMoreItems)
                                 {
                                     <div class="input-group input-group-sm mt-2">
-                                        <input class="form-control" @bind="addItemName" placeholder="Tên chứng từ PQLN (nợ PDV)..." />
+                                        <input class="form-control" @bind="addItemName" placeholder="Nhập tay chứng từ PQLN phát sinh riêng (nợ PDV)..." />
                                         <span class="input-group-text bg-light text-muted">SL</span>
                                         <input type="number" min="1" class="form-control text-center fw-semibold" style="max-width: 68px;" @bind="addItemQuantity" />
                                         <button class="btn btn-outline-success fw-semibold flex-shrink-0" @onclick="AddDebtItem">+ Thêm</button>
@@ -619,6 +630,13 @@
                     {
                         <div class="mt-3 p-3 rounded-3 border border-success bg-success-subtle">
                             <div class="small fw-semibold text-success-emphasis mb-2">Đánh dấu đã bổ sung chứng từ (@Dept):</div>
+                            @if (SalesItemsAwaitingPqln.Count > 0)
+                            {
+                                <div class="alert alert-warning py-2 small mb-2">
+                                    <i class="fa-solid fa-lock me-1"></i> Chỉ trả được chứng từ cho PDV sau khi PQLN xác nhận đủ chứng từ của @OriginCode. Còn thiếu:
+                                    <b>@string.Join(", ", SalesItemsAwaitingPqln.Select(x => $"{x.ItemName} ({(x.IsSupplemented ? "chờ PQLN xác nhận" : "chưa bổ sung")})"))</b>
+                                </div>
+                            }
                             <div class="d-flex flex-wrap gap-3">
                                 @foreach (var it in SupplementableItems)
                                 {
@@ -626,12 +644,13 @@
                                     <div class="form-check small">
                                         <input class="form-check-input" type="checkbox"
                                                checked="@suppIds.Contains(it.Id)"
+                                               disabled="@(SalesItemsAwaitingPqln.Count > 0)"
                                                @onchange="(e) => ToggleSupp(it.Id, (bool)(e.Value ?? false))" />
                                         <label class="form-check-label">@it.ItemName <b>(SL: @Math.Max(1, it.Quantity))</b> <span class="text-muted">(Nợ @tCode)</span></label>
                                     </div>
                                 }
                             </div>
-                            <button class="btn btn-sm btn-success mt-2 fw-semibold" @onclick="SupplementItems" disabled="@(suppIds.Count == 0 || isSubmitting)">
+                            <button class="btn btn-sm btn-success mt-2 fw-semibold" @onclick="SupplementItems" disabled="@(suppIds.Count == 0 || isSubmitting || SalesItemsAwaitingPqln.Count > 0)">
                                 <i class="fa-solid fa-check"></i> Xác nhận bổ sung (@suppIds.Count)
                             </button>
                         </div>
@@ -810,6 +829,34 @@
                     </div>
                 </div>
             }
+            @if (showMissingNoticePanel && CanSubmitPqln && UnborrowedSalesItems.Count > 0)
+            {
+                <div class="p-3 border-top bg-warning-subtle">
+                    <div class="fw-bold small text-warning-emphasis mb-1">
+                        <i class="fa-solid fa-triangle-exclamation me-1"></i> Còn chứng từ @OriginCode nợ mà PQLN chưa mượn
+                    </div>
+                    <div class="small mb-2">
+                        Bấm "+" nếu chứng từ đó PQLN cũng nợ PDV. Chứng từ không mượn sẽ không tính SLA PQLN → PDV. Sau khi chuyển vẫn mượn thêm được nếu @OriginCode còn nợ, nhưng không tự gỡ được.
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        @foreach (var it in UnborrowedSalesItems)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-success bg-white" disabled="@isSubmitting" @onclick="() => BorrowItem(it.Id)">
+                                <i class="fa-solid fa-plus me-1"></i> @it.ItemName (SL: @Math.Max(1, it.Quantity))
+                            </button>
+                        }
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-light border fw-semibold" disabled="@isSubmitting"
+                                @onclick="() => showMissingNoticePanel = false">
+                            Quay lại
+                        </button>
+                        <button type="button" class="btn btn-sm btn-warning fw-semibold" disabled="@isSubmitting" @onclick="SubmitPqln">
+                            Xác nhận không nợ PDV &amp; chuyển
+                        </button>
+                    </div>
+                </div>
+            }
             <div class="vcb-drawer-footer">
                 @if (CanResubmitPkh)
                 {
@@ -840,7 +887,7 @@
                         : "Hoàn tất PQLN & chuyển PDV →";
 
                     <input class="form-control" @bind="approvalNote" placeholder="Ghi chú xử lý PQLN..." />
-                    <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="SubmitPqln">
+                    <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="RequestSubmitPqln">
                         <i class="fa-solid fa-check me-1"></i> @pqlnBtnLabel
                     </button>
                 }
@@ -1045,7 +1092,6 @@
     bool allowMultipleDebtItems;
     string addItemName = "";
     int addItemQuantity = 1;
-    string addItemTargetDept = "PQLN";
     string approvalNote = "";
     HashSet<Guid> suppIds = new();
     HashSet<Guid> verifyIds = new();
@@ -1053,8 +1099,9 @@
     Guid? editingItemId;
     string editItemName = "";
     int editItemQuantity = 1;
-    string editItemTargetDept = "PQLN";
     bool showDeleteConfirmPanel;
+    bool showMissingNoticePanel;
+    Guid? borrowConfirmItemId;
     bool CanDeleteDocument => selected != null && Session.CurrentUser != null && R(RoleAdmin);
     // Bàn giao PKT
     bool showPktRejectPanel;
@@ -1308,6 +1355,26 @@
                 ? IsSalesDept(x.SourceDepartmentCode ?? OriginCode)
                 : x.SourceDepartmentCode == Dept));
 
+    // Luồng tiêu chuẩn: chứng từ khối bán hàng nợ PQLN mà PQLN chưa xác nhận (cùng quy tắc với backend).
+    List<DebtItemDto> SalesItemsAwaitingPqln => selected == null || IsDirectPdv || IsPkhPqln || Dept != "PQLN"
+        ? []
+        : selected.DebtItems.Where(x => x.SourceDepartmentCode != "PQLN"
+                                     && GetItemTargetCode(x, selected.WorkflowType) == "PQLN"
+                                     && !IsItemDone(x, selected.WorkflowType)).ToList();
+
+    // Đang xử lý tại PQLN, hoặc đã qua PQLN nhưng bán hàng còn nợ (hồ sơ cũ, quên mượn).
+    bool CanBorrow => CanManagePqlnItem
+        || (selected != null && !IsDirectPdv && !IsPkhPqln && Dept == "PQLN" && R("staff")
+            && St is "PqlnPendingSup" or "PdvPendingReceive" or "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved"
+            && selected.PqlnReceiverId == Session.CurrentUser?.Id);
+
+    List<DebtItemDto> UnborrowedSalesItems => SalesItemsAwaitingPqln
+        .Where(x => selected!.DebtItems.All(y => y.BorrowedFromItemId != x.Id)).ToList();
+
+    // Chế độ 1 chứng từ/hồ sơ không tính chứng từ PQLN mượn từ khối bán hàng.
+    bool CanAddMoreItems => allowMultipleDebtItems
+        || (selected!.DebtItems.Count(x => x.BorrowedFromItemId == null) + selected.HiddenDebtItemsCount) == 0;
+
     bool IsActiveReceiverOfCurrentDept => selected != null
         && Session.CurrentUser != null
         && R("staff")
@@ -1388,9 +1455,10 @@
             approvalNote = "";
             addItemName = "";
             addItemQuantity = 1;
-            addItemTargetDept = "PQLN";
             isEditingDocInfo = false;
             showDeleteConfirmPanel = false;
+            showMissingNoticePanel = false;
+            borrowConfirmItemId = null;
             CancelEditItem();
             CancelReturnPanel();
             CancelPktRejectPanel();
@@ -1458,6 +1526,7 @@
         var note = (h.Notes ?? "").ToLower();
         if (h.Action == "ReceiverReassigned" || note.StartsWith("đổi cán bộ tiếp nhận"))
             return "Đổi cán bộ tiếp nhận";
+        if (note.StartsWith("nv pqln mượn chứng từ")) return "PQLN mượn chứng từ";
         if (note.Contains("từ chối chứng từ")) return "Từ chối chứng từ";
         if (note.Contains("trả lại hồ sơ") || h.Action == "Returned") return "Trả lại hồ sơ";
         if (note.Contains("gửi lại sup")) return $"{OriginCode} gửi lại";
@@ -1749,7 +1818,7 @@
         if (selected == null || Session.CurrentUser == null || string.IsNullOrWhiteSpace(addItemName)) return;
 
         allowMultipleDebtItems = await SettingService.IsMultipleDebtItemsAllowedAsync();
-        if (!allowMultipleDebtItems && (selected.DebtItems.Count + selected.HiddenDebtItemsCount) >= 1)
+        if (!CanAddMoreItems)
         {
             actionError = "Hệ thống đang bật chế độ chỉ cho phép tối đa 1 chứng từ nợ trên mỗi hồ sơ.";
             return;
@@ -1766,7 +1835,7 @@
         {
             var targetCode = Dept == "PQLN"
                 ? "PDV"
-                : (IsDirectPdv ? "PDV" : (IsPkhPqln ? "PQLN" : addItemTargetDept));
+                : (IsDirectPdv ? "PDV" : "PQLN");
 
             await DocService.AddDebtItemsAsync(
                 selected.Id,
@@ -1819,7 +1888,6 @@
         editingItemId = it.Id;
         editItemName = it.ItemName;
         editItemQuantity = Math.Max(1, it.Quantity);
-        editItemTargetDept = GetItemTargetCode(it, selected!.WorkflowType);
     }
 
     void CancelEditItem()
@@ -1827,7 +1895,6 @@
         editingItemId = null;
         editItemName = "";
         editItemQuantity = 1;
-        editItemTargetDept = "PQLN";
     }
 
     async Task SaveEditItem(DebtItemDto it)
@@ -1838,7 +1905,7 @@
         actionError = null;
         try
         {
-            var targetCode = IsSalesActor && selected.WorkflowType == WorkflowStandard ? editItemTargetDept : null;
+            var targetCode = IsSalesActor && selected.WorkflowType == WorkflowStandard ? "PQLN" : null;
             await DocService.UpdateDebtItemAsync(selected.Id, it.Id, new UpdateDebtItemRequest(editItemName.Trim(), editItemQuantity, it.Notes, targetCode), Session.CurrentUser.Id);
             CancelEditItem();
             await ReloadSelectedAsync(resetState: true);
@@ -1953,6 +2020,25 @@
         finally { isSubmitting = false; }
     }
 
+    async Task RequestBorrowItem(Guid itemId)
+    {
+        if (CanManagePqlnItem) await BorrowItem(itemId);
+        else borrowConfirmItemId = itemId;
+    }
+
+    Task BorrowItem(Guid itemId) => Act(() => DocService.BorrowDebtItemAsync(selected!.Id, itemId, Session.CurrentUser!.Id));
+
+    // Còn chứng từ bán hàng nợ mà PQLN chưa mượn -> yêu cầu mượn hoặc xác nhận không nợ PDV trước khi chuyển.
+    async Task RequestSubmitPqln()
+    {
+        if (UnborrowedSalesItems.Count > 0)
+        {
+            showMissingNoticePanel = true;
+            return;
+        }
+        await SubmitPqln();
+    }
+
     string NoteOr(string fallback) => string.IsNullOrWhiteSpace(approvalNote) ? fallback : approvalNote.Trim();
 
     Task ApprovePkh() => Act(async () =>
@@ -1970,6 +2056,7 @@
             ? "Hoàn tất xử lý hồ sơ tại PQLN"
             : "Hoàn tất xử lý PQLN và chuyển hồ sơ sang PDV";
         await DocService.PqlnSubmitSupAsync(selected!.Id, NoteOr(fallback), Session.CurrentUser!.Id);
+        showMissingNoticePanel = false;
         approvalNote = "";
     });
     Task ReceivePdv() => Act(() => DocService.PdvTakeOwnershipAsync(selected!.Id, Session.CurrentUser!.Id));

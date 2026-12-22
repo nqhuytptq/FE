@@ -11,7 +11,7 @@ public class WorkingCalendarService(
 {
     private async Task EnsureAdminAsync(Guid userId)
     {
-        var user = await users.GetByIdAsync(userId)
+        var user = await users.GetFreshByIdAsync(userId)
             ?? throw new UnauthorizedAccessException("Tài khoản không tồn tại");
         if (!user.IsActive)
             throw new UnauthorizedAccessException("Tài khoản đã bị khóa. Vui lòng liên hệ Quản trị viên.");

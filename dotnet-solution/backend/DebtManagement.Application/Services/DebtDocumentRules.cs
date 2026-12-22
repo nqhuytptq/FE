@@ -16,7 +16,7 @@ internal static class DebtDocumentRules
         IDepartmentRepository departments,
         Guid userId)
     {
-        var user = await users.GetByIdAsync(userId)
+        var user = await users.GetFreshByIdAsync(userId)
             ?? throw new UnauthorizedAccessException("Không tìm thấy người dùng");
         if (!user.IsActive)
             throw new UnauthorizedAccessException("Tài khoản đã bị khóa. Vui lòng liên hệ Quản trị viên.");
@@ -146,6 +146,33 @@ internal static class DebtDocumentRules
         };
     }
 
+    /// <summary>
+    /// Luồng tiêu chuẩn: chứng từ khối bán hàng nợ PQLN mà PQLN chưa xác nhận đã nhận.
+    /// Còn chứng từ loại này thì PQLN chưa được trả chứng từ của mình cho PDV.
+    /// </summary>
+    public static List<DebtItem> GetSalesItemsAwaitingPqln(IEnumerable<DebtItem> items, string workflowType, Guid pqlnDeptId)
+        => NormalizeWorkflowType(workflowType) != WorkflowStandard
+            ? []
+            : items.Where(x => GetSourceDepartmentCode(x, null, pqlnDeptId) != WorkflowConstants.DeptPqln
+                               && GetTargetDepartmentCode(x, workflowType, pqlnDeptId) == WorkflowConstants.DeptPqln
+                               && !(x.IsSupplemented && x.IsVerifiedByPqln)).ToList();
+
+    /// <summary>Chứng từ khối bán hàng còn nợ PQLN mà PQLN chưa mượn sang để nợ PDV.</summary>
+    public static List<DebtItem> GetUnborrowedSalesItems(IEnumerable<DebtItem> items, string workflowType, Guid pqlnDeptId)
+    {
+        var all = items.ToList();
+        return GetSalesItemsAwaitingPqln(all, workflowType, pqlnDeptId)
+            .Where(x => all.All(y => y.BorrowedFromItemId != x.Id)).ToList();
+    }
+
+    /// <summary>Bản mượn luôn mang tên, số lượng và ghi chú của chứng từ gốc.</summary>
+    public static void CopyToBorrowed(DebtItem original, DebtItem borrowed)
+    {
+        borrowed.ItemName = original.ItemName;
+        borrowed.Quantity = original.Quantity;
+        borrowed.Notes = original.Notes;
+    }
+
     public static int SupplementedCount(DebtDocument d, Guid? pkhDeptId = null, Guid? pqlnDeptId = null, Guid? pdvDeptId = null)
         => d.DebtItems.Count(x => IsItemCompleted(x, d.WorkflowType, pkhDeptId, pqlnDeptId, pdvDeptId));
 
@@ -164,17 +191,30 @@ internal static class DebtDocumentRules
         return WorkflowStandard;
     }
 
-    public static string NormalizeTargetDeptCode(string? raw, string workflowType)
+    public static string NormalizeSalesTargetDeptCode(string workflowType)
     {
         var wf = NormalizeWorkflowType(workflowType);
         if (wf == WorkflowDirectPdv)
             return WorkflowConstants.DeptPdv;
-        if (wf == WorkflowPkhPqln)
-            return WorkflowConstants.DeptPqln;
 
-        return string.Equals(raw?.Trim(), WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase)
-            ? WorkflowConstants.DeptPdv
-            : WorkflowConstants.DeptPqln;
+        // Luồng PKH → PQLN và luồng tiêu chuẩn: hồ sơ phải đi qua PQLN nên khối bán hàng chỉ được nợ PQLN.
+        return WorkflowConstants.DeptPqln;
+    }
+
+    /// <summary>
+    /// Luồng tiêu chuẩn: đưa mọi chứng từ do khối bán hàng nợ về đúng chiều nợ PQLN
+    /// (hồ sơ đổi từ luồng chuyển thẳng PDV sang, hoặc tạo trước khi có quy tắc này).
+    /// </summary>
+    public static void EnforceStandardSalesTarget(DebtDocument d, Guid? pqlnDeptId)
+    {
+        if (!pqlnDeptId.HasValue || NormalizeWorkflowType(d.WorkflowType) != WorkflowStandard)
+            return;
+
+        foreach (var item in d.DebtItems)
+        {
+            if (GetSourceDepartmentCode(item, null, pqlnDeptId) != WorkflowConstants.DeptPqln)
+                item.TargetDepartmentId = pqlnDeptId;
+        }
     }
 
     public static bool CanView(AppUser user, Department? dept, DebtDocument d)
@@ -299,7 +339,8 @@ internal static class DebtDocumentRules
         x.IsVerifiedByPqln, x.PqlnVerifiedAt, x.PqlnVerifiedByUserId, pqlnVerifierName,
         x.IsVerifiedByPdv, x.PdvVerifiedAt, x.PdvVerifiedByUserId, pdvVerifierName,
         x.LastRejectReason, x.RejectedAt, x.RejectedByUserId, x.RejectedByUserName, x.RejectedByDepartmentCode,
-        x.TargetDepartmentId, x.TargetDepartment?.Name ?? fallbackTargetName, x.TargetDepartment?.Code ?? fallbackTargetCode);
+        x.TargetDepartmentId, x.TargetDepartment?.Name ?? fallbackTargetName, x.TargetDepartment?.Code ?? fallbackTargetCode,
+        x.BorrowedFromItemId);
 
     public static CirculationHistoryDto Hist(CirculationHistory x, string? overrideNotes = null) => new(
         x.Id, x.FromDepartmentId, x.FromDepartment?.Name,

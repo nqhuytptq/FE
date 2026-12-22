@@ -23,7 +23,8 @@ private static IQueryable<DebtDocument> Base(AppDbContext db) => db.DebtDocument
     public async Task<IReadOnlyList<DebtDocument>> GetAllAsync(
         string? status = null, Guid? departmentId = null, string? search = null)
     {
-        var q = Base(db).AsQueryable();
+        // Không track: DbContext sống theo phiên Blazor, nếu track thì lần tải sau vẫn trả dữ liệu cũ.
+        var q = Base(db).AsNoTrackingWithIdentityResolution();
         if (!string.IsNullOrEmpty(status))
             q = q.Where(d => d.Status == Enum.Parse<DocumentStatus>(status, true));
         if (departmentId.HasValue)
@@ -89,6 +90,14 @@ private static IQueryable<DebtDocument> Base(AppDbContext db) => db.DebtDocument
     public async Task<DebtDocument?> GetDetailByIdAsync(Guid id)
         => await Base(db).FirstOrDefaultAsync(d => d.Id == id);
 
+    public async Task<DebtDocument?> GetDetailForReadAsync(Guid id)
+        => await Base(db).AsNoTrackingWithIdentityResolution().FirstOrDefaultAsync(d => d.Id == id);
+
+    // UPDATE không đổi giá trị chỉ để giữ khóa dòng: chạy được trên cả MySQL và SQL Server.
+    public async Task LockForUpdateAsync(Guid id)
+        => await db.DebtDocuments.Where(d => d.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.UpdatedAt, d => d.UpdatedAt));
+
     public async Task<IReadOnlyList<CirculationHistory>> GetHistoryAsync(Guid documentId)
         => await db.CirculationHistory
             .Include(h => h.FromDepartment)
@@ -134,6 +143,8 @@ private static IQueryable<DebtDocument> Base(AppDbContext db) => db.DebtDocument
         var strategy = db.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
+            // Bỏ dữ liệu các lần đọc trước của phiên để thao tác luôn đọc lại bản mới nhất từ DB.
+            db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync();
             try
             {

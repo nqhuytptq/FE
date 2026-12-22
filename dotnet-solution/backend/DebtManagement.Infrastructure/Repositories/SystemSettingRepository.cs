@@ -8,10 +8,11 @@ namespace DebtManagement.Infrastructure.Repositories;
 public class SystemSettingRepository(AppDbContext db) : ISystemSettingRepository
 {
     public Task<SystemSetting?> GetByKeyAsync(string key)
-        => db.SystemSettings.FirstOrDefaultAsync(x => x.Key == key);
+        => db.SystemSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Key == key);
 
     public async Task UpsertAsync(SystemSetting setting)
     {
+        db.ChangeTracker.Clear();
         var existing = await db.SystemSettings.FirstOrDefaultAsync(x => x.Key == setting.Key);
         if (existing == null)
         {

@@ -544,6 +544,7 @@
         isSubmitting = true;
         try
         {
+            await Session.EnsureAdminAsync();
             if (editingUserId == null)
             {
                 if (string.IsNullOrWhiteSpace(userFormEmail))
@@ -604,6 +605,7 @@
         userSuccess = null;
         try
         {
+            await Session.EnsureAdminAsync();
             await UserService.UpdateAsync(u.Id, new UpdateUserRequest(
                 u.Name,
                 u.DepartmentId ?? Guid.Empty,

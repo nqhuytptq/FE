@@ -138,6 +138,7 @@ public class AppDbContext : DbContext
             e.Property(i => i.Notes).HasColumnName("notes").HasMaxLength(1000);
             e.Property(i => i.SourceDepartmentId).HasColumnName("source_department_id");
             e.Property(i => i.TargetDepartmentId).HasColumnName("target_department_id");
+            e.Property(i => i.BorrowedFromItemId).HasColumnName("borrowed_from_item_id");
             e.Property(i => i.CreatedByUserId).HasColumnName("created_by_user_id");
             e.Property(i => i.CreatedAt).HasColumnName("created_at");
             e.HasOne(i => i.DebtDocument).WithMany(d => d.DebtItems)

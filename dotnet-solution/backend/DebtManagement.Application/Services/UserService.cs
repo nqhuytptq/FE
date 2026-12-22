@@ -17,7 +17,7 @@ public class UserService(IUserRepository userRepo) : IUserService
 
     public async Task<AppUserDto?> GetByIdAsync(Guid id)
     {
-        var u = await userRepo.GetByIdAsync(id);
+        var u = await userRepo.GetFreshByIdAsync(id);
         return u == null ? null : Map(u);
     }
 
@@ -45,7 +45,7 @@ public class UserService(IUserRepository userRepo) : IUserService
 
     public async Task<AppUserDto> UpdateAsync(Guid id, UpdateUserRequest request)
     {
-        var user = await userRepo.GetByIdAsync(id)
+        var user = await userRepo.GetForUpdateAsync(id)
             ?? throw new InvalidOperationException("Người dùng không tồn tại");
         user.Name = request.Name.Trim();
         user.Role = request.Role;

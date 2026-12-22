@@ -9,6 +9,15 @@ public interface IDebtDocumentRepository
     Task<bool> TryTakePqlnOwnershipAsync(Guid id, Guid staffUserId, DateTime receivedAt);
     Task<bool> TryTakePdvOwnershipAsync(Guid id, Guid staffUserId, DateTime receivedAt);
     Task<DebtDocument?> GetDetailByIdAsync(Guid id);
+
+    /// <summary>Đọc hồ sơ để hiển thị: luôn lấy dữ liệu mới nhất từ DB, không dùng để ghi lại.</summary>
+    Task<DebtDocument?> GetDetailForReadAsync(Guid id);
+
+    /// <summary>
+    /// Khóa dòng hồ sơ đến hết transaction. Phải gọi đầu transaction, trước khi đọc hồ sơ:
+    /// các thao tác trên cùng hồ sơ chạy lần lượt và luôn kiểm tra trên trạng thái mới nhất.
+    /// </summary>
+    Task LockForUpdateAsync(Guid id);
     Task<IReadOnlyList<DebtDocument>> GetAllAsync(
         string? status = null, Guid? departmentId = null, string? search = null);
     Task<IReadOnlyList<CirculationHistory>> GetHistoryAsync(Guid documentId);
@@ -54,6 +63,12 @@ public interface IUserRepository
     Task<IReadOnlyList<AppUser>> GetActiveAsync();
     Task<IReadOnlyList<AppUser>> GetByDepartmentAsync(Guid departmentId);
     Task<AppUser?> GetByIdAsync(Guid id);
+
+    /// <summary>Đọc thẳng từ DB để kiểm tra quyền: tài khoản vừa bị khóa/đổi quyền có hiệu lực ngay.</summary>
+    Task<AppUser?> GetFreshByIdAsync(Guid id);
+
+    /// <summary>Đọc bản mới nhất từ DB để sửa rồi gọi <see cref="UpdateAsync"/>.</summary>
+    Task<AppUser?> GetForUpdateAsync(Guid id);
     Task<AppUser?> GetByEmailAsync(string email);
     Task AddAsync(AppUser user);
     Task UpdateAsync(AppUser user);

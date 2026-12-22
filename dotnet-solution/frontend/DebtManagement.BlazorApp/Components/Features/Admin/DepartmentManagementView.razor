@@ -479,6 +479,7 @@
         isSubmitting = true;
         try
         {
+            await Session.EnsureAdminAsync();
             if (await DepartmentRepo.ExistsByCodeAsync(code, editingId))
             {
                 modalError = $"Mã phòng ban '{code}' đã tồn tại trên hệ thống.";
@@ -559,6 +560,7 @@
 
         try
         {
+            await Session.EnsureAdminAsync();
             var blocker = await DepartmentRepo.GetDeleteBlockerReasonAsync(deletingDept.Id);
             if (!string.IsNullOrEmpty(blocker))
             {

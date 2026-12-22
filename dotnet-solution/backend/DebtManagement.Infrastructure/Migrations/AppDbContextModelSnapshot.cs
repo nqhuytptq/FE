@@ -447,6 +447,10 @@ namespace DebtManagement.Infrastructure.Migrations
                         .HasColumnType("char(36)")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("BorrowedFromItemId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("borrowed_from_item_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");

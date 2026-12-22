@@ -96,15 +96,7 @@
                 <input class="form-control" @bind="it.ItemName" placeholder="Nhập tên chứng từ nợ..." />
                 <span class="input-group-text bg-light text-muted">SL</span>
                 <input type="number" min="1" class="form-control text-center fw-semibold" style="max-width: 76px;" @bind="it.Quantity" />
-                @if (newWorkflowType == WorkflowStandard)
-                {
-                    <span class="input-group-text bg-light text-muted">Nợ phòng</span>
-                    <select class="form-select" style="max-width: 115px; font-weight: 600;" @bind="it.TargetDepartmentCode">
-                        <option value="PQLN">PQLN</option>
-                        <option value="PDV">PDV</option>
-                    </select>
-                }
-                else if (newWorkflowType == WorkflowDirectPdv)
+                @if (newWorkflowType == WorkflowDirectPdv)
                 {
                     <span class="input-group-text bg-primary-subtle text-primary fw-semibold">Nợ PDV</span>
                 }
@@ -170,12 +162,7 @@
         newWorkflowType = wf;
         foreach (var it in newItems)
         {
-            it.TargetDepartmentCode = wf switch
-            {
-                WorkflowDirectPdv => DeptPdv,
-                WorkflowPkhPqln => DeptPqln,
-                _ => it.TargetDepartmentCode ?? DeptPqln
-            };
+            it.TargetDepartmentCode = wf == WorkflowDirectPdv ? DeptPdv : DeptPqln;
         }
     }
 

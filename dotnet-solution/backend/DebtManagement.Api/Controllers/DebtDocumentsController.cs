@@ -99,6 +99,10 @@ public class DebtDocumentsController(IDebtDocumentService service) : ControllerB
         catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
     }
 
+    [HttpPost("{documentId:guid}/debt-items/{itemId:guid}/borrow")]
+    public async Task<IActionResult> BorrowDebtItem(Guid documentId, Guid itemId)
+    { try { await service.BorrowDebtItemAsync(documentId, itemId, CurrentUserId); return NoContent(); } catch (UnauthorizedAccessException ex) { return StatusCode(403, new { error = ex.Message }); } catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); } }
+
     [HttpPut("{documentId:guid}/debt-items/{itemId:guid}")]
     public async Task<IActionResult> UpdateDebtItem(Guid documentId, Guid itemId, [FromBody] UpdateDebtItemRequest request)
     { try { await service.UpdateDebtItemAsync(documentId, itemId, request, CurrentUserId); return NoContent(); } catch (UnauthorizedAccessException ex) { return StatusCode(403, new { error = ex.Message }); } catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); } }

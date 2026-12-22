@@ -51,6 +51,7 @@ public class DebtWorkflowService(
         {
             var pqln = await departments.GetByCodeAsync(WorkflowConstants.DeptPqln)
                 ?? throw new InvalidOperationException("Không tìm thấy phòng PQLN.");
+            EnforceStandardSalesTarget(d, pqln.Id);
             d.Status = DocumentStatus.PqlnPendingReceive;
             d.CurrentDepartmentId = pqln.Id;
             await docs.UpdateAsync(d);
@@ -137,6 +138,12 @@ public class DebtWorkflowService(
         if (pdv == null)
             throw new InvalidOperationException("Không tìm thấy phòng PDV.");
 
+        // Ghi lại chứng từ bán hàng còn nợ mà PQLN không mượn, để đối chiếu khi tính SLA chặng PQLN -> PDV.
+        var unborrowed = GetUnborrowedSalesItems(d.DebtItems, d.WorkflowType, dept.Id);
+        var unborrowedNote = unborrowed.Count == 0
+            ? ""
+            : $" — PQLN xác nhận không nợ PDV: {string.Join(", ", unborrowed.Select(x => x.ItemName))}";
+
         d.Status = DocumentStatus.PdvPendingReceive;
         d.CurrentDepartmentId = pdv.Id;
         await docs.UpdateAsync(d);
@@ -144,7 +151,7 @@ public class DebtWorkflowService(
         await audit.AddHistoryAsync(
             id, dept.Id, pdv.Id,
             CirculationAction.PqlnSubmittedSup, DocumentStatus.PdvPendingReceive, u,
-            $"NV PQLN hoàn tất xử lý và chuyển hồ sơ sang PDV{extraNote}");
+            $"NV PQLN hoàn tất xử lý và chuyển hồ sơ sang PDV{unborrowedNote}{extraNote}");
     }
 
     public async Task PqlnSupApproveAsync(Guid id, string? n, Guid u)

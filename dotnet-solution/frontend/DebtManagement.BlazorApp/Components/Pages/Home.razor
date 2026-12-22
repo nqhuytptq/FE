@@ -66,6 +66,15 @@ else
 
     async Task LoadAsync()
     {
+        await Session.RefreshAsync();
+        if (!Session.IsAuthenticated)
+        {
+            docs.Clear();
+            selectedDocId = null;
+            _tabInitialized = false;
+            return;
+        }
+
         if (Session.CurrentUser != null)
         {
             docs = (await DocService.GetAllAsync(null, null, null, Session.CurrentUser.Id)).ToList();

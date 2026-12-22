@@ -24,6 +24,10 @@ public class DebtItem
     // Phòng ban được nợ / có trách nhiệm xác nhận chứng từ này (PQLN / PDV)
     public Guid? TargetDepartmentId { get; set; }
 
+    // Chứng từ PQLN "mượn" từ chứng từ này của khối bán hàng (null = chứng từ gốc hoặc PQLN nhập tay).
+    // Không đặt khóa ngoại: bản mượn được đồng bộ / gỡ theo bản gốc trong tầng Application.
+    public Guid? BorrowedFromItemId { get; set; }
+
     public Guid? CreatedByUserId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

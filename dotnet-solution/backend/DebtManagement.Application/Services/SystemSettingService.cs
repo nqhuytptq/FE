@@ -67,7 +67,7 @@ public class SystemSettingService(
 
     private async Task<string> EnsureAdminAndGetNameAsync(Guid actorUserId)
     {
-        var actor = await users.GetByIdAsync(actorUserId);
+        var actor = await users.GetFreshByIdAsync(actorUserId);
         if (actor == null || !actor.IsActive
             || !string.Equals(actor.Role, WorkflowConstants.RoleAdmin, StringComparison.OrdinalIgnoreCase))
         {

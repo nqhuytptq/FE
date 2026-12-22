@@ -5,6 +5,7 @@ namespace DebtManagement.Application.Interfaces;
 public interface IDebtItemVerificationService
 {
     Task AddDebtItemsAsync(Guid id, AddDebtItemsRequest r, Guid u);
+    Task BorrowDebtItemAsync(Guid documentId, Guid itemId, Guid userId);
     Task UpdateDebtItemAsync(Guid documentId, Guid itemId, UpdateDebtItemRequest request, Guid userId);
     Task DeleteDebtItemAsync(Guid documentId, Guid itemId, Guid userId);
     Task SupplementItemsAsync(Guid id, SupplementItemsRequest r, Guid u);
