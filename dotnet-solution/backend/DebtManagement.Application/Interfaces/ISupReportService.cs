@@ -4,6 +4,9 @@ namespace DebtManagement.Application.Interfaces;
 
 public interface ISupReportService
 {
+    /// <summary>Hạn bổ sung của các chứng từ mà người dùng được xem, tra theo mã chứng từ.</summary>
+    Task<IReadOnlyDictionary<Guid, DebtDueInfo>> GetVisibleDueInfosAsync(IReadOnlyCollection<Guid> documentIds, Guid currentUserId);
+
     Task<SupOriginatedDebtReportDto> GetPkhSupReportAsync(Guid currentUserId);
     Task<SupPqlnFullReportDto> GetPqlnSupReportAsync(Guid currentUserId);
     Task<SupPdvFullReportDto> GetPdvSupReportAsync(Guid currentUserId);

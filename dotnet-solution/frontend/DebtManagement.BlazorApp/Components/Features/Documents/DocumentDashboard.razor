@@ -1,7 +1,11 @@
 @using static DebtManagement.Shared.Constants.WorkflowConstants
 @using DebtManagement.Shared.DTOs
 @using static DebtManagement.BlazorApp.Models.DebtUiHelpers
+@using DebtManagement.Application.Interfaces
+@using DebtManagement.BlazorApp.Models
 @inject BlazorSession Session
+@inject ISupReportService ReportService
+@inject IJSRuntime JS
 
 <div class="mb-3">
     <h4 class="fw-bold mb-1" style="letter-spacing: -0.3px;">Quản lý hồ sơ văn bản nợ</h4>
@@ -114,8 +118,28 @@
                         @onclick="() => OnReloadRequested.InvokeAsync()">
                     ↻
                 </button>
+
+                <button type="button" class="btn btn-sm bg-white border rounded-3 px-3 fw-medium" style="height: 35px; white-space: nowrap;"
+                        title="Xuất danh sách của tab và bộ lọc đang xem"
+                        disabled="@(isExporting || FilteredDocs.Count == 0)"
+                        @onclick="ExportListAsync">
+                    @if (isExporting)
+                    {
+                        <span class="spinner-border spinner-border-sm text-success me-1"></span>
+                    }
+                    else
+                    {
+                        <i class="fa-solid fa-file-excel text-success me-1"></i>
+                    }
+                    Xuất Excel
+                </button>
             </div>
         </div>
+
+        @if (exportError != null)
+        {
+            <div class="alert alert-danger py-2 small rounded-3">@exportError</div>
+        }
 
                 <div class="vcb-tabs">
             <button type="button" class="vcb-tab-btn @(QuickTab == "my_processing" ? "active" : "")"
@@ -515,6 +539,71 @@ else
         .ThenByDescending(IsWaitingClaimForMe)
         .ThenByDescending(d => d.UpdatedAt)
         .ToList();
+
+    bool isExporting;
+    string? exportError;
+
+    (string Label, string Slug) ExportTab => QuickTab switch
+    {
+        "my_processing" => ("Tôi đang xử lý", "Toi_dang_xu_ly"),
+        "waiting_claim" => (WaitingTabLabel, ViewerRole == RoleManager ? "Cho_toi_duyet" : "Cho_tiep_nhan"),
+        "active" => ("Đang xử lý", "Dang_xu_ly"),
+        "completed" => ("Hoàn tất", "Hoan_tat"),
+        _ => ("Tất cả", "Tat_ca")
+    };
+
+    string DescribeFilters()
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(searchText)) parts.Add("Từ khóa: " + searchText.Trim());
+        if (!string.IsNullOrEmpty(filterDept)) parts.Add("Phòng: " + filterDept);
+        if (!string.IsNullOrEmpty(filterWorkflowType)) parts.Add("Luồng: " + WorkflowBadgeText(filterWorkflowType));
+        if (!string.IsNullOrEmpty(FilterStatus))
+            parts.Add("Trạng thái: " + FilterStatus switch
+            {
+                "pending" => "Chờ duyệt / nhận",
+                "returned" => "Bị trả lại",
+                "processing" => "Đang xử lý",
+                "supplement" => "Chờ bổ sung CT",
+                "completed" => "Hoàn tất",
+                _ => FilterStatus
+            });
+        return parts.Count == 0 ? "Không" : string.Join("; ", parts);
+    }
+
+    async Task ExportListAsync()
+    {
+        var me = Session.CurrentUser;
+        var list = FilteredDocs;
+        if (me == null || isExporting || list.Count == 0) return;
+
+        // Chốt phạm vi ngay lúc bấm, để đổi tab trong khi chờ không làm lệch tiêu đề file
+        var (label, slug) = ExportTab;
+        var vnNow = DateTime.UtcNow.AddHours(7);
+        var context = new DocumentListExportContext(me.Id, me.Name, me.DepartmentCode, me.Role, label, DescribeFilters(), vnNow);
+
+        isExporting = true;
+        exportError = null;
+        try
+        {
+            var dueInfos = await ReportService.GetVisibleDueInfosAsync(list.Select(d => d.Id).ToList(), me.Id);
+            using var stream = new MemoryStream(DocumentListExporter.Build(list, dueInfos, context));
+            using var streamRef = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync(
+                "vcbDownloadFromStream",
+                $"Ho_so_{slug}_{vnNow:yyyyMMdd_HHmm}.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                streamRef);
+        }
+        catch (Exception ex)
+        {
+            exportError = "Không xuất được Excel: " + ex.Message;
+        }
+        finally
+        {
+            isExporting = false;
+        }
+    }
 
     async Task SetFilterStateAsync(string tab, string status)
     {

@@ -3,6 +3,7 @@ using DebtManagement.Domain.Entities;
 using DebtManagement.Shared.Constants;
 using DebtManagement.Shared.DTOs;
 using static DebtManagement.Application.Services.DebtDocumentRules;
+using static DebtManagement.Application.Services.DebtItemSlaCalculator;
 
 namespace DebtManagement.Application.Services;
 
@@ -173,7 +174,7 @@ public class KpiCalculationService(
                 detailRows.Add(
                 [
                     XlsxCell.Int(stt++),
-                    XlsxCell.Text($"{item.Month:D2}/{item.Year}"),
+                    XlsxCell.Month(item.Year, item.Month),
                     XlsxCell.Text(v.DocumentNumber),
                     XlsxCell.Text(v.CustomerName),
                     XlsxCell.Text(cleanItemName),
@@ -181,9 +182,9 @@ public class KpiCalculationService(
                     XlsxCell.Text(FormatWorkflowLabel(v.WorkflowType)),
                     XlsxCell.Text(primaryOfficer ?? "Chưa xác định"),
                     XlsxCell.Text(pkhCreator ?? "-"),
-                    XlsxCell.Text(v.IssueDate.ToString("dd/MM/yyyy")),
-                    XlsxCell.Text(v.SlaDueDate.ToString("dd/MM/yyyy")),
-                    XlsxCell.Text(v.ActualCompletedDate?.ToString("dd/MM/yyyy") ?? (v.DebtItemId == null ? "Chưa bàn giao" : "Chưa xong")),
+                    XlsxCell.Date(v.IssueDate),
+                    XlsxCell.Date(v.SlaDueDate),
+                    XlsxCell.Date(v.ActualCompletedDate, v.DebtItemId == null ? "Chưa bàn giao" : "Chưa xong"),
                     XlsxCell.Int(v.PkhDays),
                     v.WorkflowType == WorkflowConstants.WorkflowDirectPdv ? XlsxCell.Text("-") : XlsxCell.Int(v.PqlnDays),
                     XlsxCell.Int(v.PdvDays),
@@ -196,6 +197,8 @@ public class KpiCalculationService(
                 ]);
             }
 
+            // Dòng trống để Excel không tự kéo vùng lọc xuống dòng tổng cộng
+            detailRows.Add(Array.Empty<XlsxCell>());
             detailRows.Add(
             [
                 XlsxCell.Blank(XlsxCellStyle.Section),
@@ -246,11 +249,11 @@ public class KpiCalculationService(
                 detailRows.Add(
                 [
                     XlsxCell.Int(exStt++),
-                    XlsxCell.Text($"{item.Month:D2}/{item.Year}"),
+                    XlsxCell.Month(item.Year, item.Month),
                     XlsxCell.Text(v.DocumentNumber),
                     XlsxCell.Text(v.CustomerName),
                     XlsxCell.Text(v.ItemName),
-                    XlsxCell.Text(v.SlaDueDate.ToString("dd/MM/yyyy")),
+                    XlsxCell.Date(v.SlaDueDate),
                     XlsxCell.Int(v.DelayWorkingDays),
                     XlsxCell.Text(v.OfficerName ?? "-"),
                     XlsxCell.Text(v.AdminNote ?? "")
@@ -270,8 +273,10 @@ public class KpiCalculationService(
                 "ChiTiet_ChungTuNo",
                 detailRows,
                 FreezeRows: 4,
-                EnableAutoFilter: false,
-                ColumnWidths: [6, 10, 18, 26, 28, 18, 20, 24, 24, 15, 13, 15, 14, 14, 14, 16, 12, 14, 13, 13, 28])
+                EnableAutoFilter: activeViolations.Count > 0,
+                // Chỉ lọc phần chi tiết, không gồm dòng tổng cộng và bảng loại trừ bên dưới
+                AutoFilterLastRow: 4 + activeViolations.Count,
+                ColumnWidths: [6, 11, 18, 26, 28, 18, 20, 24, 24, 19, 13, 16, 14, 14, 14, 16, 12, 14, 13, 13, 28])
         ]);
     }
 
@@ -336,12 +341,6 @@ public class KpiCalculationService(
 
         if (!WorkflowConstants.IsGlobalViewer(user.Role, dept?.Code))
             throw new UnauthorizedAccessException("Chỉ Quản trị viên (Admin) hoặc Phòng Kế toán (PKT) mới được thực hiện thao tác này");
-    }
-
-    private static DateOnly ToVnDate(DateTime dt)
-    {
-        var vn = dt.Kind == DateTimeKind.Local ? dt.ToUniversalTime().AddHours(7) : dt.AddHours(7);
-        return DateOnly.FromDateTime(vn);
     }
 
     private async Task<Dictionary<DateOnly, bool>> LoadHolidayMapAsync()
@@ -598,59 +597,6 @@ public class KpiCalculationService(
             var reloaded = await kpiRepo.GetPeriodAsync(year, month) ?? existingPeriod;
             return await BuildPeriodDtoAsync(reloaded, cfg);
         }
-    }
-
-    private static DateTime? ResolveWorkflowStartUtc(DebtDocument doc, string wf)
-    {
-        if (wf == WorkflowConstants.WorkflowPkhPqln)
-            return doc.PqlnApprovedAt ?? doc.SupPqlnApprovedAt;
-
-        return doc.EntryPostedAt ?? doc.SupPdvApprovedEntryAt;
-    }
-
-    /// <summary>
-    /// Ngày bắt đầu SLA của chặng sau = ngày bổ sung chứng từ cuối cùng trong <paramref name="requiredItems"/>,
-    /// không sớm hơn ngày đi bút toán. Trả về null nếu còn chứng từ chưa bổ sung (hoặc đang bị từ chối).
-    /// </summary>
-    private static DateOnly? ResolveStageStart(
-        DateOnly entryPostedDate, IEnumerable<DebtItem> requiredItems, bool includePqlnVerification = false)
-    {
-        var start = entryPostedDate;
-        foreach (var item in requiredItems)
-        {
-            if (!item.IsSupplemented || !item.SupplementedAt.HasValue)
-                return null;
-
-            var supplementedDate = ToVnDate(item.SupplementedAt.Value);
-            if (supplementedDate > start)
-                start = supplementedDate;
-
-            if (includePqlnVerification && item.PqlnVerifiedAt.HasValue && ToVnDate(item.PqlnVerifiedAt.Value) > start)
-                start = ToVnDate(item.PqlnVerifiedAt.Value);
-        }
-        return start;
-    }
-
-    private static int ResolveItemSlaDays(KpiConfig cfg, string wf, string sourceCode, string targetCode)
-    {
-        if (wf == WorkflowConstants.WorkflowPkhPqln)
-            return cfg.SlaPkhToPqlnDays;
-
-        if (wf == WorkflowConstants.WorkflowDirectPdv)
-            return cfg.SlaPkhToPdvDays;
-
-        // Luồng tiêu chuẩn (pkh_pqln_pdv)
-        if (WorkflowConstants.IsSalesDept(sourceCode))
-        {
-            return string.Equals(targetCode, WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase)
-                ? cfg.SlaPkhToPdvDays
-                : cfg.SlaPkhToPqlnDays;
-        }
-
-        if (string.Equals(sourceCode, WorkflowConstants.DeptPqln, StringComparison.OrdinalIgnoreCase))
-            return cfg.SlaPqlnToPdvDays;
-
-        return cfg.SlaPkhToPqlnDays;
     }
 
     private KpiViolationItem? EvaluateDebtItem(
@@ -1039,14 +985,14 @@ public class KpiCalculationService(
 
                 detailRows.Add(
                 [
-                    XlsxCell.Text($"{p.Month:D2}/{p.Year}"),
+                    XlsxCell.Month(p.Year, p.Month),
                     XlsxCell.Text(v.DocumentNumber),
                     XlsxCell.Text(v.CustomerName),
                     XlsxCell.Text(v.ItemName),
                     XlsxCell.Text(v.WorkflowType),
-                    XlsxCell.Text(v.IssueDate.ToString("dd/MM/yyyy")),
-                    XlsxCell.Text(v.SlaDueDate.ToString("dd/MM/yyyy")),
-                    XlsxCell.Text(v.ActualCompletedDate?.ToString("dd/MM/yyyy") ?? "Chưa hoàn tất"),
+                    XlsxCell.Date(v.IssueDate),
+                    XlsxCell.Date(v.SlaDueDate),
+                    XlsxCell.Date(v.ActualCompletedDate, "Chưa hoàn tất"),
                     XlsxCell.Int(borrowerDays),
                     XlsxCell.Int(verifyWaitDays),
                     XlsxCell.Int(v.DelayWorkingDays),

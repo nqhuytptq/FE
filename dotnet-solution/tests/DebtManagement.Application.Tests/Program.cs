@@ -301,5 +301,83 @@ Check("Điểm T11 PDV", "2 ngày nợ -0.0238; 7 ngày trễ -0.0140; tổng -0
 var dec = await Score(12, sample);
 Check("Điểm T12 PQLN: nợ chuyển kỳ chỉ trừ số ngày trễ", "0 ngày nợ -0.0000; 4 ngày trễ -0.0080; tổng -0.0080", Line(dec, "PQLN"));
 
+// ---------- Hạn bổ sung trên báo cáo SUP: phải trùng với hạn KPI ----------
+var dueCfg = new KpiConfig { SlaPkhToPqlnDays = 6, SlaPkhToPdvDays = 6, SlaPqlnToPdvDays = 3 };
+var dueCalendar = new WorkingCalendarService(new FakeKpi(), users);
+Dictionary<Guid, DebtDueInfo> Due(DebtDocument doc, DateOnly today)
+    => DebtItemSlaCalculator.BuildDueInfos(doc, dueCfg, dueCalendar, new Dictionary<DateOnly, bool>(), pqln.Id, pdv.Id, today);
+DebtDocument DueDoc(string wf, DateTime? start, DocumentStatus status, params DebtItem[] items)
+{
+    var doc = new DebtDocument
+    {
+        DocumentNumber = "HAN", CustomerName = "KH", WorkflowType = wf, IssueDate = new(2026, 12, 1), Status = status,
+        EntryPostedAt = wf == PkhPqln ? null : start, PqlnApprovedAt = wf == PkhPqln ? start : null,
+        CreatedByUser = nv, CreatedByUserId = nv.Id
+    };
+    foreach (var i in items) doc.DebtItems.Add(i);
+    return doc;
+}
+string DueLine(DebtDocument doc, DebtItem item, int day)
+{
+    var x = Due(doc, new DateOnly(2026, 12, day))[item.Id];
+    return $"{x.DueDate:dd/MM} | {x.FullText}";
+}
+
+DebtItem c1 = Item("ct1", khdn, pqln, Day(4, 12)), c2 = Item("ct2", khdn, pqln, null), c3 = Item("ct3", khdn, pqln, null), m1 = Item("m", pqln, pdv, null);
+var chain = DueDoc(Standard, null, DocumentStatus.PdvReceived, c1, c2, c3, m1);
+Check("Hạn: chưa đi bút toán", " | Chưa tính hạn — Chờ PDV đi bút toán", DueLine(chain, m1, 4));
+chain.EntryPostedAt = Day(1, 12);
+Check("Hạn: PKH còn hạn", "09/12 | Còn 3 ngày", DueLine(chain, c2, 4));
+Check("Hạn: PKH sắp đến hạn", "09/12 | Sắp đến hạn · Còn 1 ngày", DueLine(chain, c2, 8));
+Check("Hạn: PQLN chờ PKH 1/3", " | Chưa tính hạn — Chờ PKH bổ sung (1/3) · Hạn PKH 09/12/2026", DueLine(chain, m1, 4));
+Check("Hạn: PQLN chờ PKH đang trễ", " | Chưa tính hạn — Chờ PKH bổ sung (1/3) · PKH trễ 2 ngày", DueLine(chain, m1, 11));
+void Supply(DebtItem i, int day, bool ok) { i.IsSupplemented = true; i.SupplementedAt = Day(day, 12); i.IsVerifiedByPqln = ok; }
+Supply(c2, 8, true); Supply(c3, 9, false);
+Check("Hạn: PKH đủ 09/12, chưa xác nhận hết", "14/12 | Sắp đến hạn · Còn 2 ngày — Hạn có thể đổi nếu trả lại PKH", DueLine(chain, m1, 10));
+Check("Hạn: chứng từ PKH chờ xác nhận", "09/12 | Đúng hạn — Đã bổ sung, chờ xác nhận", DueLine(chain, c3, 10));
+c3.IsSupplemented = false; c3.SupplementedAt = null;
+Check("Hạn: PQLN trả lại ct3 -> chờ lại", " | Chưa tính hạn — Chờ PKH bổ sung (2/3) · PKH trễ 1 ngày", DueLine(chain, m1, 10));
+Supply(c3, 11, true);
+Check("Hạn: PKH bổ sung lại 11/12, đã xác nhận", "16/12 | Đến hạn hôm nay", DueLine(chain, m1, 16));
+Check("Hạn: PQLN quá hạn", "16/12 | Trễ 2 ngày", DueLine(chain, m1, 18));
+Check("Hạn: PKH bổ sung trễ", "09/12 | Trễ 2 ngày", DueLine(chain, c3, 18));
+var fri = Item("x", khdn, pqln, null);
+Check("Hạn thứ Sáu, xem vào thứ Bảy", "18/12 | Đã qua hạn", DueLine(DueDoc(Standard, Day(10, 12), DocumentStatus.PdvEntryApproved, fri), fri, 19));
+var noStart = Item("x", khdn, pqln, null);
+Check("PKH-PQLN thiếu ngày hoàn tất (hồ sơ cũ)", " | Chưa tính hạn — Thiếu ngày PQLN hoàn tất xử lý",
+    DueLine(DueDoc(PkhPqln, null, DocumentStatus.PqlnApproved, noStart), noStart, 18));
+
+// Đối chiếu trực tiếp với KPI trên bộ hồ sơ mẫu tháng 11
+var novEnd = new DateOnly(2026, 11, 30);
+var sampleDue = sample.SelectMany(d => Due(d, novEnd)).ToDictionary(x => x.Key, x => x.Value);
+var kpiItems = nov.Violations.Where(v => v.DebtItemId != null).ToList();
+Check("Báo cáo SUP và KPI cùng hạn cho mọi chứng từ trễ", $"{kpiItems.Count} khớp",
+    $"{kpiItems.Count(v => sampleDue[v.DebtItemId.Value].DueDate == v.SlaDueDate)} khớp");
+Check("Không chứng từ nào báo cáo ghi trễ mà KPI bỏ sót", $"{kpiItems.Count}", $"{sampleDue.Values.Count(x => x.LateDays > 0)}");
+
+// ---------- Xuất Excel danh sách hồ sơ: chỉ lấy hạn của chứng từ người xem được thấy ----------
+var exportOwed = Item("PKH nợ", khdn, pqln, Day(3), verified: true);
+var exportBorrowed = Item("PQLN nợ", pqln, pdv, null);
+var exportDoc = new DebtDocument
+{
+    DocumentNumber = "XUAT", CustomerName = "KH", WorkflowType = Standard, IssueDate = new(2026, 11, 2), EntryPostedAt = Day(2),
+    CreatedByUserId = nv.Id, PqlnReceiverId = ql.Id, PdvReceiverId = dv.Id, CurrentDepartmentId = pdv.Id, Status = DocumentStatus.PdvEntryApproved
+};
+exportDoc.DebtItems.Add(exportOwed);
+exportDoc.DebtItems.Add(exportBorrowed);
+docs.L[exportDoc.Id] = exportDoc;
+var exportReports = new SupReportService(service, new FakeKpi { L = new() { exportDoc } }, dueCalendar, depts);
+async Task<string> VisibleDue(AppUser viewer, params Guid[] ids)
+{
+    var due = await exportReports.GetVisibleDueInfosAsync(ids, viewer.Id);
+    return string.Join(",", new[] { exportOwed, exportBorrowed }.Where(x => due.ContainsKey(x.Id)).Select(x => $"{x.ItemName} {due[x.Id].DueDate:dd/MM}"));
+}
+Check("Xuất danh sách: PQLN thấy hạn cả hai chiều nợ", "PKH nợ 10/11,PQLN nợ 06/11", await VisibleDue(ql, exportDoc.Id));
+Check("Xuất danh sách: PDV không thấy chứng từ PKH nợ PQLN", "PQLN nợ 06/11", await VisibleDue(dv, exportDoc.Id));
+Check("Xuất danh sách: PKH chỉ thấy chứng từ của mình", "PKH nợ 10/11", await VisibleDue(nv, exportDoc.Id));
+Check("Xuất danh sách: không trả hồ sơ ngoài danh sách yêu cầu", "", await VisibleDue(ql, Guid.NewGuid()));
+var exportItem = (await service.GetAllAsync(null, null, null, dv.Id)).First(x => x.Id == exportDoc.Id).DebtItemPreviews.Single();
+Check("Danh sách ghi đúng phòng nợ và phòng nhận", "PQLN nợ: PQLN>PDV", $"{exportItem.Name}: {exportItem.SourceCode}>{exportItem.TargetCode}");
+
 Console.WriteLine(failed == 0 ? "\nTất cả đều đạt." : $"\n{failed} kiểm tra KHÔNG đạt.");
 return failed == 0 ? 0 : 1;

@@ -93,7 +93,17 @@ public record DebtDocumentDto(
     DateTime? PktReceivedAt = null,
     IReadOnlyList<DebtItemPreviewDto>? DebtItemPreviews = null);
 
-public record DebtItemPreviewDto(string Name, int Quantity, string Label, string Tone);
+public record DebtItemPreviewDto(
+    string Name,
+    int Quantity,
+    string Label,
+    string Tone,
+    Guid ItemId,
+    string SourceCode,
+    string TargetCode,
+    DateTime? SupplementedAt,
+    DateTime? VerifiedAt,
+    string? RejectReason);
 
 public record DebtDocumentDetailDto(
     Guid Id,

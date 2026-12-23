@@ -12,7 +12,9 @@ public enum XlsxCellStyle
     Section = 2,      // Calibri 11 đậm, nền #F1F5F9
     Integer = 3,      // Calibri 11 thường, định dạng số #,##0
     MetaValue = 4,    // Calibri 11 thường, nền #F1F5F9
-    Decimal = 5       // Calibri 11 thường, định dạng số thực #,##0.00##
+    Decimal = 5,      // Calibri 11 thường, định dạng số thực #,##0.00##
+    Date = 6,         // Ngày thật của Excel, hiển thị dd/mm/yyyy (lọc được theo năm/tháng)
+    Month = 7         // Ngày 01 của tháng, hiển thị mm/yyyy (lọc được theo năm/tháng)
 }
 
 public readonly record struct XlsxCell(string Value, bool IsNumber, XlsxCellStyle Style)
@@ -29,6 +31,19 @@ public readonly record struct XlsxCell(string Value, bool IsNumber, XlsxCellStyl
         return new(normalized.ToString("0.########", CultureInfo.InvariantCulture), true, style);
     }
 
+    // Ghi ngày dạng số serial của Excel để bộ lọc tự gom theo năm > tháng > ngày
+    public static XlsxCell Date(DateOnly value)
+        => new(ToSerial(value), true, XlsxCellStyle.Date);
+
+    public static XlsxCell Date(DateOnly? value, string fallbackText)
+        => value.HasValue ? Date(value.Value) : Text(fallbackText);
+
+    public static XlsxCell Month(int year, int month)
+        => new(ToSerial(new DateOnly(year, month, 1)), true, XlsxCellStyle.Month);
+
+    private static string ToSerial(DateOnly value)
+        => ((int)value.ToDateTime(TimeOnly.MinValue).ToOADate()).ToString(CultureInfo.InvariantCulture);
+
     public static XlsxCell Blank(XlsxCellStyle style = XlsxCellStyle.Normal)
         => new(string.Empty, false, style);
 }
@@ -38,7 +53,8 @@ public sealed record XlsxSheetSpec(
     List<XlsxCell[]> Rows,
     int FreezeRows = 0,
     bool EnableAutoFilter = false,
-    double[]? ColumnWidths = null);
+    double[]? ColumnWidths = null,
+    int? AutoFilterLastRow = null); // Dòng dữ liệu cuối của bộ lọc; null = đến hết sheet
 
 public static class SimpleXlsxExporter
 {
@@ -162,7 +178,7 @@ public static class SimpleXlsxExporter
 
     // ECMA-376: fillId=0 phải là none, fillId=1 phải là gray125; màu custom bắt đầu từ fillId=2
     private const string StylesXml =
-        """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00##"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEAF5EE"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD1D5DB"/></left><right style="thin"><color rgb="FFD1D5DB"/></right><top style="thin"><color rgb="FFD1D5DB"/></top><bottom style="thin"><color rgb="FFD1D5DB"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/><xf numFmtId="0" fontId="1" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>""";
+        """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.00##"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/><numFmt numFmtId="166" formatCode="mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEAF5EE"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD1D5DB"/></left><right style="thin"><color rgb="FFD1D5DB"/></right><top style="thin"><color rgb="FFD1D5DB"/></top><bottom style="thin"><color rgb="FFD1D5DB"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/><xf numFmtId="0" fontId="1" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>""";
 
     // Thứ tự thẻ ECMA-376 bắt buộc: sheetViews -> cols -> sheetData -> autoFilter
     private static string BuildSheetXml(XlsxSheetSpec sheet)
@@ -237,7 +253,7 @@ public static class SimpleXlsxExporter
             if (colCount > 0)
             {
                 var lastCol = ColName(colCount - 1);
-                sb.Append($"""<autoFilter ref="A{headerRowIndex + 1}:{lastCol}{sheet.Rows.Count}"/>""");
+                sb.Append($"""<autoFilter ref="A{headerRowIndex + 1}:{lastCol}{sheet.AutoFilterLastRow ?? sheet.Rows.Count}"/>""");
             }
         }
 

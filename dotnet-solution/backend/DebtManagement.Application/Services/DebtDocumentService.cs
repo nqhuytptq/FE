@@ -53,7 +53,14 @@ public class DebtDocumentService(
                             : !isVerified ? ($"Chờ {targetCode} XN", "primary")
                             : ("Đã trả", "success");
 
-                        return new DebtItemPreviewDto(itemDto.ItemName, Math.Max(1, itemDto.Quantity), label, tone);
+                        return new DebtItemPreviewDto(
+                            itemDto.ItemName, Math.Max(1, itemDto.Quantity), label, tone,
+                            x.Id,
+                            GetSourceDepartmentCode(x, pkh?.Id, pqln?.Id, originCode),
+                            targetCode,
+                            itemDto.IsSupplemented ? itemDto.SupplementedAt : null,
+                            !isVerified ? null : targetCode == "PDV" ? itemDto.PdvVerifiedAt : itemDto.PqlnVerifiedAt,
+                            isRejected ? itemDto.LastRejectReason : null);
                     })
                     .ToList()
                 : [];

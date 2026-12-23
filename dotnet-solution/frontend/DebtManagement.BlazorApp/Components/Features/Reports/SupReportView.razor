@@ -296,7 +296,8 @@ else
         public int DocPaidCount { get; init; }
         public int DocTotalCount { get; init; }
         public int DocUnpaidCount { get; init; }
-        public string VerifiedAtText { get; init; } = "";
+        public DateTime? VerifiedAt { get; init; }
+        public DebtDueInfo? Due { get; init; }
     }
 
     bool isLoading = true;
@@ -314,6 +315,7 @@ else
     string pdvDocDebtFilter = "all";
     string pdvWorkflowFilter = "";
     string pdvDebtStatusFilter = "all";
+    string dueFilter = "all"; // "all" | DebtDueStates.Overdue | DueSoon | WaitingPkh
 
     readonly TablePager pkhUnpaidPager = new();
     readonly TablePager pkhPaidPager = new();
@@ -369,6 +371,7 @@ else
         pdvDocDebtFilter = "all";
         pdvWorkflowFilter = "";
         pdvDebtStatusFilter = "all";
+        dueFilter = "all";
         ResetAllPages();
     }
 
@@ -464,6 +467,110 @@ else
         }
         return true;
     }
+
+    static bool MatchDue(SupDebtItemReportRow r, string filter)
+        => filter == "all" || (!r.IsPaid && r.Due.State == filter);
+
+    static string DueFilterLabel(string filter) => filter switch
+    {
+        DebtDueStates.Overdue => "Quá hạn",
+        DebtDueStates.DueSoon => "Sắp đến hạn",
+        DebtDueStates.WaitingPkh => "Chờ PKH",
+        _ => "Tất cả"
+    };
+
+    static string DueToneClass(DebtDueInfo due) => due.State switch
+    {
+        DebtDueStates.Overdue or DebtDueStates.DoneLate => "text-danger fw-semibold",
+        DebtDueStates.DueSoon => "text-warning-emphasis fw-semibold",
+        DebtDueStates.DoneOnTime => "text-success",
+        DebtDueStates.InTerm => "text-dark",
+        _ => "text-muted"
+    };
+
+    // Chứng từ cần chú ý nhất: quá hạn lâu nhất, rồi hạn gần nhất, rồi chưa tính hạn
+    static SupDebtItemReportRow? MostUrgent(IEnumerable<SupDebtItemReportRow> items)
+        => items.Where(x => !x.IsSupplemented)
+            .OrderBy(x => x.Due.SortRank)
+            .ThenBy(x => x.Due.DueDate ?? DateOnly.MaxValue)
+            .FirstOrDefault();
+
+    static int CountOverdue(IEnumerable<SupDebtItemReportRow> items)
+        => items.Count(x => !x.IsPaid && x.Due.State == DebtDueStates.Overdue);
+
+    // Ô hạn trong bảng: ngày hạn, tình trạng, lý do
+    RenderFragment RenderDueCell(DebtDueInfo due) => __builder =>
+    {
+        @if (due.DueDate.HasValue)
+        {
+            <div class="text-dark">@due.DueDate.Value.ToString("dd/MM/yyyy")</div>
+        }
+        <div class="@DueToneClass(due)" style="font-size: 11.5px;">@due.Label</div>
+        @if (!string.IsNullOrEmpty(due.Note))
+        {
+            <div class="text-muted" style="font-size: 11px;">@due.Note</div>
+        }
+    };
+
+    // Dòng hạn nằm dưới tên chứng từ khi gom theo hồ sơ
+    RenderFragment RenderDueLine(DebtDueInfo due) => __builder =>
+    {
+        <div class="@DueToneClass(due)" style="font-size: 11.5px;">
+            @if (due.DueDate.HasValue)
+            {
+                <span>Hạn @due.DueDate.Value.ToString("dd/MM/yyyy") · </span>
+            }
+            @due.Label
+            @if (!string.IsNullOrEmpty(due.Note))
+            {
+                <span class="text-muted fw-normal"> · @due.Note</span>
+            }
+        </div>
+    };
+
+    // Hạn gần nhất và số chứng từ quá hạn của một phòng trong hồ sơ
+    RenderFragment RenderDueSummary(IEnumerable<SupDebtItemReportRow> items) => __builder =>
+    {
+        var list = items.ToList();
+        var urgent = MostUrgent(list);
+        var overdue = CountOverdue(list);
+        if (urgent != null)
+        {
+            <div class="mt-1">@RenderDueLine(urgent.Due)</div>
+        }
+        if (overdue > 1)
+        {
+            <div class="text-danger" style="font-size: 11.5px;">@overdue CT quá hạn</div>
+        }
+    };
+
+    RenderFragment RenderDueFilter(Func<string, int> count, TablePager pager, TablePager? otherPager = null) => __builder =>
+    {
+        void Pick(string filter)
+        {
+            dueFilter = filter;
+            pager.Page = 1;
+            if (otherPager != null) otherPager.Page = 1;
+        }
+
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+            <span class="text-muted small">Hạn bổ sung:</span>
+            <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Lọc theo hạn bổ sung">
+                <button type="button" class="btn @(dueFilter == "all" ? "btn-dark" : "btn-outline-secondary")"
+                        @onclick='() => Pick("all")'>Tất cả</button>
+                <button type="button" class="btn @(dueFilter == DebtDueStates.Overdue ? "btn-danger" : "btn-outline-danger")"
+                        @onclick="() => Pick(DebtDueStates.Overdue)">Quá hạn (@count(DebtDueStates.Overdue))</button>
+                <button type="button" class="btn @(dueFilter == DebtDueStates.DueSoon ? "btn-warning text-dark" : "btn-outline-secondary")"
+                        @onclick="() => Pick(DebtDueStates.DueSoon)">Sắp đến hạn (@count(DebtDueStates.DueSoon))</button>
+                @if (dueFilter == DebtDueStates.WaitingPkh || count(DebtDueStates.WaitingPkh) > 0)
+                {
+                    <button type="button" class="btn @(dueFilter == DebtDueStates.WaitingPkh ? "btn-secondary" : "btn-outline-secondary")"
+                            title="PQLN chưa bị tính hạn vì PKH chưa bổ sung đủ"
+                            @onclick="() => Pick(DebtDueStates.WaitingPkh)">Chờ PKH (@count(DebtDueStates.WaitingPkh))</button>
+                }
+            </div>
+        </div>
+    };
 
     static List<GroupedDebtDocument> GroupRowsByDocument(List<SupDebtItemReportRow> rows)
     {
@@ -662,10 +769,11 @@ else
             .OrderBy(x => x)
             .ToList();
 
-        var filteredUnpaidAll = report.UnpaidItems.Where(MatchRow).ToList();
+        var unpaidBeforeDue = report.UnpaidItems.Where(MatchRow).ToList();
+        var filteredUnpaidAll = unpaidBeforeDue.Where(x => MatchDue(x, dueFilter)).ToList();
         var filteredNotSupplemented = filteredUnpaidAll.Where(x => !x.IsSupplemented).ToList();
         var filteredPendingVerify = filteredUnpaidAll.Where(x => x.IsSupplemented).ToList();
-        var filteredPaid = report.PaidItems.Where(MatchRow).ToList();
+        var filteredPaid = report.PaidItems.Where(x => MatchRow(x) && MatchDue(x, dueFilter)).ToList();
 
         var displayedUnpaid = unpaidSubFilter switch
         {
@@ -744,6 +852,7 @@ else
                     </button>
                 </div>
             </div>
+            @RenderDueFilter(f => unpaidBeforeDue.Count(x => MatchDue(x, f)), unpaidPager, paidPager)
         </div>
 
         <div class="vcb-surface mb-4">
@@ -816,7 +925,7 @@ else
                     <thead>
                         <tr>
                             <th>HỒ SƠ / KHÁCH HÀNG</th>
-                            <th>DANH SÁCH CHỨNG TỪ NỢ (SỐ LƯỢNG)</th>
+                            <th>DANH SÁCH CHỨNG TỪ NỢ (SỐ LƯỢNG · HẠN BỔ SUNG)</th>
                             <th>CỦA AI TẠO</th>
                             <th>NỢ AI (ĐƠN VỊ NHẬN)</th>
                             <th>NGÀY PHÁT SINH</th>
@@ -851,8 +960,8 @@ else
                                         @foreach (var it in g.Items)
                                         {
                                             var bgColor = it.IsPaid ? "#f0fdf4" : (it.IsSupplemented ? "#eff6ff" : "#fef2f2");
-                                            <div class="d-flex align-items-center justify-content-between gap-2 small py-1 px-2 rounded-2"
-                                                 style="background: @bgColor;">
+                                            <div class="small py-1 px-2 rounded-2" style="background: @bgColor;">
+                                            <div class="d-flex align-items-center justify-content-between gap-2">
                                                 <span>
                                                     <i class="fa-solid fa-file-lines me-1"></i> @it.ItemName
                                                     <span class="badge bg-white text-dark border ms-1">SL: @Math.Max(1, it.Quantity)</span>
@@ -869,6 +978,8 @@ else
                                                 {
                                                     <span class="badge bg-danger-subtle text-danger">Chưa bổ sung</span>
                                                 }
+                                            </div>
+                                            @RenderDueLine(it.Due)
                                             </div>
                                         }
                                     </div>
@@ -903,6 +1014,10 @@ else
                                         <span class="vcb-status-pill pill-amber">
                                             <span class="dot"></span>Còn nợ @g.UnpaidCount/@g.TotalCount CT
                                         </span>
+                                        @if (CountOverdue(g.Items) is > 0 and var overdue)
+                                        {
+                                            <div class="text-danger mt-1" style="font-size: 11px;">Quá hạn: @overdue CT</div>
+                                        }
                                         @if (g.PaidCount > 0)
                                         {
                                             <div class="text-success mt-1" style="font-size: 11px;">Đã trả: @g.PaidCount CT</div>
@@ -931,6 +1046,7 @@ else
                             <th>CỦA AI TẠO</th>
                             <th>NỢ AI (ĐƠN VỊ NHẬN)</th>
                             <th>NGÀY PHÁT SINH</th>
+                            <th>HẠN BỔ SUNG</th>
                             <th>TRẠNG THÁI TRẢ</th>
                         </tr>
                     </thead>
@@ -980,6 +1096,10 @@ else
 
                                 <td style="font-size: 12.5px;">
                                     <div class="text-dark">@FormatDate(r.IssueDate)</div>
+                                </td>
+
+                                <td style="font-size: 12.5px; min-width: 130px;">
+                                    @RenderDueCell(r.Due)
                                 </td>
 
                                 <td>
@@ -1046,7 +1166,7 @@ else
             .ToList();
 
         var allItemsInFilteredDocs = filteredDocs.SelectMany(d => d.Items).ToList();
-        var baseItems = string.IsNullOrWhiteSpace(searchText)
+        var itemsBeforeDue = string.IsNullOrWhiteSpace(searchText)
             ? allItemsInFilteredDocs
             : allItemsInFilteredDocs
                 .Where(r =>
@@ -1070,6 +1190,8 @@ else
                 })
                 .ToList();
 
+        var baseItems = itemsBeforeDue.Where(x => MatchDue(x, dueFilter)).ToList();
+
         var baseNotSuppCount = baseItems.Count(x => !x.IsSupplemented && !x.IsPaid);
         var basePendingVerifyCount = baseItems.Count(x => x.IsSupplemented && !x.IsPaid);
         var basePaidCount = baseItems.Count(x => x.IsPaid);
@@ -1086,7 +1208,7 @@ else
             .GroupBy(x => x.DocumentId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        var displayedDocs = pqlnReceivedSubFilter == "all"
+        var displayedDocs = pqlnReceivedSubFilter == "all" && dueFilter == "all"
             ? filteredDocs
             : filteredDocs.Where(d => displayedItemsByDoc.ContainsKey(d.DocumentId)).ToList();
 
@@ -1164,6 +1286,7 @@ else
                     </button>
                 </div>
             </div>
+            @RenderDueFilter(f => itemsBeforeDue.Count(x => MatchDue(x, f)), pqlnReceivedPager)
         </div>
 
         <div class="vcb-surface">
@@ -1216,7 +1339,7 @@ else
                                     <th>VĂN BẢN / KHÁCH HÀNG</th>
                                     <th>CỦA AI (PKH NỢ)</th>
                                     <th>CB PQLN TIẾP NHẬN</th>
-                                    <th>CHI TIẾT CHỨNG TỪ NỢ (SỐ LƯỢNG)</th>
+                                    <th>CHI TIẾT CHỨNG TỪ NỢ (SỐ LƯỢNG · HẠN BỔ SUNG)</th>
                                     <th>TIẾN ĐỘ</th>
                                 </tr>
                             </thead>
@@ -1271,8 +1394,8 @@ else
                                                     @foreach (var it in shownItems)
                                                     {
                                                         var bgColor = it.IsPaid ? "#f0fdf4" : (it.IsSupplemented ? "#eff6ff" : "#fef2f2");
-                                                        <div class="d-flex align-items-center justify-content-between gap-2 small py-1 px-2 rounded-2"
-                                                             style="background: @bgColor;">
+                                                        <div class="small py-1 px-2 rounded-2" style="background: @bgColor;">
+                                                        <div class="d-flex align-items-center justify-content-between gap-2">
                                                             <span>
                                                                 <i class="fa-solid fa-file-lines me-1"></i> @it.ItemName
                                                                 <span class="badge bg-white text-dark border ms-1">SL: @Math.Max(1, it.Quantity)</span>
@@ -1290,6 +1413,8 @@ else
                                                                 <span class="badge bg-danger-subtle text-danger">Chưa bổ sung</span>
                                                             }
                                                         </div>
+                                                        @RenderDueLine(it.Due)
+                                                        </div>
                                                     }
                                                 </div>
                                             }
@@ -1302,6 +1427,10 @@ else
                                             @if (docUnpaidCount > 0)
                                             {
                                                 <div class="text-danger" style="font-size: 11.5px;">Còn nợ: @docUnpaidCount CT</div>
+                                            }
+                                            @if (CountOverdue(d.Items) is > 0 and var overdue)
+                                            {
+                                                <div class="text-danger" style="font-size: 11.5px;">Quá hạn: @overdue CT</div>
                                             }
                                         </td>
                                     </tr>
@@ -1334,6 +1463,11 @@ else
                 g => g.Key,
                 g => (Total: g.Count(), Paid: g.Count(x => x.IsPaid), Unpaid: g.Count(x => !x.IsPaid)));
 
+        var pkhItemsByDoc = pdv.PkhDebtItems.ToLookup(x => x.DocumentId);
+        var pqlnItemsByDoc = pdv.PqlnDebtItems.ToLookup(x => x.DocumentId);
+        bool DocMatchesDue(PdvDocumentSummaryRow d, string filter)
+            => filter == "all" || pkhItemsByDoc[d.DocumentId].Concat(pqlnItemsByDoc[d.DocumentId]).Any(x => MatchDue(x, filter));
+
         var pkhTotalCount = pdv.PkhDebtItems.Count;
         var pkhPaidCount = pdv.PkhDebtItems.Count(x => x.IsPaid);
         var pqlnTotalCount = pdv.PqlnDebtItems.Count;
@@ -1345,7 +1479,7 @@ else
             .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var baseSummaries = pdv.Documents
+        var summariesBeforeDue = pdv.Documents
             .Where(d =>
             {
                 if (!string.IsNullOrEmpty(pdvWorkflowFilter) && d.WorkflowType != pdvWorkflowFilter)
@@ -1369,6 +1503,8 @@ else
                 return true;
             })
             .ToList();
+
+        var baseSummaries = summariesBeforeDue.Where(d => DocMatchesDue(d, dueFilter)).ToList();
 
         var anyUnpaidCount = baseSummaries.Count(d => GetDocCounts(pkhCountsByDoc, d.DocumentId).Unpaid + GetDocCounts(pqlnCountsByDoc, d.DocumentId).Unpaid > 0);
         var pkhUnpaidDocsCount = baseSummaries.Count(d => GetDocCounts(pkhCountsByDoc, d.DocumentId).Unpaid > 0);
@@ -1457,6 +1593,7 @@ else
                     <i class="fa-solid fa-file-excel text-success me-1"></i> Xuất Excel
                 </button>
             </div>
+            @RenderDueFilter(f => summariesBeforeDue.Count(d => DocMatchesDue(d, f)), pdvSummaryPager)
         </div>
 
         <div class="vcb-surface">
@@ -1566,6 +1703,7 @@ else
                                             <span class="vcb-status-pill pill-amber">
                                                 <span class="dot"></span>Còn nợ @pkhC.Unpaid/@pkhC.Total
                                             </span>
+                                            @RenderDueSummary(pkhItemsByDoc[d.DocumentId])
                                         }
                                     </td>
 
@@ -1585,6 +1723,7 @@ else
                                             <span class="vcb-status-pill pill-amber">
                                                 <span class="dot"></span>Còn nợ @pqlnC.Unpaid/@pqlnC.Total
                                             </span>
+                                            @RenderDueSummary(pqlnItemsByDoc[d.DocumentId])
                                         }
                                     </td>
 
@@ -1620,10 +1759,11 @@ else
             .OrderBy(x => x)
             .ToList();
 
-        var baseItems = items
+        var itemsBeforeDue = items
             .Where(r => MatchRow(r)
                 && (string.IsNullOrEmpty(pdvWorkflowFilter) || r.WorkflowType == pdvWorkflowFilter))
             .ToList();
+        var baseItems = itemsBeforeDue.Where(r => MatchDue(r, dueFilter)).ToList();
 
         var baseNotSuppCount = baseItems.Count(x => !x.IsSupplemented && !x.IsPaid);
         var basePendingCount = baseItems.Count(x => x.IsSupplemented && !x.IsPaid);
@@ -1721,6 +1861,7 @@ else
                     </button>
                 </div>
             </div>
+            @RenderDueFilter(f => itemsBeforeDue.Count(x => MatchDue(x, f)), pager)
         </div>
 
         <div class="vcb-surface">
@@ -1812,6 +1953,7 @@ else
 
         var filterParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(searchText)) filterParts.Add("Từ khóa: " + searchText.Trim());
+        if (dueFilter != "all") filterParts.Add("Hạn bổ sung: " + DueFilterLabel(dueFilter));
         if (!string.IsNullOrEmpty(creatorFilter)) filterParts.Add("Cán bộ tạo: " + creatorFilter);
         if (unpaidSubFilter != "all")
         {
@@ -1824,7 +1966,8 @@ else
 
         var detailRows = exportItems
             .OrderBy(x => x.IsPaid)
-            .ThenBy(x => x.IsSupplemented)
+            .ThenBy(x => x.Due.SortRank)
+            .ThenBy(x => x.Due.SortRank < 3 ? x.Due.DueDate : null)
             .ThenByDescending(x => x.IssueDate)
             .ThenBy(x => x.DocumentNumber)
             .Select(it =>
@@ -1839,7 +1982,7 @@ else
                     CustomerName = it.CustomerName,
                     CustomerCif = it.CustomerCif,
                     WorkflowType = it.WorkflowType,
-                    IssueDate = FormatDate(it.IssueDate),
+                    IssueDate = it.IssueDate,
                     DocumentStatus = StatusLabel(it.DocumentStatus),
                     CreatorName = it.CreatedByName,
                     SourceDept = it.SourceDepartmentCode,
@@ -1852,7 +1995,8 @@ else
                     DocPaidCount = paid,
                     DocTotalCount = total,
                     DocUnpaidCount = total - paid,
-                    VerifiedAtText = it.VerifiedAt.HasValue ? FormatVnTime(it.VerifiedAt.Value) : string.Empty
+                    VerifiedAt = it.VerifiedAt,
+                    Due = it.Due
                 };
             })
             .ToList();
@@ -1886,6 +2030,7 @@ else
         var vnNow = DateTime.UtcNow.AddHours(7);
         var filterParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(searchText)) filterParts.Add("Từ khóa: " + searchText.Trim());
+        if (dueFilter != "all") filterParts.Add("Hạn bổ sung: " + DueFilterLabel(dueFilter));
         if (!string.IsNullOrEmpty(creatorFilter)) filterParts.Add("CB PQLN tiếp nhận: " + creatorFilter);
         if (pqlnReceivedSubFilter != "all")
         {
@@ -1914,7 +2059,7 @@ else
                     CustomerName = d.CustomerName,
                     CustomerCif = d.CustomerCif,
                     WorkflowType = d.WorkflowType,
-                    IssueDate = FormatDate(d.IssueDate),
+                    IssueDate = d.IssueDate,
                     DocumentStatus = StatusLabel(d.DocumentStatus),
                     CreatorName = d.PkhCreatorName,
                     SourceDept = d.Items.FirstOrDefault()?.SourceDepartmentCode ?? DeptPkh,
@@ -1939,7 +2084,7 @@ else
                     CustomerName = d.CustomerName,
                     CustomerCif = d.CustomerCif,
                     WorkflowType = d.WorkflowType,
-                    IssueDate = FormatDate(d.IssueDate),
+                    IssueDate = d.IssueDate,
                     DocumentStatus = StatusLabel(d.DocumentStatus),
                     CreatorName = it.CreatedByName,
                     SourceDept = it.SourceDepartmentCode,
@@ -1952,7 +2097,8 @@ else
                     DocPaidCount = fullPaid,
                     DocTotalCount = fullTotal,
                     DocUnpaidCount = fullUnpaid,
-                    VerifiedAtText = it.VerifiedAt.HasValue ? FormatVnTime(it.VerifiedAt.Value) : string.Empty
+                    VerifiedAt = it.VerifiedAt,
+                    Due = it.Due
                 });
             }
         }
@@ -1993,6 +2139,7 @@ else
 
         var filterParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(searchText)) filterParts.Add("Từ khóa: " + searchText.Trim());
+        if (dueFilter != "all") filterParts.Add("Hạn bổ sung: " + DueFilterLabel(dueFilter));
         if (!string.IsNullOrEmpty(creatorFilter)) filterParts.Add("CB tạo: " + creatorFilter);
         if (!string.IsNullOrEmpty(pdvWorkflowFilter))
             filterParts.Add("Luồng: " + WorkflowBadgeText(pdvWorkflowFilter));
@@ -2010,7 +2157,8 @@ else
 
         var detailRows = filteredItems
             .OrderBy(x => x.IsPaid)
-            .ThenBy(x => x.IsSupplemented)
+            .ThenBy(x => x.Due.SortRank)
+            .ThenBy(x => x.Due.SortRank < 3 ? x.Due.DueDate : null)
             .ThenByDescending(x => x.IssueDate)
             .ThenBy(x => x.DocumentNumber)
             .Select(it =>
@@ -2025,7 +2173,7 @@ else
                     CustomerName = it.CustomerName,
                     CustomerCif = it.CustomerCif,
                     WorkflowType = it.WorkflowType,
-                    IssueDate = FormatDate(it.IssueDate),
+                    IssueDate = it.IssueDate,
                     DocumentStatus = StatusLabel(it.DocumentStatus),
                     CreatorName = it.CreatedByName,
                     SourceDept = it.SourceDepartmentCode,
@@ -2038,7 +2186,8 @@ else
                     DocPaidCount = paid,
                     DocTotalCount = total,
                     DocUnpaidCount = total - paid,
-                    VerifiedAtText = it.VerifiedAt.HasValue ? FormatVnTime(it.VerifiedAt.Value) : string.Empty
+                    VerifiedAt = it.VerifiedAt,
+                    Due = it.Due
                 };
             })
             .ToList();
@@ -2075,9 +2224,12 @@ else
         var pkhScope = pdv.PkhDebtItems.Where(x => docIds.Contains(x.DocumentId)).ToList();
         var pqlnScope = pdv.PqlnDebtItems.Where(x => docIds.Contains(x.DocumentId)).ToList();
         var allDebtScope = pkhScope.Concat(pqlnScope).ToList();
+        var pkhItemsByDoc = pkhScope.ToLookup(x => x.DocumentId);
+        var pqlnItemsByDoc = pqlnScope.ToLookup(x => x.DocumentId);
 
         var filterParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(searchText)) filterParts.Add("Từ khóa: " + searchText.Trim());
+        if (dueFilter != "all") filterParts.Add("Hạn bổ sung: " + DueFilterLabel(dueFilter));
         if (!string.IsNullOrEmpty(creatorFilter)) filterParts.Add("CB PDV tiếp nhận: " + creatorFilter);
         if (pdvDocDebtFilter != "all")
         {
@@ -2229,14 +2381,15 @@ else
 
         // ---- Sheet 3: 3. Chi tiết hồ sơ ----
         var s3 = new XlsxSheet("3. Chi tiết hồ sơ", "FF334155");
-        s3.SetWidths(6, 17, 26, 14, 18, 13, 18, 20, 20, 20, 11, 11, 11, 11, 11, 12, 22);
-        s3.AddMergedBanner("IV. CHI TIẾT TỔNG HỢP TỪNG VĂN BẢN TẠI PDV", 17, XlsxStyle.TitleBannerSlate, 28);
-        s3.AddMergedBanner($"Xuất lúc {vnNow:dd/MM/yyyy HH:mm} | Bộ lọc: {filterDesc} | Mã CIF, Ngày và Tiến độ giữ định dạng Text (@)", 17, XlsxStyle.Subtitle, 20);
+        s3.SetWidths(6, 17, 26, 14, 18, 13, 18, 20, 20, 20, 11, 11, 11, 11, 11, 12, 22, 14, 14, 11, 60);
+        s3.AddMergedBanner("IV. CHI TIẾT TỔNG HỢP TỪNG VĂN BẢN TẠI PDV", 21, XlsxStyle.TitleBannerSlate, 28);
+        s3.AddMergedBanner($"Xuất lúc {vnNow:dd/MM/yyyy HH:mm} | Bộ lọc: {filterDesc} | Mã CIF và Tiến độ giữ định dạng Text (@); cột ngày lọc được theo năm/tháng", 21, XlsxStyle.Subtitle, 20);
         s3.AddHeaderRow(XlsxStyle.HeaderSlate, 30,
             "STT", "Số văn bản", "Khách hàng", "Mã CIF", "Luồng xử lý", "Ngày phát sinh", "Trạng thái HS",
             "CB PKH tạo", "CB PQLN xử lý", "CB PDV nhận",
             "PKH đã trả", "Tổng nợ PKH", "PQLN đã trả", "Tổng nợ PQLN",
-            "Còn nợ", "Tiến độ chung", "Đánh dấu tình trạng");
+            "Còn nợ", "Tiến độ chung", "Đánh dấu tình trạng",
+            "Hạn gần nhất PKH", "Hạn gần nhất PQLN", "Số CT quá hạn", "Tình trạng hạn");
         s3.FreezeRows = 3;
 
         var dFirst = s3.CurrentRow + 1;
@@ -2287,7 +2440,7 @@ else
             r.Cells.Add(XlsxSheet.Text(3, d.CustomerName, textStyle));
             r.Cells.Add(XlsxSheet.Text(4, d.CustomerCif, forcedStyle));
             r.Cells.Add(XlsxSheet.Text(5, WorkflowBadgeText(d.WorkflowType), textStyle));
-            r.Cells.Add(XlsxSheet.Text(6, FormatDate(d.IssueDate), centerStyle));
+            r.Cells.Add(XlsxSheet.Date(6, d.IssueDate, DateStyleFor(centerStyle), centerStyle, "—"));
             r.Cells.Add(XlsxSheet.Text(7, StatusLabel(d.DocumentStatus), textStyle));
             r.Cells.Add(XlsxSheet.Text(8, d.PkhCreatorName, textStyle));
             r.Cells.Add(XlsxSheet.Text(9, d.PqlnHandlerName, textStyle));
@@ -2299,9 +2452,19 @@ else
             r.Cells.Add(XlsxSheet.Number(15, unpaidCt, intStyle));
             r.Cells.Add(XlsxSheet.Text(16, $"{paidCt}/{totalCt}", centerStyle));
             r.Cells.Add(XlsxSheet.Text(17, statusTag, badgeStyle));
+
+            var pkhUrgent = MostUrgent(pkhItemsByDoc[d.DocumentId]);
+            var pqlnUrgent = MostUrgent(pqlnItemsByDoc[d.DocumentId]);
+            var dueParts = new List<string>();
+            if (pkhUrgent != null) dueParts.Add("PKH: " + pkhUrgent.Due.FullText);
+            if (pqlnUrgent != null) dueParts.Add("PQLN: " + pqlnUrgent.Due.FullText);
+            r.Cells.Add(DueDateCell(18, pkhUrgent?.Due.DueDate, centerStyle));
+            r.Cells.Add(DueDateCell(19, pqlnUrgent?.Due.DueDate, centerStyle));
+            r.Cells.Add(XlsxSheet.Number(20, CountOverdue(pkhItemsByDoc[d.DocumentId].Concat(pqlnItemsByDoc[d.DocumentId])), intStyle));
+            r.Cells.Add(XlsxSheet.Text(21, dueParts.Count == 0 ? "—" : string.Join("; ", dueParts), textStyle));
         }
 
-        s3.SetAutoFilter(3, s3.CurrentRow >= dFirst ? s3.CurrentRow : 3, 17);
+        s3.SetAutoFilter(3, s3.CurrentRow >= dFirst ? s3.CurrentRow : 3, 21);
         var bytes = DebtManagement.BlazorApp.Models.SimpleXlsxExporter.BuildWorkbook(s1, s2, s3);
         await DownloadXlsxAsync(bytes, $"Bao_cao_SUP_PDV_TongHop_{vnNow:yyyyMMdd_HHmm}.xlsx");
     }
@@ -2432,13 +2595,14 @@ else
 
         // ---- Sheet 3: 3. Chi tiết hồ sơ ----
         var s3 = new XlsxSheet("3. Chi tiết hồ sơ", "FF334155");
-        s3.SetWidths(6, 17, 25, 14, 17, 13, 17, 20, 11, 20, 11, 30, 7, 17, 10, 10, 10, 12, 17);
-        s3.AddMergedBanner("IV. CHI TIẾT TỪNG HỒ SƠ & CHỨNG TỪ NỢ", 19, XlsxStyle.TitleBannerSlate, 28);
-        s3.AddMergedBanner($"Xuất lúc {vnNow:dd/MM/yyyy HH:mm} | Bộ lọc: {filterDesc} | Mã CIF, Ngày và Tiến độ giữ định dạng Text (@)", 19, XlsxStyle.Subtitle, 20);
+        s3.SetWidths(6, 17, 25, 14, 17, 13, 17, 20, 11, 20, 11, 30, 7, 17, 13, 40, 11, 10, 10, 10, 12, 17);
+        s3.AddMergedBanner("IV. CHI TIẾT TỪNG HỒ SƠ & CHỨNG TỪ NỢ", 22, XlsxStyle.TitleBannerSlate, 28);
+        s3.AddMergedBanner($"Xuất lúc {vnNow:dd/MM/yyyy HH:mm} | Bộ lọc: {filterDesc} | Mã CIF và Tiến độ giữ định dạng Text (@); cột ngày lọc được theo năm/tháng", 22, XlsxStyle.Subtitle, 20);
         s3.AddHeaderRow(XlsxStyle.HeaderSlate, 30,
             "STT", "Số văn bản", "Khách hàng", "Mã CIF", "Luồng xử lý", "Ngày phát sinh", "Trạng thái HS",
             "CB tạo / PKH nợ", "ĐV tạo", "CB nhận XN", "ĐV nhận",
             "Tên chứng từ nợ", "SL", "Trạng thái CT",
+            "Hạn bổ sung", "Tình trạng hạn", "Số ngày trễ",
             "Đã trả VB", "Tổng CT VB", "Còn nợ VB", "Tiến độ VB", "Thời điểm XN");
         s3.FreezeRows = 3;
 
@@ -2464,7 +2628,7 @@ else
             r.Cells.Add(XlsxSheet.Text(3, d.CustomerName, textStyle));
             r.Cells.Add(XlsxSheet.Text(4, d.CustomerCif, forcedStyle));
             r.Cells.Add(XlsxSheet.Text(5, WorkflowBadgeText(d.WorkflowType), textStyle));
-            r.Cells.Add(XlsxSheet.Text(6, d.IssueDate, centerStyle));
+            r.Cells.Add(XlsxSheet.Date(6, d.IssueDate, DateStyleFor(centerStyle), centerStyle, "—"));
             r.Cells.Add(XlsxSheet.Text(7, d.DocumentStatus, textStyle));
             r.Cells.Add(XlsxSheet.Text(8, d.CreatorName, textStyle));
             r.Cells.Add(XlsxSheet.Text(9, d.SourceDept, centerStyle));
@@ -2473,16 +2637,42 @@ else
             r.Cells.Add(XlsxSheet.Text(12, d.ItemName, textStyle));
             r.Cells.Add(XlsxSheet.Number(13, d.Quantity, intStyle));
             r.Cells.Add(XlsxSheet.Text(14, d.ItemStatus, badgeStyle));
-            r.Cells.Add(XlsxSheet.Number(15, d.DocPaidCount, intStyle));
-            r.Cells.Add(XlsxSheet.Number(16, d.DocTotalCount, intStyle));
-            r.Cells.Add(XlsxSheet.Number(17, d.DocUnpaidCount, intStyle));
-            r.Cells.Add(XlsxSheet.Text(18, $"{d.DocPaidCount}/{d.DocTotalCount}", centerStyle));
-            r.Cells.Add(XlsxSheet.Text(19, d.VerifiedAtText, centerStyle));
+            r.Cells.Add(DueDateCell(15, d.Due?.DueDate, centerStyle));
+            r.Cells.Add(XlsxSheet.Text(16, d.Due?.FullText ?? "—", textStyle));
+            r.Cells.Add(XlsxSheet.Number(17, d.Due?.LateDays ?? 0, intStyle));
+            r.Cells.Add(XlsxSheet.Number(18, d.DocPaidCount, intStyle));
+            r.Cells.Add(XlsxSheet.Number(19, d.DocTotalCount, intStyle));
+            r.Cells.Add(XlsxSheet.Number(20, d.DocUnpaidCount, intStyle));
+            r.Cells.Add(XlsxSheet.Text(21, $"{d.DocPaidCount}/{d.DocTotalCount}", centerStyle));
+            r.Cells.Add(XlsxSheet.DateTimeCell(22, d.VerifiedAt, DateTimeStyleFor(centerStyle), centerStyle));
         }
 
-        s3.SetAutoFilter(3, s3.CurrentRow >= dFirst ? s3.CurrentRow : 3, 19);
+        s3.SetAutoFilter(3, s3.CurrentRow >= dFirst ? s3.CurrentRow : 3, 22);
         return DebtManagement.BlazorApp.Models.SimpleXlsxExporter.BuildWorkbook(s1, s2, s3);
     }
+
+    // Chưa có hạn thì để trống để cột ngày vẫn lọc được theo năm/tháng
+    static DebtManagement.BlazorApp.Models.XlsxCell DueDateCell(int col, DateOnly? due, XlsxStyle centerStyle)
+        => XlsxSheet.Date(col, due?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), DateStyleFor(centerStyle), centerStyle);
+
+    // Kiểu ô ngày cùng màu nền với các ô căn giữa trong dòng
+    static XlsxStyle DateStyleFor(XlsxStyle centerStyle) => centerStyle switch
+    {
+        XlsxStyle.RowRedTextCenter => XlsxStyle.RowRedDateCenter,
+        XlsxStyle.RowBlueTextCenter => XlsxStyle.RowBlueDateCenter,
+        XlsxStyle.RowGreenTextCenter => XlsxStyle.RowGreenDateCenter,
+        XlsxStyle.ZebraForcedTextCenter => XlsxStyle.ZebraDateCenter,
+        _ => XlsxStyle.DateCenter
+    };
+
+    static XlsxStyle DateTimeStyleFor(XlsxStyle centerStyle) => centerStyle switch
+    {
+        XlsxStyle.RowRedTextCenter => XlsxStyle.RowRedDateTimeCenter,
+        XlsxStyle.RowBlueTextCenter => XlsxStyle.RowBlueDateTimeCenter,
+        XlsxStyle.RowGreenTextCenter => XlsxStyle.RowGreenDateTimeCenter,
+        XlsxStyle.ZebraForcedTextCenter => XlsxStyle.ZebraDateTimeCenter,
+        _ => XlsxStyle.DateTimeCenter
+    };
 
     static XlsxSheet BuildGroupedItemSheet(
         string title,

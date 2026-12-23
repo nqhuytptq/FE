@@ -6,16 +6,65 @@ namespace DebtManagement.Application.Services;
 
 public class SupReportService : ISupReportService
 {
-    private readonly IDebtDocumentService _docService;
+    private static readonly DebtDueInfo UnknownDue = new(DebtDueStates.NotStarted, null, 0, null);
 
-    public SupReportService(IDebtDocumentService docService)
+    private readonly IDebtDocumentService _docService;
+    private readonly IKpiRepository _kpiRepo;
+    private readonly IWorkingCalendarService _calendar;
+    private readonly IDepartmentRepository _departments;
+
+    public SupReportService(
+        IDebtDocumentService docService,
+        IKpiRepository kpiRepo,
+        IWorkingCalendarService calendar,
+        IDepartmentRepository departments)
     {
         _docService = docService;
+        _kpiRepo = kpiRepo;
+        _calendar = calendar;
+        _departments = departments;
+    }
+
+    /// <summary>
+    /// Hạn của từng chứng từ, tính trên hồ sơ đầy đủ: PDV không xem được chứng từ PKH nợ PQLN,
+    /// nhưng hạn của PQLN lại phụ thuộc vào các chứng từ đó.
+    /// </summary>
+    private async Task<Dictionary<Guid, DebtDueInfo>> LoadDueInfosAsync(IEnumerable<DebtDocumentDto> docs)
+    {
+        var ids = docs.Where(x => x.TotalDebtItems > 0).Select(x => x.Id).ToList();
+        var result = new Dictionary<Guid, DebtDueInfo>();
+        if (ids.Count == 0) return result;
+
+        var cfg = await _kpiRepo.GetOrCreateConfigAsync();
+        var holidays = (await _kpiRepo.GetHolidaysAsync()).ToDictionary(x => x.HolidayDate, x => x.IsWorkingDay);
+        var pqln = await _departments.GetByCodeAsync(WorkflowConstants.DeptPqln);
+        var pdv = await _departments.GetByCodeAsync(WorkflowConstants.DeptPdv);
+        var today = DebtItemSlaCalculator.ToVnDate(DateTime.UtcNow);
+
+        foreach (var doc in await _kpiRepo.GetDocumentsByIdsAsync(ids))
+        {
+            foreach (var (itemId, due) in DebtItemSlaCalculator.BuildDueInfos(
+                         doc, cfg, _calendar, holidays, pqln?.Id, pdv?.Id, today))
+                result[itemId] = due;
+        }
+        return result;
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, DebtDueInfo>> GetVisibleDueInfosAsync(
+        IReadOnlyCollection<Guid> documentIds, Guid currentUserId)
+    {
+        var wanted = documentIds.ToHashSet();
+        var docs = (await _docService.GetAllAsync(null, null, null, currentUserId)).Where(x => wanted.Contains(x.Id)).ToList();
+        var dueInfos = await LoadDueInfosAsync(docs);
+        return docs.SelectMany(x => x.DebtItemPreviews ?? [])
+            .Where(x => dueInfos.ContainsKey(x.ItemId))
+            .ToDictionary(x => x.ItemId, x => dueInfos[x.ItemId]);
     }
 
     public async Task<SupOriginatedDebtReportDto> GetPkhSupReportAsync(Guid currentUserId)
     {
         var docs = await _docService.GetAllAsync(null, null, null, currentUserId);
+        var dueInfos = await LoadDueInfosAsync(docs);
 
         var unpaidItems = new List<SupDebtItemReportRow>();
         var paidItems = new List<SupDebtItemReportRow>();
@@ -48,6 +97,7 @@ public class SupReportService : ISupReportService
                 var row = BuildOriginatedRow(
                     detail,
                     item,
+                    dueInfos,
                     srcCode,
                     detail.CreatedByUserName ?? "—",
                     owedToDept,
@@ -70,6 +120,7 @@ public class SupReportService : ISupReportService
     public async Task<SupPqlnFullReportDto> GetPqlnSupReportAsync(Guid currentUserId)
     {
         var docs = await _docService.GetAllAsync(null, null, null, currentUserId);
+        var dueInfos = await LoadDueInfosAsync(docs);
 
         var receivedDocs = new List<PqlnReceivedDocumentReportRow>();
         var unpaidOriginated = new List<SupDebtItemReportRow>();
@@ -101,6 +152,7 @@ public class SupReportService : ISupReportService
                             return BuildOriginatedRow(
                                 detail,
                                 item,
+                                dueInfos,
                                 srcCode,
                                 detail.CreatedByUserName ?? "—",
                                 WorkflowConstants.DeptPqln,
@@ -143,6 +195,7 @@ public class SupReportService : ISupReportService
                     var row = BuildOriginatedRow(
                         detail,
                         item,
+                        dueInfos,
                         WorkflowConstants.DeptPqln,
                         detail.PqlnReceiverName ?? "Chưa phân công PQLN",
                         WorkflowConstants.DeptPdv,
@@ -160,6 +213,7 @@ public class SupReportService : ISupReportService
 
         var orderedReceivedDocs = receivedDocs
             .OrderByDescending(x => x.UnpaidPkhQuantity > 0)
+            .ThenBy(x => x.Items.Where(i => !i.IsPaid).Select(DueSortKey).DefaultIfEmpty(PaidSortKey).Min())
             .ThenByDescending(x => x.IssueDate)
             .ThenBy(x => x.DocumentNumber)
             .ToList();
@@ -183,6 +237,7 @@ public class SupReportService : ISupReportService
     public async Task<SupPdvFullReportDto> GetPdvSupReportAsync(Guid currentUserId)
     {
         var docs = await _docService.GetAllAsync(null, null, null, currentUserId);
+        var dueInfos = await LoadDueInfosAsync(docs);
 
         var pdvDocs = docs.Where(d =>
             d.WorkflowType != WorkflowConstants.WorkflowPkhPqln &&
@@ -222,6 +277,7 @@ public class SupReportService : ISupReportService
                     return BuildOriginatedRow(
                         detail,
                         item,
+                        dueInfos,
                         srcCode,
                         detail.CreatedByUserName ?? "—",
                         targetDept,
@@ -236,6 +292,7 @@ public class SupReportService : ISupReportService
                 .Select(item => BuildOriginatedRow(
                     detail,
                     item,
+                    dueInfos,
                     WorkflowConstants.DeptPqln,
                     detail.PqlnReceiverName ?? "Chưa phân công PQLN",
                     WorkflowConstants.DeptPdv,
@@ -279,22 +336,24 @@ public class SupReportService : ISupReportService
                 pqlnUnpaidQty));
         }
 
+        var unpaidByDoc = allSalesRows.Concat(allPqlnRows).Where(x => !x.IsPaid).ToLookup(x => x.DocumentId);
         var orderedSummaries = summaryRows
             .OrderByDescending(x => (x.PkhUnpaidQuantity + x.PqlnUnpaidQuantity) > 0)
+            .ThenBy(x => unpaidByDoc[x.DocumentId].Select(DueSortKey).DefaultIfEmpty(PaidSortKey).Min())
             .ThenByDescending(x => x.IssueDate)
             .ThenBy(x => x.DocumentNumber)
             .ToList();
 
         var orderedSales = allSalesRows
             .OrderBy(x => x.IsPaid)
-            .ThenByDescending(x => x.IsSupplemented)
+            .ThenBy(DueSortKey)
             .ThenByDescending(x => x.IssueDate)
             .ThenBy(x => x.DocumentNumber)
             .ToList();
 
         var orderedPqln = allPqlnRows
             .OrderBy(x => x.IsPaid)
-            .ThenByDescending(x => x.IsSupplemented)
+            .ThenBy(DueSortKey)
             .ThenByDescending(x => x.IssueDate)
             .ThenBy(x => x.DocumentNumber)
             .ToList();
@@ -316,6 +375,12 @@ public class SupReportService : ISupReportService
             orderedPqln);
     }
 
+    // Quá hạn lâu nhất lên đầu; chưa có hạn xếp sau; đã bổ sung xếp cuối
+    private static (int Rank, DateOnly Due) DueSortKey(SupDebtItemReportRow x)
+        => (x.Due.SortRank, x.Due.SortRank < 3 ? x.Due.DueDate ?? DateOnly.MaxValue : DateOnly.MaxValue);
+
+    private static readonly (int Rank, DateOnly Due) PaidSortKey = (9, DateOnly.MaxValue);
+
     private static string ResolveTargetDept(DebtItemDto item, string workflowType)
     {
         if (workflowType == WorkflowConstants.WorkflowDirectPdv)
@@ -332,6 +397,7 @@ public class SupReportService : ISupReportService
     private static SupDebtItemReportRow BuildOriginatedRow(
         DebtDocumentDetailDto detail,
         DebtItemDto item,
+        Dictionary<Guid, DebtDueInfo> dueInfos,
         string sourceDept,
         string createdByName,
         string owedToDept,
@@ -362,7 +428,8 @@ public class SupReportService : ISupReportService
             item.SupplementedAt,
             isVerified,
             verifiedAt,
-            isPaid);
+            isPaid,
+            dueInfos.GetValueOrDefault(item.Id, UnknownDue));
     }
 
     private static SupOriginatedDebtReportDto BuildOriginatedReport(
@@ -371,7 +438,7 @@ public class SupReportService : ISupReportService
         List<SupDebtItemReportRow> paidItems)
     {
         var orderedUnpaid = unpaidItems
-            .OrderByDescending(x => x.IsSupplemented)
+            .OrderBy(DueSortKey)
             .ThenByDescending(x => x.IssueDate)
             .ThenBy(x => x.DocumentNumber)
             .ToList();
