@@ -8,26 +8,6 @@ namespace DebtManagement.BlazorApp.Models;
 
 public static class DocumentPrintSlipBuilder
 {
-    static readonly string[] StandardStepLabelsLegacy =
-    [
-        "Khởi tạo", "SUP duyệt", "PQLN xử lý", "PDV xử lý", "Hoàn tất"
-    ];
-
-    static readonly string[] StandardStepLabelsWithPkt =
-    [
-        "Khởi tạo", "SUP duyệt", "PQLN xử lý", "PDV xử lý", "Bàn giao PKT", "Hoàn tất"
-    ];
-
-    static readonly string[] DirectPdvStepLabels =
-    [
-        "Khởi tạo", "SUP duyệt", "PDV xử lý", "Hoàn tất"
-    ];
-
-    static readonly string[] PkhPqlnStepLabels =
-    [
-        "Khởi tạo", "SUP duyệt", "PQLN xử lý", "Hoàn tất"
-    ];
-
     public static string BuildSuggestedFileName(DebtDocumentDetailDto doc)
     {
         var raw = $"Phieu_{doc.DocumentNumber}";
@@ -42,9 +22,7 @@ public static class DocumentPrintSlipBuilder
         DebtDocumentDetailDto doc,
         string? viewerDeptCode,
         string? viewerRole,
-        string? printedByName,
-        Func<CirculationHistoryDto, string> formatActionLabel,
-        Func<CirculationHistoryDto, string> formatDeptFlow)
+        string? printedByName)
     {
         var originCode = string.IsNullOrWhiteSpace(doc.OriginDepartmentCode)
             ? DeptPkh
@@ -53,8 +31,6 @@ public static class DocumentPrintSlipBuilder
         var isPkhPqln = doc.WorkflowType == WorkflowPkhPqln;
         var canViewPktSteps = CanSeePktWorkflow(viewerDeptCode, viewerRole);
         var st = doc.Status ?? string.Empty;
-        var effectiveSt = EffectiveStatusForViewer(st, viewerDeptCode, viewerRole);
-        var isEffectiveCompleted = effectiveSt == "Completed";
         var displayDeptName = (!canViewPktSteps && IsPktTransitionStatus(st))
             ? "Phòng Dịch vụ khách hàng"
             : (doc.CurrentDepartmentName ?? "—");
@@ -70,14 +46,6 @@ public static class DocumentPrintSlipBuilder
         var totalItems = doc.DebtItems.Count;
         var completedItems = doc.DebtItems.Count(x => IsItemDone(x, doc.WorkflowType));
         var totalPct = totalItems == 0 ? 100 : (int)Math.Round(100.0 * completedItems / totalItems);
-
-        var stepLabels = GetStepLabels(doc.WorkflowType, canViewPktSteps);
-        var stepIdx = CurrentStepIndex(st, doc.WorkflowType, canViewPktSteps);
-
-        var orderedHistory = doc.CirculationHistory
-            .Where(h => canViewPktSteps || h.Action is not ("PdvTransferredToPkt" or "PktReceived" or "PktConfirmedReceive" or "PktRejectedReceive"))
-            .OrderByDescending(x => x.CreatedAt)
-            .ToList();
 
         var workflowFullText = isDirectPdv
             ? $"Chuyển thẳng PDV ({originCode} → PDV)"
@@ -102,7 +70,7 @@ public static class DocumentPrintSlipBuilder
         sb.AppendLine(@"
             @page {
                 size: A4 portrait;
-                margin: 11mm 13mm;
+                margin: 9mm 13mm;
             }
             * {
                 box-sizing: border-box;
@@ -206,72 +174,6 @@ public static class DocumentPrintSlipBuilder
                 break-inside: avoid;
                 page-break-inside: avoid;
             }
-            .stepper {
-                display: flex;
-                justify-content: space-between;
-                align-items: flex-start;
-                margin: 14px 0 12px 0;
-                padding: 10px 8px;
-                border: 1px solid #e5e7eb;
-                border-radius: 8px;
-                background: #f9fafb;
-                break-inside: avoid;
-                page-break-inside: avoid;
-            }
-            .step-item {
-                flex: 1;
-                text-align: center;
-                position: relative;
-            }
-            .step-item:not(:last-child)::after {
-                content: '';
-                position: absolute;
-                top: 12px;
-                left: 50%;
-                width: 100%;
-                height: 2px;
-                background: #d1d5db;
-                z-index: 0;
-            }
-            .step-item.done:not(:last-child)::after {
-                background: #0a7a42;
-            }
-            .step-circle {
-                position: relative;
-                z-index: 1;
-                width: 24px;
-                height: 24px;
-                border-radius: 50%;
-                margin: 0 auto 4px auto;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                font-size: 11px;
-                font-weight: 700;
-                background: #ffffff;
-                border: 2px solid #d1d5db;
-                color: #6b7280;
-            }
-            .step-item.done .step-circle {
-                background: #0a7a42;
-                border-color: #0a7a42;
-                color: #ffffff;
-            }
-            .step-item.current .step-circle {
-                background: #ffffff;
-                border-color: #0a7a42;
-                color: #0a7a42;
-            }
-            .step-label {
-                font-size: 10.5px;
-                color: #4b5563;
-                font-weight: 500;
-            }
-            .step-item.done .step-label,
-            .step-item.current .step-label {
-                color: #111827;
-                font-weight: 700;
-            }
             .section {
                 margin-top: 12px;
                 border: 1px solid #d1d5db;
@@ -300,7 +202,7 @@ public static class DocumentPrintSlipBuilder
             }
             .info-table td {
                 width: 50%;
-                padding: 6px 12px;
+                padding: 4px 12px;
                 border-bottom: 1px solid #eef2f0;
                 vertical-align: top;
                 font-size: 11.5px;
@@ -395,38 +297,38 @@ public static class DocumentPrintSlipBuilder
                 font-style: italic;
                 font-size: 11px;
             }
-            .signatures {
-                margin-top: 18px;
-                display: table;
+            .sign-table {
                 width: 100%;
+                margin-top: 12px;
+                border-collapse: collapse;
                 table-layout: fixed;
                 break-inside: avoid;
                 page-break-inside: avoid;
             }
-            .sig-col {
-                display: table-cell;
-                text-align: center;
+            .sign-table th,
+            .sign-table td {
+                border: 1px solid #111827;
+                padding: 4px 10px;
+                text-align: left;
                 vertical-align: top;
-                padding: 0 8px;
+                font-size: 11.5px;
+            }
+            .sign-table th {
+                background: #f3f6f4;
+                font-weight: 700;
             }
             .sig-title {
-                font-size: 11px;
                 font-weight: 700;
-                color: #111827;
             }
             .sig-sub {
-                font-size: 9.5px;
-                color: #6b7280;
+                font-weight: 700;
                 font-style: italic;
-                margin-top: 2px;
             }
             .sig-space {
-                height: 56px;
+                height: 48px;
             }
-            .sig-name {
-                font-size: 11px;
-                font-weight: 600;
-                color: #111827;
+            .sig-line {
+                min-height: 17px;
             }
             .slip-footer {
                 margin-top: 14px;
@@ -493,25 +395,7 @@ public static class DocumentPrintSlipBuilder
             sb.AppendLine("</div>");
         }
 
-        // 4. Tiến trình xử lý (Stepper)
-        sb.AppendLine("<div class=\"stepper\">");
-        for (var i = 0; i < stepLabels.Length; i++)
-        {
-            var sNumber = i + 1;
-            var css = sNumber < stepIdx
-                ? "done"
-                : (sNumber == stepIdx ? (isEffectiveCompleted ? "done" : "current") : string.Empty);
-            var marker = (sNumber < stepIdx || (sNumber == stepLabels.Length && isEffectiveCompleted))
-                ? "&#10003;"
-                : sNumber.ToString();
-            sb.AppendLine($"  <div class=\"step-item {css}\">");
-            sb.AppendLine($"    <div class=\"step-circle\">{marker}</div>");
-            sb.AppendLine($"    <div class=\"step-label\">{Enc(stepLabels[i])}</div>");
-            sb.AppendLine("  </div>");
-        }
-        sb.AppendLine("</div>");
-
-        // 5. Thông tin chung hồ sơ
+        // 4. Thông tin chung hồ sơ
         sb.AppendLine("<div class=\"section\">");
         sb.AppendLine("  <div class=\"section-head\"><span>Thông tin chung hồ sơ</span></div>");
         sb.AppendLine("  <table class=\"info-table\">");
@@ -560,7 +444,7 @@ public static class DocumentPrintSlipBuilder
         sb.AppendLine("  </table>");
         sb.AppendLine("</div>");
 
-        // 6. Chứng từ nợ
+        // 5. Chứng từ nợ
         var debtSummaryText = doc.DebtItems.Count == 0 && doc.HiddenDebtItemsCount == 0
             ? "Không có"
             : (doc.DebtItems.Count == 0
@@ -583,76 +467,10 @@ public static class DocumentPrintSlipBuilder
         }
         sb.AppendLine("</div>");
 
-        // 7. Luồng theo dõi (Lịch sử xử lý)
-        sb.AppendLine("<div class=\"section\">");
-        sb.AppendLine("  <div class=\"section-head\"><span>Luồng theo dõi (Lịch sử xử lý)</span><span class=\"section-head-sub\">Mới nhất ở trên</span></div>");
-        if (orderedHistory.Count == 0)
-        {
-            sb.AppendLine("  <div class=\"empty-row\">Chưa có lịch sử xử lý.</div>");
-        }
-        else
-        {
-            sb.AppendLine("  <table class=\"data-table\">");
-            sb.AppendLine("    <thead>");
-            sb.AppendLine("      <tr>");
-            sb.AppendLine("        <th class=\"text-center\" style=\"width: 34px;\">STT</th>");
-            sb.AppendLine("        <th style=\"width: 112px;\">Thời gian</th>");
-            sb.AppendLine("        <th style=\"width: 138px;\">Bước xử lý</th>");
-            sb.AppendLine("        <th>Nội dung / Ghi chú</th>");
-            sb.AppendLine("        <th style=\"width: 155px;\">Người thực hiện · Phòng</th>");
-            sb.AppendLine("      </tr>");
-            sb.AppendLine("    </thead>");
-            sb.AppendLine("    <tbody>");
-            for (var i = 0; i < orderedHistory.Count; i++)
-            {
-                var h = orderedHistory[i];
-                var actionText = formatActionLabel(h);
-                var deptFlow = formatDeptFlow(h);
-                var displayNote = h.Notes;
-                if (!canViewPktSteps && !string.IsNullOrWhiteSpace(displayNote))
-                {
-                    displayNote = displayNote
-                        .Replace("— Chờ cán bộ PDV chuyển toàn bộ hồ sơ sang PKT", "— Hồ sơ Hoàn tất")
-                        .Replace("— Chờ chuyển toàn bộ hồ sơ sang PKT", "— Hồ sơ Hoàn tất");
-                }
+        // 6. Khung ký giao nhận: 4 vùng ký theo mẫu biên bản bàn giao
+        AppendSignatureTable(sb, doc, originCode);
 
-                sb.AppendLine("      <tr>");
-                sb.AppendLine($"        <td class=\"text-center muted\">{i + 1}</td>");
-                sb.AppendLine($"        <td class=\"mono\">{Enc(FormatFullVnTime(h.CreatedAt))}</td>");
-                sb.AppendLine($"        <td><b>{Enc(actionText)}</b></td>");
-                sb.AppendLine($"        <td>{Enc(string.IsNullOrWhiteSpace(displayNote) ? "—" : displayNote)}</td>");
-                sb.AppendLine("        <td>");
-                sb.AppendLine($"          <div><b>{Enc(h.PerformedByUserName ?? "—")}</b></div>");
-                if (!string.IsNullOrWhiteSpace(deptFlow))
-                {
-                    sb.AppendLine($"          <div class=\"muted\" style=\"font-size: 10px;\">{Enc(deptFlow)}</div>");
-                }
-                sb.AppendLine("        </td>");
-                sb.AppendLine("      </tr>");
-            }
-            sb.AppendLine("    </tbody>");
-            sb.AppendLine("  </table>");
-        }
-        sb.AppendLine("</div>");
-
-        // 8. Khung chữ ký xác nhận
-        var signatures = BuildSignatureColumns(doc, originCode, isDirectPdv, isPkhPqln, canViewPktSteps);
-        sb.AppendLine("<div class=\"signatures\">");
-        foreach (var sig in signatures)
-        {
-            sb.AppendLine("  <div class=\"sig-col\">");
-            sb.AppendLine($"    <div class=\"sig-title\">{Enc(sig.Title)}</div>");
-            sb.AppendLine("    <div class=\"sig-sub\">(Ký, ghi rõ họ tên)</div>");
-            sb.AppendLine("    <div class=\"sig-space\"></div>");
-            if (!string.IsNullOrWhiteSpace(sig.PersonName))
-            {
-                sb.AppendLine($"    <div class=\"sig-name\">{Enc(sig.PersonName)}</div>");
-            }
-            sb.AppendLine("  </div>");
-        }
-        sb.AppendLine("</div>");
-
-        // 9. Chân phiếu
+        // 7. Chân phiếu
         sb.AppendLine("<div class=\"slip-footer\">");
         sb.AppendLine($"  <span>Mã hồ sơ: {Enc(doc.DocumentNumber)}</span>");
         sb.AppendLine($"  <span>Xuất từ hệ thống Debt Management · {Enc(printedAt)}</span>");
@@ -687,7 +505,7 @@ public static class DocumentPrintSlipBuilder
         sb.AppendLine("        <th class=\"text-center\" style=\"width: 48px;\">SL</th>");
         sb.AppendLine("        <th class=\"text-center\" style=\"width: 78px;\">Nợ phòng</th>");
         sb.AppendLine("        <th class=\"text-center\" style=\"width: 96px;\">Trạng thái</th>");
-        sb.AppendLine("        <th style=\"width: 190px;\">Mốc thời gian</th>");
+        sb.AppendLine("        <th style=\"width: 270px;\">Mốc thời gian</th>");
         sb.AppendLine("      </tr>");
         sb.AppendLine("    </thead>");
         sb.AppendLine("    <tbody>");
@@ -761,91 +579,86 @@ public static class DocumentPrintSlipBuilder
         sb.AppendLine("  </table>");
     }
 
-    static List<(string Title, string? PersonName)> BuildSignatureColumns(
-        DebtDocumentDetailDto doc,
-        string originCode,
-        bool isDirectPdv,
-        bool isPkhPqln,
-        bool canViewPktSteps)
+    static void AppendSignatureTable(StringBuilder sb, DebtDocumentDetailDto doc, string originCode)
     {
-        if (isDirectPdv)
-        {
-            return
-            [
-                ($"Cán bộ khởi tạo ({originCode})", doc.CreatedByUserName),
-                ($"SUP {originCode} phê duyệt", doc.SupPkhApproverName),
-                ("Cán bộ PDV xử lý", doc.PdvReceiverName)
-            ];
-        }
+        var originName = string.IsNullOrWhiteSpace(doc.OriginDepartmentName)
+            ? GetDepartmentDisplayName(originCode)
+            : doc.OriginDepartmentName;
 
-        if (isPkhPqln)
+        // Chỉ lãnh đạo phòng khách hàng ký duyệt; bên nhận là cán bộ tác nghiệp của các phòng có trong luồng.
+        var receivers = new List<(string Title, string? Name)>();
+        if (doc.WorkflowType != WorkflowDirectPdv)
+            receivers.Add(("Cán bộ PQLN:", doc.PqlnReceiverName));
+        if (doc.WorkflowType != WorkflowPkhPqln)
+            receivers.Add(("Cán bộ PDVKH:", doc.PdvReceiverName));
+        var receiverDepts = doc.WorkflowType switch
         {
-            return
-            [
-                ($"Cán bộ khởi tạo ({originCode})", doc.CreatedByUserName),
-                ($"SUP {originCode} phê duyệt", doc.SupPkhApproverName),
-                ("Cán bộ PQLN xử lý", doc.PqlnReceiverName)
-            ];
-        }
-
-        var cols = new List<(string Title, string? PersonName)>
-        {
-            ($"Cán bộ khởi tạo ({originCode})", doc.CreatedByUserName),
-            ("Cán bộ PQLN xử lý", doc.PqlnReceiverName),
-            ("Cán bộ PDV xử lý", doc.PdvReceiverName)
+            WorkflowDirectPdv => "Phòng Dịch vụ Khách hàng",
+            WorkflowPkhPqln => "Phòng Quản lý nợ",
+            _ => "Phòng Quản lý nợ/ Phòng Dịch vụ Khách hàng"
         };
-        if (canViewPktSteps)
-        {
-            cols.Add(("Cán bộ PKT tiếp nhận", doc.PktReceiverName));
-        }
-        return cols;
+
+        sb.AppendLine("<table class=\"sign-table\">");
+        sb.AppendLine($"  <tr><th colspan=\"2\">BÊN GIAO: {Enc(originName)}</th></tr>");
+        sb.AppendLine("  <tr>");
+        AppendSignatureCell(sb, "Cán bộ KH:", [Bold(doc.CreatedByUserName)]);
+        AppendSignatureCell(sb, "Lãnh đạo Phòng KH:", SalesApprovalLines(doc));
+        sb.AppendLine("  </tr>");
+        sb.AppendLine($"  <tr><th colspan=\"2\">BÊN NHẬN: {receiverDepts}</th></tr>");
+        sb.AppendLine("  <tr>");
+        foreach (var (title, name) in receivers)
+            AppendSignatureCell(sb, title, [Bold(name)], colSpan: 2 / receivers.Count);
+        sb.AppendLine("  </tr>");
+        sb.AppendLine("</table>");
     }
 
-    static string[] GetStepLabels(string workflowType, bool canViewPkt) => workflowType switch
+    /// <summary>Tên và thời gian lãnh đạo phòng khách hàng duyệt, lấy từ lần bấm duyệt gần nhất trên hệ thống.</summary>
+    static List<string> SalesApprovalLines(DebtDocumentDetailDto doc)
     {
-        WorkflowDirectPdv => DirectPdvStepLabels,
-        WorkflowPkhPqln => PkhPqlnStepLabels,
-        _ => canViewPkt ? StandardStepLabelsWithPkt : StandardStepLabelsLegacy
-    };
+        // Hồ sơ bị trả về phải duyệt lại: không in lần duyệt cũ như thể vẫn còn hiệu lực.
+        if (doc.Status is "PkhPendingSup" or "ReturnedToPkh")
+            return ["Thời gian duyệt: <b>Chưa duyệt</b>"];
 
-    static int CurrentStepIndex(string status, string workflowType, bool canViewPkt) => workflowType switch
-    {
-        WorkflowDirectPdv => status switch
+        var approvedAt = doc.SupPkhApprovedAt;
+        var approver = doc.SupPkhApproverName;
+        if (!approvedAt.HasValue)
         {
-            "PkhPendingSup" or "ReturnedToPkh" => 1,
-            "PdvPendingReceive" => 2,
-            "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved" => 3,
-            "Completed" => 4,
-            _ => 1
-        },
-        WorkflowPkhPqln => status switch
-        {
-            "PkhPendingSup" or "ReturnedToPkh" => 1,
-            "PqlnPendingReceive" => 2,
-            "PqlnReceived" or "PqlnPendingSup" or "ReturnedToPqln" or "PqlnApproved" => 3,
-            "Completed" => 4,
-            _ => 1
-        },
-        _ when !canViewPkt => EffectiveStatusForViewer(status, DeptPkh, null) switch
-        {
-            "PkhPendingSup" or "ReturnedToPkh" => 1,
-            "PqlnPendingReceive" => 2,
-            "PqlnReceived" or "PqlnPendingSup" or "ReturnedToPqln" => 3,
-            "PdvPendingReceive" or "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved" => 4,
-            "Completed" => 5,
-            _ => 1
-        },
-        _ => status switch
-        {
-            "PkhPendingSup" or "ReturnedToPkh" => 1,
-            "PqlnPendingReceive" => 2,
-            "PqlnReceived" or "PqlnPendingSup" or "ReturnedToPqln" => 3,
-            "PdvPendingReceive" or "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved" => 4,
-            "PdvPendingTransferPkt" or "PktPendingReceive" or "PktReceived" or "PktRejected" => 5,
-            "Completed" => 6,
-            _ => 1
+            var log = doc.CirculationHistory
+                .Where(h => h.Action == "PkhSupApproved")
+                .MaxBy(h => h.CreatedAt);
+            approvedAt = log?.CreatedAt;
+            approver ??= log?.PerformedByUserName;
         }
-    };
+
+        return
+        [
+            Bold(approver),
+            approvedAt.HasValue
+                ? $"Thời gian duyệt: <b>{FormatSignTime(approvedAt.Value)}</b>"
+                : "Thời gian duyệt: <b>Hệ thống không ghi nhận</b>"
+        ];
+    }
+
+    /// <summary>Các dòng <paramref name="htmlLines"/> đã được mã hóa HTML.</summary>
+    static void AppendSignatureCell(StringBuilder sb, string title, List<string> htmlLines, int colSpan = 1)
+    {
+        sb.AppendLine($"    <td colspan=\"{colSpan}\">");
+        sb.AppendLine($"      <div class=\"sig-title\">{Enc(title)}</div>");
+        sb.AppendLine("      <div class=\"sig-sub\">Ký, ghi rõ họ tên</div>");
+        sb.AppendLine("      <div class=\"sig-space\"></div>");
+        foreach (var line in htmlLines)
+            sb.AppendLine($"      <div class=\"sig-line\">{line}</div>");
+        sb.AppendLine("    </td>");
+    }
+
+    static string Bold(string? value)
+        => string.IsNullOrWhiteSpace(value) ? string.Empty : $"<b>{Enc(value)}</b>";
+
+    static string FormatSignTime(DateTime utc)
+    {
+        var vn = (utc.Kind == DateTimeKind.Local ? utc.ToUniversalTime() : utc).AddHours(7);
+        return vn.ToString("HH'h'mm' phút, ngày 'dd'/'MM'/'yyyy");
+    }
 
     static string GetItemTargetCode(DebtItemDto x, string workflowType)
     {

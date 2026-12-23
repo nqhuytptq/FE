@@ -1428,9 +1428,7 @@
                 selected,
                 Dept,
                 ViewerRole,
-                Session.CurrentUser?.Name,
-                FormatHistoryActionLabel,
-                FormatHistoryDeptFlow);
+                Session.CurrentUser?.Name);
 
             var title = DebtManagement.BlazorApp.Models.DocumentPrintSlipBuilder.BuildSuggestedFileName(selected);
             await JS.InvokeVoidAsync("vcbPrintSlip", html, title);
