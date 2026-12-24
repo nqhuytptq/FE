@@ -330,6 +330,10 @@ else
     SupPqlnFullReportDto? pqlnReport;
     SupPdvFullReportDto? pdvReport;
 
+    // Theo phòng của người xem: khối bán hàng và PQLN không thấy các bước PDV → PKT
+    string DocStatusText(string status, string workflowType)
+        => StatusLabel(status, Session.CurrentUser?.DepartmentCode, Session.CurrentUser?.Role, workflowType);
+
     bool CanPreviewAllDepts => IsGlobalViewer(Session.CurrentUser?.Role, Session.CurrentUser?.DepartmentCode);
 
     string ActiveReportDept => CanPreviewAllDepts
@@ -951,7 +955,7 @@ else
                                         }
                                     </div>
                                     <div class="text-muted mt-1" style="font-size: 11.5px;">
-                                        HS: @StatusLabel(g.DocumentStatus)
+                                        HS: @DocStatusText(g.DocumentStatus, g.WorkflowType)
                                     </div>
                                 </td>
 
@@ -1072,7 +1076,7 @@ else
 
                                 <td>
                                     <div class="fw-semibold" style="font-size: 13.5px;"><i class="fa-solid fa-file-lines me-1"></i> @r.ItemName</div>
-                                    <div class="text-muted" style="font-size: 11.5px;">Trạng thái HS: @StatusLabel(r.DocumentStatus)</div>
+                                    <div class="text-muted" style="font-size: 11.5px;">Trạng thái HS: @DocStatusText(r.DocumentStatus, r.WorkflowType)</div>
                                 </td>
 
                                 <td>
@@ -1370,7 +1374,7 @@ else
                                                 }
                                             </div>
                                             <div class="text-muted mt-1" style="font-size: 11.5px;">
-                                                Phát sinh: @FormatDate(d.IssueDate) · @StatusLabel(d.DocumentStatus)
+                                                Phát sinh: @FormatDate(d.IssueDate) · @DocStatusText(d.DocumentStatus, d.WorkflowType)
                                             </div>
                                         </td>
 
@@ -1728,8 +1732,8 @@ else
                                     </td>
 
                                     <td style="font-size: 12.5px;">
-                                        <span class="vcb-status-pill @StatusPillClass(d.DocumentStatus)">
-                                            <span class="dot"></span>@StatusLabel(d.DocumentStatus)
+                                        <span class="vcb-status-pill @StatusPillClass(d.DocumentStatus, Session.CurrentUser?.DepartmentCode, Session.CurrentUser?.Role)">
+                                            <span class="dot"></span>@DocStatusText(d.DocumentStatus, d.WorkflowType)
                                         </span>
                                         <div class="text-muted mt-1">
                                             Phát sinh: @FormatDate(d.IssueDate)
@@ -1983,7 +1987,7 @@ else
                     CustomerCif = it.CustomerCif,
                     WorkflowType = it.WorkflowType,
                     IssueDate = it.IssueDate,
-                    DocumentStatus = StatusLabel(it.DocumentStatus),
+                    DocumentStatus = DocStatusText(it.DocumentStatus, it.WorkflowType),
                     CreatorName = it.CreatedByName,
                     SourceDept = it.SourceDepartmentCode,
                     ReceiverHandler = it.OwedToHandlerName,
@@ -2060,7 +2064,7 @@ else
                     CustomerCif = d.CustomerCif,
                     WorkflowType = d.WorkflowType,
                     IssueDate = d.IssueDate,
-                    DocumentStatus = StatusLabel(d.DocumentStatus),
+                    DocumentStatus = DocStatusText(d.DocumentStatus, d.WorkflowType),
                     CreatorName = d.PkhCreatorName,
                     SourceDept = d.Items.FirstOrDefault()?.SourceDepartmentCode ?? DeptPkh,
                     ReceiverHandler = d.PqlnReceiverName,
@@ -2085,7 +2089,7 @@ else
                     CustomerCif = d.CustomerCif,
                     WorkflowType = d.WorkflowType,
                     IssueDate = d.IssueDate,
-                    DocumentStatus = StatusLabel(d.DocumentStatus),
+                    DocumentStatus = DocStatusText(d.DocumentStatus, d.WorkflowType),
                     CreatorName = it.CreatedByName,
                     SourceDept = it.SourceDepartmentCode,
                     ReceiverHandler = d.PqlnReceiverName,
@@ -2174,7 +2178,7 @@ else
                     CustomerCif = it.CustomerCif,
                     WorkflowType = it.WorkflowType,
                     IssueDate = it.IssueDate,
-                    DocumentStatus = StatusLabel(it.DocumentStatus),
+                    DocumentStatus = DocStatusText(it.DocumentStatus, it.WorkflowType),
                     CreatorName = it.CreatedByName,
                     SourceDept = it.SourceDepartmentCode,
                     ReceiverHandler = it.OwedToHandlerName,
@@ -2441,7 +2445,7 @@ else
             r.Cells.Add(XlsxSheet.Text(4, d.CustomerCif, forcedStyle));
             r.Cells.Add(XlsxSheet.Text(5, WorkflowBadgeText(d.WorkflowType), textStyle));
             r.Cells.Add(XlsxSheet.Date(6, d.IssueDate, DateStyleFor(centerStyle), centerStyle, "—"));
-            r.Cells.Add(XlsxSheet.Text(7, StatusLabel(d.DocumentStatus), textStyle));
+            r.Cells.Add(XlsxSheet.Text(7, DocStatusText(d.DocumentStatus, d.WorkflowType), textStyle));
             r.Cells.Add(XlsxSheet.Text(8, d.PkhCreatorName, textStyle));
             r.Cells.Add(XlsxSheet.Text(9, d.PqlnHandlerName, textStyle));
             r.Cells.Add(XlsxSheet.Text(10, GetPdvReceiver(d.PdvReceiverName), textStyle));

@@ -246,6 +246,10 @@ public class SupReportService : ISupReportService
                 WorkflowConstants.StatusNames.PdvReceived or
                 WorkflowConstants.StatusNames.PdvEntryPosted or
                 WorkflowConstants.StatusNames.PdvEntryApproved or
+                WorkflowConstants.StatusNames.PdvPendingTransferPkt or
+                WorkflowConstants.StatusNames.PktPendingReceive or
+                WorkflowConstants.StatusNames.PktReceived or
+                WorkflowConstants.StatusNames.PktRejected or
                 WorkflowConstants.StatusNames.Completed).ToList();
 
         var summaryRows = new List<PdvDocumentSummaryRow>();

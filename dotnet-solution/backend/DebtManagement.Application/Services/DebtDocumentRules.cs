@@ -217,6 +217,32 @@ internal static class DebtDocumentRules
         }
     }
 
+    /// <summary>
+    /// Luồng có bước cuối do PDV thực hiện khi đủ chứng từ: luồng tiêu chuẩn phải chuyển PKT,
+    /// luồng PKH → PDV thì PDV chọn lưu hồ sơ tại phòng hoặc chuyển PKT.
+    /// </summary>
+    public static bool HasPdvFinalStep(string? workflowType)
+        => NormalizeWorkflowType(workflowType) is WorkflowStandard or WorkflowDirectPdv;
+
+    /// <summary>
+    /// Thời điểm PDV chọn "Lưu tại PDV" (luồng PKH → PDV); null nếu chưa chọn, đã chuyển PKT,
+    /// hoặc hồ sơ cũ tự hoàn tất trước khi có bước chọn nơi lưu.
+    /// </summary>
+    public static DateTime? GetStoredAtPdvUtc(DebtDocument d)
+    {
+        if (d.Status != DocumentStatus.Completed || d.PktConfirmedAt.HasValue || !HadStorageChoice(d))
+            return null;
+
+        return d.History
+            .Where(h => h.Action == CirculationAction.Completed && h.StatusAfter == DocumentStatus.Completed)
+            .Select(h => (DateTime?)h.CreatedAt)
+            .Max() ?? d.CompletedAt;
+    }
+
+    /// <summary>Hồ sơ đã từng tới bước chờ PDV chọn nơi lưu / chuyển PKT.</summary>
+    public static bool HadStorageChoice(DebtDocument d)
+        => d.History.Any(h => h.StatusAfter == DocumentStatus.PdvPendingTransferPkt);
+
     public static bool CanView(AppUser user, Department? dept, DebtDocument d)
     {
         if (WorkflowConstants.IsGlobalViewer(user.Role, dept?.Code)) return true;
@@ -254,6 +280,10 @@ internal static class DebtDocumentRules
                         or DocumentStatus.PdvReceived
                         or DocumentStatus.PdvEntryPosted
                         or DocumentStatus.PdvEntryApproved
+                        or DocumentStatus.PdvPendingTransferPkt
+                        or DocumentStatus.PktPendingReceive
+                        or DocumentStatus.PktReceived
+                        or DocumentStatus.PktRejected
                         or DocumentStatus.Completed;
             }
 

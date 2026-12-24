@@ -184,7 +184,7 @@ public class KpiCalculationService(
                     XlsxCell.Text(pkhCreator ?? "-"),
                     XlsxCell.Date(v.IssueDate),
                     XlsxCell.Date(v.SlaDueDate),
-                    XlsxCell.Date(v.ActualCompletedDate, v.DebtItemId == null ? "Chưa bàn giao" : "Chưa xong"),
+                    XlsxCell.Date(v.ActualCompletedDate, v.DebtItemId == null ? (v.ItemName == WorkflowConstants.KpiLateStorageChoice ? "Chưa chọn" : "Chưa bàn giao") : "Chưa xong"),
                     XlsxCell.Int(v.PkhDays),
                     v.WorkflowType == WorkflowConstants.WorkflowDirectPdv ? XlsxCell.Text("-") : XlsxCell.Int(v.PqlnDays),
                     XlsxCell.Int(v.PdvDays),
@@ -283,7 +283,7 @@ public class KpiCalculationService(
     private static (string CleanItemName, string? OwedToDept) ParseViolationItemLabel(KpiViolationItemDto v)
     {
         if (v.DebtItemId == null)
-            return (v.ItemName, "PKT");
+            return (v.ItemName, v.ItemName == WorkflowConstants.KpiLateStorageChoice ? null : "PKT");
 
         const string marker = " (Nợ ";
         var idx = v.ItemName.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
@@ -563,6 +563,9 @@ public class KpiCalculationService(
             var awaitingPqln = isStandard && pqlnDeptId.HasValue
                 && GetSalesItemsAwaitingPqln(doc.DebtItems, wf, pqlnDeptId.Value).Count > 0;
             var pktStageStart = isStandard && !awaitingPqln ? ResolveStageStart(t0Date, doc.DebtItems, includePqlnVerification: true) : null;
+            // Luồng PKH -> PDV: từ lần PKH bổ sung cuối, PDV có cùng thời hạn để chuyển PKT hoặc chọn lưu tại PDV.
+            if (wf == WorkflowConstants.WorkflowDirectPdv)
+                pktStageStart = ResolveStageStart(t0Date, doc.DebtItems);
             if (pktStageStart.HasValue)
             {
                 var pktViolation = EvaluatePdvToPktTransfer(
@@ -686,7 +689,12 @@ public class KpiCalculationService(
         IReadOnlyDictionary<DateOnly, bool> holidayMap,
         Dictionary<(Guid, Guid?), (string? OverrideDept, bool IsExcluded, string? AdminNote)> preservedOverrides)
     {
-        if (NormalizeWorkflowType(doc.WorkflowType) != WorkflowConstants.WorkflowStandard)
+        if (!HasPdvFinalStep(doc.WorkflowType))
+            return null;
+
+        var isDirectPdv = NormalizeWorkflowType(doc.WorkflowType) == WorkflowConstants.WorkflowDirectPdv;
+        // Hồ sơ PKH -> PDV tự hoàn tất trước khi có bước chọn nơi lưu: không tính.
+        if (isDirectPdv && doc.Status == DocumentStatus.Completed && !HadStorageChoice(doc))
             return null;
 
         var slaDueDate = calendar.AddWorkingDays(t0Date, cfg.SlaPdvToPktDays, holidayMap);
@@ -698,6 +706,11 @@ public class KpiCalculationService(
         var actualCompletedDate = isHandoverDone && doc.PktTransferredAt.HasValue
             ? ToVnDate(doc.PktTransferredAt.Value)
             : (DateOnly?)null;
+
+        // Lưu tại PDV: tính trễ tới ngày chọn rồi dừng (kể cả khi chọn sau lần PKT từ chối).
+        var storedAt = isDirectPdv ? GetStoredAtPdvUtc(doc) : null;
+        if (storedAt.HasValue)
+            actualCompletedDate = ToVnDate(storedAt.Value);
 
         if (actualCompletedDate.HasValue && actualCompletedDate.Value <= slaDueDate)
             return null;
@@ -731,7 +744,9 @@ public class KpiCalculationService(
             DebtItemId = null,
             DocumentNumber = doc.DocumentNumber,
             CustomerName = doc.CustomerName,
-            ItemName = "Chậm bàn giao hồ sơ sang PKT",
+            ItemName = isDirectPdv && (storedAt.HasValue || !doc.PktTransferredAt.HasValue)
+                ? WorkflowConstants.KpiLateStorageChoice
+                : "Chậm bàn giao hồ sơ sang PKT",
             WorkflowType = doc.WorkflowType,
             IssueDate = t0Date,
             SlaDueDate = slaDueDate,

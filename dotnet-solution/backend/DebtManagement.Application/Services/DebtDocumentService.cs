@@ -351,7 +351,7 @@ public class DebtDocumentService(
                         + string.Join(", ", blocking.Select(x => x.ItemName)));
                 foreach (var borrowed in pqlnItems)
                 {
-                    Track("Gỡ chứng từ mượn", $"{borrowed.ItemName} (SL: {borrowed.Quantity} - Nợ PDV)", null);
+                    Track($"Gỡ nợ PDV theo chứng từ {GetOriginDepartmentCode(d)}", $"{borrowed.ItemName} (SL: {borrowed.Quantity} - Nợ PDV)", null);
                     d.DebtItems.Remove(borrowed);
                 }
             }
@@ -452,7 +452,7 @@ public class DebtDocumentService(
                     CopyToBorrowed(original, borrowed);
                     continue;
                 }
-                Track("Gỡ chứng từ mượn", $"{borrowed.ItemName} (SL: {borrowed.Quantity} - Nợ PDV)", null);
+                Track($"Gỡ nợ PDV theo chứng từ {GetOriginDepartmentCode(d)}", $"{borrowed.ItemName} (SL: {borrowed.Quantity} - Nợ PDV)", null);
                 d.DebtItems.Remove(borrowed);
                 lockedItems.Remove(borrowed);
             }
@@ -541,6 +541,7 @@ public class DebtDocumentService(
     public Task ReassignReceiverAsync(Guid id, Guid newReceiverId, string targetDepartmentCode, string? reason, Guid u)
         => Tx(id, () => workflow.ReassignReceiverAsync(id, newReceiverId, targetDepartmentCode, reason, u));
     public Task PdvTransferToPktAsync(Guid id, string? n, Guid u) => Tx(id, () => workflow.PdvTransferToPktAsync(id, n, u));
+    public Task PdvStoreAtPdvAsync(Guid id, string? n, Guid u) => Tx(id, () => workflow.PdvStoreAtPdvAsync(id, n, u));
     public Task PktTakeOwnershipAsync(Guid id, Guid u) => Tx(id, () => workflow.PktTakeOwnershipAsync(id, u));
     public Task PktConfirmReceiveAsync(Guid id, string? n, Guid u) => Tx(id, () => workflow.PktConfirmReceiveAsync(id, n, u));
     public Task PktRejectReceiveAsync(Guid id, string reason, Guid u) => Tx(id, () => workflow.PktRejectReceiveAsync(id, reason, u));

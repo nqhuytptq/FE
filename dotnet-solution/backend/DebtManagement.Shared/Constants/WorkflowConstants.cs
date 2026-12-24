@@ -7,6 +7,9 @@ public static class WorkflowConstants
     public const string WorkflowDirectPdv = "pkh_pdv";
     public const string WorkflowPkhPqln = "pkh_pqln";
 
+    // Tên lỗi KPI của PDV ở luồng PKH → PDV khi quá hạn mà chưa chọn lưu tại PDV / chuyển PKT
+    public const string KpiLateStorageChoice = "Chậm xác nhận / chọn nơi lưu hồ sơ";
+
     // Đối tượng khách hàng
     public const string CustomerCompany = "company";
     public const string CustomerIndividual = "individual";

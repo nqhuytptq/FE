@@ -47,8 +47,8 @@ public static class DocumentListExporter
 
         return new Row(
             d,
-            (!canSeePkt && IsPktTransitionStatus(d.Status) ? DeptPdv : d.CurrentDepartmentCode) ?? "—",
-            StatusLabel(d.Status, ctx.ViewerDept, ctx.ViewerRole),
+            (!canSeePkt && (IsPktTransitionStatus(d.Status) || d.CurrentDepartmentCode == DeptPkt) ? DeptPdv : d.CurrentDepartmentCode) ?? "—",
+            DocumentStatusLabel(d.Status, d.WorkflowType, d.PktConfirmedAt, ctx.ViewerDept, ctx.ViewerRole),
             CurrentHandlerText(d, ctx.ViewerDept, ctx.ViewerRole) ?? "—",
             GetMyActionLabel(d, ctx.ViewerId, ctx.ViewerDept, ctx.ViewerRole),
             items,

@@ -31,10 +31,10 @@ public static class DocumentPrintSlipBuilder
         var isPkhPqln = doc.WorkflowType == WorkflowPkhPqln;
         var canViewPktSteps = CanSeePktWorkflow(viewerDeptCode, viewerRole);
         var st = doc.Status ?? string.Empty;
-        var displayDeptName = (!canViewPktSteps && IsPktTransitionStatus(st))
+        var displayDeptName = (!canViewPktSteps && (IsPktTransitionStatus(st) || doc.CurrentDepartmentCode == DeptPkt))
             ? "Phòng Dịch vụ khách hàng"
             : (doc.CurrentDepartmentName ?? "—");
-        var statusText = StatusLabel(st, viewerDeptCode, viewerRole);
+        var statusText = DocumentStatusLabel(st, doc.WorkflowType, doc.PktConfirmedAt, viewerDeptCode, viewerRole);
 
         var pkhItems = doc.DebtItems
             .Where(x => IsSalesDept(x.SourceDepartmentCode ?? originCode))
@@ -421,7 +421,7 @@ public static class DocumentPrintSlipBuilder
         {
             handlerCells.Add($"<span class=\"info-lbl\">PDV xử lý:</span> <b>{Enc(doc.PdvReceiverName ?? "Chưa nhận")}</b>");
         }
-        if (canViewPktSteps && !isDirectPdv && !isPkhPqln
+        if (canViewPktSteps && !isPkhPqln
             && (st is "PktPendingReceive" or "PktReceived" or "PktRejected" || doc.PktReceiverId != null))
         {
             handlerCells.Add($"<span class=\"info-lbl\">PKT xử lý:</span> <b>{Enc(doc.PktReceiverName ?? "Chưa nhận")}</b>");

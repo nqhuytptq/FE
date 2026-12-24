@@ -505,7 +505,7 @@ else
 
             if (!string.IsNullOrEmpty(filterDept))
             {
-                var effDept = (!CanSeePkt && IsPktTransitionStatus(d.Status)) ? DeptPdv : d.CurrentDepartmentCode;
+                var effDept = (!CanSeePkt && (IsPktTransitionStatus(d.Status) || d.CurrentDepartmentCode == DeptPkt)) ? DeptPdv : d.CurrentDepartmentCode;
                 if (effDept != filterDept) return false;
             }
 
@@ -652,7 +652,7 @@ else
 
     RenderFragment<List<DebtDocumentDto>> RenderDocumentTable => docList =>
     @<div class="table-responsive">
-        <table class="table vcb-table mb-0">
+        <table class="table vcb-table vcb-doc-table mb-0">
             <thead>
                 <tr>
                     <th>HỒ SƠ / KHÁCH HÀNG</th>
@@ -671,8 +671,7 @@ else
                     var isWaitingClaim = IsWaitingClaimForMe(d);
                     var effStatus = EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole);
                     var isReturned = effStatus is "ReturnedToPkh" or "ReturnedToPqln" or "PktRejected";
-                    var effDeptCode = (!CanSeePkt && IsPktTransitionStatus(d.Status)) ? DeptPdv : d.CurrentDepartmentCode;
-                    var pct = d.TotalDebtItems == 0 ? 100 : (int)Math.Round(100.0 * d.SupplementedDebtItems / d.TotalDebtItems);
+                    var effDeptCode = (!CanSeePkt && (IsPktTransitionStatus(d.Status) || d.CurrentDepartmentCode == DeptPkt)) ? DeptPdv : d.CurrentDepartmentCode;
 
                     <tr class="@(isInProgress ? "vcb-row-action" : isWaitingClaim ? "vcb-row-waiting" : "")" style="cursor: pointer;" 
                     @onclick="() => OnSelectDocument.InvokeAsync(d.Id)">
@@ -735,58 +734,59 @@ else
                                 <span class="vcb-status-pill @StatusPillClass(d.Status, ViewerDept, ViewerRole)"
                                       style="@(isReturned ? "background:#fde8e8;color:#b91c1c;border-color:#f8b4b4;" : "")">
                                     <span class="dot" style="@(isReturned ? "background:#dc2626;" : "")"></span>
-                                    @StatusLabel(d.Status, ViewerDept, ViewerRole)
+                                    @DocumentStatusLabel(d.Status, d.WorkflowType, d.PktConfirmedAt, ViewerDept, ViewerRole)
                                 </span>
                             </div>
                         </td>
 
-                                                <td style="min-width: 270px; max-width: 340px;">
+                                                <td style="min-width: 300px; max-width: 360px;">
                             @if (d.TotalDebtItems == 0)
                             {
                                 <span class="text-muted small">Không có</span>
                             }
                             else
                             {
-                                <div class="d-flex flex-column gap-1">
-                                    @* Thanh tiến độ + tỷ lệ x/y *@
-                                    <div class="d-flex align-items-center gap-2">
-                                        <div class="vcb-progress-track" style="flex: 1 1 auto; width: auto; min-width: 60px; height: 5px;">
-                                            <div class="vcb-progress-fill" style="width: @(pct)%;"></div>
-                                        </div>
-                                        <span class="small fw-semibold flex-shrink-0 @(d.SupplementedDebtItems >= d.TotalDebtItems ? "text-success" : "text-muted")"
-                                              style="font-size: 11.5px;">
-                                            @d.SupplementedDebtItems/@d.TotalDebtItems
-                                        </span>
-                                    </div>
-
-                                    @* Danh sách thẻ chứng từ nợ *@
-                                    @if (d.DebtItemPreviews is { Count: > 0 })
+                                <div class="vcb-debt-groups">
+                                    @* Tách theo phòng nợ: phòng tạo nợ và PQLN nợ PDV không trộn vào nhau *@
+                                    @foreach (var g in DebtItemGroup.Build(d.DebtItemPreviews, d.OriginDepartmentCode))
                                     {
-                                        @foreach (var it in d.DebtItemPreviews)
-                                        {
-                                            var (rowBg, rowBorder, pillBg, pillColor) = it.Tone switch
+                                        <div class="vcb-debt-group" title="@g.AllNames">
+                                            <div class="vcb-debt-head">
+                                                <span>@g.SourceCode nợ @g.TargetCode</span>
+                                                @if (g.IsDone)
+                                                {
+                                                    <span class="tone-success"><i class="fa-solid fa-check me-1"></i>Đủ @g.Paid/@g.Total</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="vcb-debt-count">Đã trả @g.Paid/@g.Total</span>
+                                                }
+                                            </div>
+                                            @if (g.WaitingNote != null)
                                             {
-                                                "success" => ("#f0fdf4", "#dcfce7", "#dcfce7", "#047857"),
-                                                "primary" => ("#eff6ff", "#dbeafe", "#dbeafe", "#1d4ed8"),
-                                                "rejected" => ("#fef2f2", "#fecaca", "#fee2e2", "#b91c1c"),
-                                                _ => ("#fef2f2", "#fee2e2", "#fee2e2", "#dc2626")
-                                            };
-                                            <div class="d-flex align-items-center justify-content-between gap-2 px-2 py-1 rounded-2"
-                                                 style="background: @rowBg; border: 1px solid @rowBorder; font-size: 12px;"
-                                                 title="@it.Name">
-                                                <div class="d-flex align-items-center gap-1" style="min-width: 0;">
-                                                    <i class="fa-solid fa-file-lines text-dark flex-shrink-0" style="font-size: 11px; opacity: 0.75;"></i>
-                                                    <span class="text-truncate text-dark fw-medium">@it.Name</span>
-                                                    <span class="badge bg-white text-dark border flex-shrink-0 ms-1" style="font-size: 10.5px; font-weight: 600;">
-                                                        SL: @it.Quantity
+                                                <div class="vcb-debt-note"><i class="fa-regular fa-clock me-1"></i>@g.WaitingNote</div>
+                                            }
+                                            @foreach (var it in g.Shown)
+                                            {
+                                                <div class="vcb-debt-item @(it.Tone == "success" ? "is-done" : "")" title="@it.Name">
+                                                    <span class="vcb-debt-name">@it.Name</span>
+                                                    <span class="vcb-debt-qty">SL @it.Quantity</span>
+                                                    <span class="vcb-debt-state tone-@it.Tone">
+                                                        @if (it.Tone == "success")
+                                                        {
+                                                            <i class="fa-solid fa-check me-1"></i>
+                                                        }
+                                                        @it.Label
                                                     </span>
                                                 </div>
-                                                <span class="flex-shrink-0 rounded-2 px-2"
-                                                      style="background: @pillBg; color: @pillColor; font-size: 11px; font-weight: 600; padding-top: 2px; padding-bottom: 2px; white-space: nowrap;">
-                                                    @it.Label
-                                                </span>
-                                            </div>
-                                        }
+                                            }
+                                            @if (g.HiddenCount > 0)
+                                            {
+                                                <div class="vcb-debt-note">
+                                                    +@g.HiddenCount chứng từ khác@(g.HiddenPendingVerify > 0 ? $" ({g.HiddenPendingVerify} chờ xác nhận)" : "")
+                                                </div>
+                                            }
+                                        </div>
                                     }
                                 </div>
                             }
@@ -799,7 +799,13 @@ else
                         </td>
 
                                                 <td class="text-end">
-                            @if (isInProgress)
+                            @if (IsWaitingForOtherDept(actionLabel))
+                            {
+                                <span class="badge rounded-pill px-3 py-2 border" style="background: #f1f5f9; color: #475569; font-size: 12px;">
+                                    @actionLabel
+                                </span>
+                            }
+                            else if (isInProgress)
                             {
                                 <span class="badge rounded-pill px-3 py-2 text-white" style="background: #0a7a42; font-size: 12px;">
                                     @actionLabel →

@@ -742,7 +742,7 @@ else
                                         <div class="fw-semibold text-success mb-1">
                                             <b>Luồng Chuyển thẳng (PKH → PDV)</b>
                                         </div>
-                                        <div class="text-muted mb-2" style="font-size: 11px;">Tính từ lúc PDV đi bút toán</div>
+                                        <div class="text-muted mb-2" style="font-size: 11px;">PKH: từ lúc PDV đi bút toán · PDV lưu hồ sơ / chuyển PKT: từ khi PKH trả đủ, dùng chung SLA PDV → PKT ở trên</div>
                                         <label class="form-label text-secondary mb-1">SLA PKH → PDV</label>
                                         <div class="input-group input-group-sm">
                                             <input type="number" min="1" class="form-control bg-white" @bind="cfgSlaPkhToPdv" />
@@ -1110,7 +1110,7 @@ else
                                                             {
                                                                 <div>
                                                                     <span class="badge bg-warning-subtle text-warning-emphasis">
-                                                                        @(v.DebtItemId == null ? "Chưa bàn giao" : "Chưa xong")
+                                                                        @(v.DebtItemId != null ? "Chưa xong" : v.ItemName == WorkflowConstants.KpiLateStorageChoice ? "Chưa chọn" : "Chưa bàn giao")
                                                                     </span>
                                                                 </div>
                                                                 <div class="text-muted mt-1" style="font-size: 11px;">
@@ -1338,7 +1338,7 @@ else
     static (string CleanItemName, string? OwedToDept) ParseViolationDisplay(KpiViolationItemDto v)
     {
         if (v.DebtItemId == null)
-            return (v.ItemName, "PKT");
+            return (v.ItemName, v.ItemName == WorkflowConstants.KpiLateStorageChoice ? null : "PKT");
 
         const string marker = " (Nợ ";
         var idx = v.ItemName.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);

@@ -18,7 +18,7 @@
     var activeStepLabels = GetStepLabels(selected.WorkflowType, CanViewPktSteps);
     var stepIdx = CurrentStepIndex(selected.Status, selected.WorkflowType, CanViewPktSteps);
     var isEffectiveCompleted = EffectiveSt == "Completed";
-    var displayDeptName = (!CanViewPktSteps && IsPktTransitionStatus(selected.Status))
+    var displayDeptName = (!CanViewPktSteps && (IsPktTransitionStatus(selected.Status) || selected.CurrentDepartmentCode == DeptPkt))
         ? "Phòng Dịch vụ khách hàng"
         : selected.CurrentDepartmentName;
 
@@ -56,7 +56,7 @@
                         @displayDeptName
                     </span>
                     <span class="badge rounded-pill bg-white text-success px-3 py-1 fw-semibold" style="font-size: 13px;">
-                        @StatusLabel(selected.Status, Dept, ViewerRole)
+                        @DocumentStatusLabel(selected.Status, selected.WorkflowType, selected.PktConfirmedAt, Dept, ViewerRole)
                     </span>
                 </div>
             </div>
@@ -242,7 +242,7 @@
                                 }
                             </div>
                         }
-                        @if (CanViewPktSteps && !IsDirectPdv && !IsPkhPqln
+                        @if (CanViewPktSteps && !IsPkhPqln
                              && (St is "PktPendingReceive" or "PktReceived" or "PktRejected" || selected.PktReceiverId != null))
                         {
                             <div class="col-md-6 d-flex align-items-center flex-wrap gap-1">
@@ -404,7 +404,7 @@
                                             @if (CanBorrow && borrowConfirmItemId != it.Id && UnborrowedSalesItems.Contains(it))
                                             {
                                                 <button type="button" class="btn btn-outline-success btn-sm py-0 px-2 fw-semibold" style="font-size: 12.5px;"
-                                                        title="PQLN cũng nợ PDV chứng từ này: mượn sang cột Chứng từ PQLN"
+                                                        title="PQLN cũng nợ PDV chứng từ này: thêm vào cột Chứng từ PQLN"
                                                         disabled="@isSubmitting" @onclick="() => RequestBorrowItem(it.Id)">
                                                     <i class="fa-solid fa-plus"></i> Nợ PDV
                                                 </button>
@@ -431,15 +431,15 @@
                                 {
                                     <div class="p-2 mb-2 rounded-3 border border-warning-subtle bg-warning-subtle small">
                                         <div class="mb-2">
-                                            Mượn <b>@it.ItemName</b> thành nợ PQLN → PDV? Hồ sơ đã qua bước PQLN nên <b>không tự gỡ lại được</b>.
-                                            Không mượn nếu PQLN đã nhập tay chứng từ này.
+                                            Ghi nhận PQLN nợ PDV theo chứng từ <b>@it.ItemName</b> của @OriginCode? Hồ sơ đã qua bước PQLN nên <b>không tự gỡ lại được</b>.
+                                            Không thêm nếu PQLN đã nhập tay chứng từ này.
                                             @if (it.IsSupplemented)
                                             {
                                                 <span>@OriginCode đã bổ sung chứng từ này, PQLN có thể bị tính trễ SLA ngay nếu đã quá hạn.</span>
                                             }
                                         </div>
                                         <div class="d-flex gap-2">
-                                            <button type="button" class="btn btn-sm btn-success" disabled="@isSubmitting" @onclick="() => BorrowItem(it.Id)">Xác nhận mượn</button>
+                                            <button type="button" class="btn btn-sm btn-success" disabled="@isSubmitting" @onclick="() => BorrowItem(it.Id)">Xác nhận nợ PDV</button>
                                             <button type="button" class="btn btn-sm btn-light border" disabled="@isSubmitting" @onclick="() => borrowConfirmItemId = null">Hủy</button>
                                         </div>
                                     </div>
@@ -515,7 +515,7 @@
                                                     </span>
                                                     @if (it.BorrowedFromItemId != null)
                                                     {
-                                                        <span class="badge bg-success-subtle text-success-emphasis border ms-1" style="font-size: 11.5px;">Nợ từ @OriginCode</span>
+                                                        <span class="badge bg-success-subtle text-success-emphasis border ms-1" style="font-size: 11.5px;">Theo chứng từ @OriginCode</span>
                                                     }
                                                 </div>
                                                 @if (isRejected)
@@ -533,7 +533,7 @@
                                                     <div class="text-muted mt-1" style="font-size: 13px;">
                                                         @if (it.CreatedAt != default)
                                                         {
-                                                            <span class="d-block">PQLN @(it.BorrowedFromItemId != null ? "chờ từ" : "tạo"): <b>@FormatFullVnTime(it.CreatedAt)</b></span>
+                                                            <span class="d-block">PQLN @(it.BorrowedFromItemId != null ? "ghi nhận" : "tạo"): <b>@FormatFullVnTime(it.CreatedAt)</b></span>
                                                         }
                                                         @if (it.IsSupplemented)
                                                         {
@@ -703,7 +703,7 @@
 
                 @{
                     var orderedHistory = selected.CirculationHistory
-                        .Where(h => CanViewPktSteps || h.Action is not ("PdvTransferredToPkt" or "PktReceived" or "PktConfirmedReceive" or "PktRejectedReceive"))
+                        .Where(h => CanViewPktSteps || !(IsStoredAtPdvEntry(h) || h.Action is "PdvTransferredToPkt" or "PktReceived" or "PktConfirmedReceive" or "PktRejectedReceive"))
                         .OrderByDescending(x => x.CreatedAt)
                         .ToList();
                 }
@@ -719,11 +719,12 @@
                             var h = orderedHistory[i];
                             var isLatest = i == 0;
                             var deptFlow = FormatHistoryDeptFlow(h);
-                            var displayNote = h.Notes;
+                            var displayNote = NormalizeHistoryNote(h.Notes);
                             if (!CanViewPktSteps && !string.IsNullOrWhiteSpace(displayNote))
                             {
                                 displayNote = displayNote
                                     .Replace("— Chờ cán bộ PDV chuyển toàn bộ hồ sơ sang PKT", "— Hồ sơ Hoàn tất")
+                                    .Replace("— Chờ cán bộ PDV chọn nơi lưu hồ sơ", "— Hồ sơ Hoàn tất")
                                     .Replace("— Chờ chuyển toàn bộ hồ sơ sang PKT", "— Hồ sơ Hoàn tất");
                             }
 
@@ -804,6 +805,26 @@
                     </div>
                 </div>
             }
+            @if (showStoreConfirmPanel && CanStoreAtPdv)
+            {
+                <div class="p-3 px-4 border-top bg-warning-subtle">
+                    <div class="fw-bold small text-warning-emphasis mb-1">
+                        <i class="fa-solid fa-triangle-exclamation me-1"></i> Lưu hồ sơ @selected.DocumentNumber tại PDV?
+                    </div>
+                    <div class="small mb-2">
+                        Hồ sơ sẽ <b>Hoàn tất</b> và <b>không mở lại được</b>, cũng không chuyển sang PKT được nữa. Nếu hồ sơ cần lưu tại PKT, hãy bấm "Quay lại" và chọn chuyển PKT.
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-light border fw-semibold" disabled="@isSubmitting"
+                                @onclick="() => showStoreConfirmPanel = false">
+                            Quay lại
+                        </button>
+                        <button type="button" class="btn btn-sm btn-warning fw-semibold" disabled="@isSubmitting" @onclick="StoreAtPdv">
+                            Xác nhận lưu tại PDV
+                        </button>
+                    </div>
+                </div>
+            }
             @if (showDeleteConfirmPanel && CanDeleteDocument)
             {
                 <div class="p-3 px-4 border-top bg-danger-subtle">
@@ -833,10 +854,10 @@
             {
                 <div class="p-3 border-top bg-warning-subtle">
                     <div class="fw-bold small text-warning-emphasis mb-1">
-                        <i class="fa-solid fa-triangle-exclamation me-1"></i> Còn chứng từ @OriginCode nợ mà PQLN chưa mượn
+                        <i class="fa-solid fa-triangle-exclamation me-1"></i> @OriginCode còn nợ PQLN các chứng từ sau. PQLN có nợ PDV theo chứng từ nào không?
                     </div>
                     <div class="small mb-2">
-                        Bấm "+" nếu chứng từ đó PQLN cũng nợ PDV. Chứng từ không mượn sẽ không tính SLA PQLN → PDV. Sau khi chuyển vẫn mượn thêm được nếu @OriginCode còn nợ, nhưng không tự gỡ được.
+                        Bấm "+" ở chứng từ PQLN cũng nợ PDV. Chứng từ không thêm sẽ không tính SLA PQLN → PDV. Sau khi chuyển vẫn thêm được nếu @OriginCode còn nợ, nhưng không tự gỡ được.
                     </div>
                     <div class="d-flex flex-wrap gap-2 mb-2">
                         @foreach (var it in UnborrowedSalesItems)
@@ -901,7 +922,7 @@
                 else if (CanPostEntry)
                 {
                     var unsupCount = selected.DebtItems.Count(x => !IsItemDone(x, selected.WorkflowType));
-                    var entryBtnLabel = unsupCount > 0 ? "Xác nhận đi bút toán" : "Đi bút toán & hoàn tất";
+                    var entryBtnLabel = unsupCount > 0 || IsDirectPdv ? "Xác nhận đi bút toán" : "Đi bút toán & hoàn tất";
 
                     <input class="form-control" @bind="approvalNote" placeholder="Ghi chú đi bút toán..." />
                     <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="PostEntry">
@@ -911,7 +932,14 @@
                 else if (CanTransferToPkt)
                 {
                     var transferLabel = St == "PktRejected" ? "Chuyển lại hồ sơ sang PKT →" : "Chuyển hồ sơ sang PKT →";
-                    <input class="form-control" @bind="approvalNote" placeholder="Ghi chú bàn giao toàn bộ hồ sơ sang PKT..." />
+                    <input class="form-control" @bind="approvalNote" placeholder="@(CanStoreAtPdv ? "Ghi chú lưu hồ sơ / bàn giao PKT..." : "Ghi chú bàn giao toàn bộ hồ sơ sang PKT...")" />
+                    @if (CanStoreAtPdv)
+                    {
+                        <button type="button" class="btn btn-outline-success rounded-3 px-3 flex-shrink-0 fw-semibold" style="height: 40px;"
+                                disabled="@(isSubmitting || showStoreConfirmPanel)" @onclick="() => showStoreConfirmPanel = true">
+                            <i class="fa-solid fa-box-archive me-1"></i> Lưu tại PDV
+                        </button>
+                    }
                     <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="TransferToPkt">
                         <i class="fa-solid fa-paper-plane me-1"></i> @transferLabel
                     </button>
@@ -1105,6 +1133,7 @@
     bool CanDeleteDocument => selected != null && Session.CurrentUser != null && R(RoleAdmin);
     // Bàn giao PKT
     bool showPktRejectPanel;
+    bool showStoreConfirmPanel;
     string pktRejectReasonInput = "";
 
     // Sửa thông tin hồ sơ
@@ -1145,20 +1174,23 @@
     bool R(string r) => Session.CurrentUser?.Role == r;
 
     bool CanTransferToPkt => selected != null
-        && selected.WorkflowType == WorkflowStandard
+        && !IsPkhPqln
         && Dept == "PDV"
         && R("staff")
         && (St is "PdvPendingTransferPkt" or "PktRejected")
         && (selected.PdvFinalVerifierId ?? selected.PdvReceiverId) == Session.CurrentUser?.Id;
 
+    // Luồng PKH → PDV: PDV được chọn lưu tại phòng thay vì chuyển PKT (kể cả sau khi PKT từ chối)
+    bool CanStoreAtPdv => CanTransferToPkt && IsDirectPdv;
+
     bool CanReceivePkt => selected != null
-        && selected.WorkflowType == WorkflowStandard
+        && !IsPkhPqln
         && Dept == "PKT"
         && R("staff")
         && St == "PktPendingReceive";
 
     bool CanPktHandle => selected != null
-        && selected.WorkflowType == WorkflowStandard
+        && !IsPkhPqln
         && Dept == "PKT"
         && R("staff")
         && St == "PktReceived"
@@ -1187,7 +1219,7 @@
     bool CanReassignPkt => selected != null
         && Session.CurrentUser != null
         && (R(RoleAdmin) || (R(RoleManager) && Dept == "PKT"))
-        && selected.WorkflowType == WorkflowStandard
+        && !IsPkhPqln
         && selected.PktReceiverId != null
         && St == "PktReceived";
 
@@ -1220,6 +1252,15 @@
         "Hoàn tất"
     ];
 
+    static readonly string[] DirectPdvStepLabelsWithPkt =
+    [
+        "Khởi tạo",
+        "SUP duyệt",
+        "PDV xử lý",
+        "Lưu PDV / Bàn giao PKT",
+        "Hoàn tất"
+    ];
+
     static readonly string[] PkhPqlnStepLabels =
     [
         "Khởi tạo",
@@ -1230,7 +1271,7 @@
 
     static string[] GetStepLabels(string workflowType, bool canViewPkt) => workflowType switch
     {
-        WorkflowDirectPdv => DirectPdvStepLabels,
+        WorkflowDirectPdv => canViewPkt ? DirectPdvStepLabelsWithPkt : DirectPdvStepLabels,
         WorkflowPkhPqln => PkhPqlnStepLabels,
         _ => canViewPkt ? StandardStepLabelsWithPkt : StandardStepLabelsLegacy
     };
@@ -1242,7 +1283,9 @@
             "PkhPendingSup" or "ReturnedToPkh" => 1,
             "PdvPendingReceive" => 2,
             "PdvReceived" or "PdvEntryPosted" or "PdvEntryApproved" => 3,
-            "Completed" => 4,
+            // Phòng không thấy bước PKT: đủ chứng từ là hoàn tất
+            "PdvPendingTransferPkt" or "PktPendingReceive" or "PktReceived" or "PktRejected" => 4,
+            "Completed" => canViewPkt ? 5 : 4,
             _ => 1
         },
         WorkflowPkhPqln => status switch
@@ -1504,17 +1547,30 @@
             : "PQLN đã hoàn tất xử lý — Đang chờ cán bộ PDV tiếp nhận",
         "PdvReceived" => $"Đang được {d.PdvReceiverName ?? "cán bộ PDV"} xử lý & đi bút toán",
         "PdvEntryPosted" => "Đã đi bút toán — Đang chờ Lãnh đạo PDV duyệt",
+        "PdvEntryApproved" when IsDirectPdv && CanViewPktSteps => "PDV đã đi bút toán — Khi đủ chứng từ nợ, PDV chọn lưu tại PDV hoặc chuyển PKT",
         "PdvEntryApproved" => "PDV đã đi bút toán — Hồ sơ sẽ tự động hoàn tất khi đủ chứng từ nợ",
+        "PdvPendingTransferPkt" when IsDirectPdv => $"Đã đủ chứng từ — Chờ {d.PdvFinalVerifierName ?? d.PdvReceiverName ?? "cán bộ PDV"} chọn lưu tại PDV hoặc chuyển PKT",
         "PdvPendingTransferPkt" => $"Đã đủ chứng từ — Chờ {d.PdvFinalVerifierName ?? d.PdvReceiverName ?? "cán bộ PDV"} chuyển hồ sơ sang PKT",
         "PktPendingReceive" => "Đã chuyển hồ sơ sang PKT — Đang chờ cán bộ PKT tiếp nhận",
         "PktReceived" => $"Đang được {d.PktReceiverName ?? "cán bộ PKT"} kiểm tra & xác nhận bộ hồ sơ",
-        "PktRejected" => $"PKT từ chối nhận — Chờ {d.PdvFinalVerifierName ?? d.PdvReceiverName ?? "cán bộ PDV"} chuyển lại",
+        "PktRejected" => $"PKT từ chối nhận — Chờ {d.PdvFinalVerifierName ?? d.PdvReceiverName ?? "cán bộ PDV"} {(IsDirectPdv ? "chọn lại nơi lưu" : "chuyển lại")}",
         "Completed" => "Hồ sơ đã hoàn tất toàn bộ quy trình",
         _ => "Hồ sơ đang ở bước xử lý khác"
     };
 
+    // Lịch sử đã lưu trước khi đổi câu từ: chỉ đổi cách hiển thị, không sửa dữ liệu.
+    string? NormalizeHistoryNote(string? note) => note?
+        .Replace("NV PQLN mượn chứng từ nợ từ ", "NV PQLN ghi nhận nợ PDV theo chứng từ ")
+        .Replace("mượn bổ sung sau khi", "ghi nhận sau khi")
+        .Replace("Gỡ chứng từ mượn", $"Gỡ nợ PDV theo chứng từ {OriginCode}");
+
+    static bool IsStoredAtPdvEntry(CirculationHistoryDto h)
+        => h.Action == "Completed" && (h.Notes ?? "").Contains("lưu hồ sơ tại PDV");
+
     string FormatHistoryActionLabel(CirculationHistoryDto h)
     {
+        if (IsStoredAtPdvEntry(h)) return "Lưu tại PDV";
+        if (CanViewPktSteps && h.Action == "Completed" && (h.Notes ?? "").Contains("chọn nơi lưu hồ sơ")) return "Đủ chứng từ";
         if (h.Action == "Edited") return "Chỉnh sửa hồ sơ";
         if (h.Action == "PdvTransferredToPkt") return "Chuyển hồ sơ sang PKT";
         if (h.Action == "PktReceived") return "PKT tiếp nhận";
@@ -1524,7 +1580,8 @@
         var note = (h.Notes ?? "").ToLower();
         if (h.Action == "ReceiverReassigned" || note.StartsWith("đổi cán bộ tiếp nhận"))
             return "Đổi cán bộ tiếp nhận";
-        if (note.StartsWith("nv pqln mượn chứng từ")) return "PQLN mượn chứng từ";
+        if (note.StartsWith("nv pqln ghi nhận nợ pdv theo") || note.StartsWith("nv pqln mượn chứng từ")) return $"PQLN nợ PDV theo chứng từ {OriginCode}";
+        if (note.StartsWith("gỡ nợ pdv theo") || note.StartsWith("gỡ chứng từ mượn")) return $"Gỡ nợ PDV theo chứng từ {OriginCode}";
         if (note.Contains("từ chối chứng từ")) return "Từ chối chứng từ";
         if (note.Contains("trả lại hồ sơ") || h.Action == "Returned") return "Trả lại hồ sơ";
         if (note.Contains("gửi lại sup")) return $"{OriginCode} gửi lại";
@@ -1612,6 +1669,7 @@
 
     void CancelPktRejectPanel()
     {
+        showStoreConfirmPanel = false;
         showPktRejectPanel = false;
         pktRejectReasonInput = "";
     }
@@ -1620,6 +1678,13 @@
     {
         await DocService.PdvTransferToPktAsync(selected!.Id, NoteOr("Bàn giao toàn bộ hồ sơ sang PKT"), Session.CurrentUser!.Id);
         approvalNote = "";
+    });
+
+    Task StoreAtPdv() => Act(async () =>
+    {
+        await DocService.PdvStoreAtPdvAsync(selected!.Id, approvalNote, Session.CurrentUser!.Id);
+        approvalNote = "";
+        showStoreConfirmPanel = false;
     });
 
     Task ReceivePkt() => Act(() => DocService.PktTakeOwnershipAsync(selected!.Id, Session.CurrentUser!.Id));
@@ -1964,7 +2029,7 @@
             actionMessage = EffectiveStatusForViewer(selected?.Status ?? "", Dept, ViewerRole) == "Completed"
                 ? $"Đã xác nhận chứng từ bổ sung từ {OriginCode} ({Dept}) — Toàn bộ chứng từ nợ đã đủ, hồ sơ tự động Hoàn tất!"
                 : (selected?.Status == "PdvPendingTransferPkt"
-                    ? $"Đã xác nhận chứng từ bổ sung từ {OriginCode} ({Dept}) — Toàn bộ chứng từ nợ đã đủ, sẵn sàng chuyển hồ sơ sang PKT!"
+                    ? $"Đã xác nhận chứng từ bổ sung từ {OriginCode} ({Dept}) — Toàn bộ chứng từ nợ đã đủ, {(IsDirectPdv ? "hãy chọn lưu tại PDV hoặc chuyển PKT!" : "sẵn sàng chuyển hồ sơ sang PKT!")}"
                     : $"Đã xác nhận nhận chứng từ bổ sung từ {OriginCode} ({Dept})");
         }
         catch (Exception e) { actionError = e.Message; }

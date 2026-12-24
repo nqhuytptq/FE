@@ -52,9 +52,20 @@ public static class DebtUiHelpers
             ? "Completed"
             : status;
 
-    public static string StatusLabel(string status, string? deptCode = null, string? role = null)
+    /// <summary>Nhãn trạng thái hồ sơ; với luồng PKH → PDV, phòng thấy bước PKT biết thêm hồ sơ lưu ở đâu.</summary>
+    public static string DocumentStatusLabel(
+        string status, string? workflowType, DateTime? pktConfirmedAt, string? deptCode, string? role)
+    {
+        if (workflowType == WorkflowDirectPdv && status == "Completed" && CanSeePktWorkflow(deptCode, role))
+            return pktConfirmedAt.HasValue ? "Hoàn tất · Đã chuyển PKT" : "Hoàn tất · Lưu tại PDV";
+        return StatusLabel(status, deptCode, role, workflowType);
+    }
+
+    public static string StatusLabel(string status, string? deptCode = null, string? role = null, string? workflowType = null)
     {
         var eff = EffectiveStatusForViewer(status, deptCode, role);
+        if (workflowType == WorkflowDirectPdv && eff == "PdvPendingTransferPkt")
+            return "Đủ CT · Chờ chọn nơi lưu";
         return eff switch
         {
             "PkhPendingSup" => "Chờ SUP duyệt",
@@ -136,7 +147,7 @@ public static class DebtUiHelpers
             if (d.Status == "ReturnedToPkh")
                 return "Gửi lại SUP";
             if (d.TotalDebtItems > d.SupplementedDebtItems)
-                return "Bổ sung CT";
+                return GetSalesDebtAction(d);
             return null;
         }
 
@@ -149,7 +160,7 @@ public static class DebtUiHelpers
                 if (d.Status is "PqlnReceived" or "ReturnedToPqln")
                     return wf == WorkflowPkhPqln ? "Hoàn tất PQLN" : "Xử lý & chuyển";
                 if (d.TotalDebtItems > d.SupplementedDebtItems)
-                    return "Bổ sung / XN CT";
+                    return GetPqlnDebtAction(d);
             }
             return null;
         }
@@ -163,9 +174,9 @@ public static class DebtUiHelpers
             if (finalVerifier == userId)
             {
                 if (d.Status == "PdvPendingTransferPkt")
-                    return "Chuyển PKT";
+                    return wf == WorkflowDirectPdv ? "Chọn nơi lưu" : "Chuyển PKT";
                 if (d.Status == "PktRejected")
-                    return "Chuyển lại PKT";
+                    return wf == WorkflowDirectPdv ? "Chọn lại nơi lưu" : "Chuyển lại PKT";
             }
 
             if (d.PdvReceiverId == userId)
@@ -173,7 +184,7 @@ public static class DebtUiHelpers
                 if (d.Status == "PdvReceived")
                     return "Đi bút toán";
                 if (d.TotalDebtItems > d.SupplementedDebtItems)
-                    return "Xác nhận CT";
+                    return GetPdvDebtAction(d);
             }
             return null;
         }
@@ -189,6 +200,42 @@ public static class DebtUiHelpers
 
         return null;
     }
+
+    /// <summary>Việc tiếp theo của PQLN với chứng từ nợ, theo đúng điều kiện trả chứng từ cho PDV ở tầng Application.</summary>
+    static string GetPqlnDebtAction(DebtDocumentDto d)
+    {
+        var items = d.DebtItemPreviews ?? [];
+        var fromSales = items.Where(x => x.TargetCode == DeptPqln && x.Tone != "success").ToList();
+        if (fromSales.Any(x => x.Tone == "primary")) return "Xác nhận CT";
+        if (fromSales.Count > 0) return WaitingActionPrefix + (d.OriginDepartmentCode ?? DeptPkh);
+        return items.Any(x => x.SourceCode == DeptPqln && x.Tone is ("danger" or "rejected"))
+            ? "Trả CT cho PDV"
+            : WaitingActionPrefix + DeptPdv;
+    }
+
+    /// <summary>Phòng tạo hồ sơ: còn chứng từ chưa bổ sung thì bổ sung, đã bổ sung hết thì chờ phòng nhận xác nhận.</summary>
+    static string GetSalesDebtAction(DebtDocumentDto d)
+    {
+        var open = (d.DebtItemPreviews ?? []).Where(x => x.SourceCode != DeptPqln && x.Tone != "success").ToList();
+        if (open.Count == 0 || open.Any(x => x.Tone != "primary")) return "Bổ sung CT";
+        return WaitingActionPrefix + (d.Status == "PkhPendingSup" ? "SUP duyệt" : JoinDepts(open.Select(x => x.TargetCode)));
+    }
+
+    /// <summary>PDV sau bút toán: có chứng từ đã bổ sung thì xác nhận, chưa có thì chờ phòng còn nợ.</summary>
+    static string GetPdvDebtAction(DebtDocumentDto d)
+    {
+        var open = (d.DebtItemPreviews ?? []).Where(x => x.TargetCode == DeptPdv && x.Tone != "success").ToList();
+        if (open.Count == 0 || open.Any(x => x.Tone == "primary")) return "Xác nhận CT";
+        return WaitingActionPrefix + JoinDepts(open.Select(x => x.SourceCode == DeptPkh ? d.OriginDepartmentCode ?? DeptPkh : x.SourceCode));
+    }
+
+    static string JoinDepts(IEnumerable<string> codes) => string.Join(", ", codes.Distinct().Order());
+
+    const string WaitingActionPrefix = "Chờ ";
+
+    /// <summary>Hồ sơ vẫn do người dùng phụ trách nhưng đang chờ phòng khác, chưa có gì để làm.</summary>
+    public static bool IsWaitingForOtherDept(string? actionLabel)
+        => actionLabel?.StartsWith(WaitingActionPrefix, StringComparison.Ordinal) == true;
 
     public static bool IsActionRequiredForUser(DebtDocumentDto d, Guid? userId, string? deptCode, string? role)
         => GetMyActionLabel(d, userId, deptCode, role) != null;

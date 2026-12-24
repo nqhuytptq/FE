@@ -34,8 +34,12 @@ public class DebtItemVerificationService(
 
         // Luồng tiêu chuẩn luôn phải qua bước PDV bàn giao bộ hồ sơ sang PKT,
         // kể cả khi chứng từ cuối cùng được xác nhận bởi PQLN (chiều nợ Bán hàng -> PQLN).
-        if (wf == WorkflowStandard)
+        // Luồng PKH -> PDV không tự hoàn tất: PDV chọn lưu tại phòng hoặc chuyển PKT.
+        if (HasPdvFinalStep(wf))
         {
+            var nextStep = wf == WorkflowDirectPdv
+                ? "Chờ cán bộ PDV chọn nơi lưu hồ sơ"
+                : "Chờ cán bộ PDV chuyển toàn bộ hồ sơ sang PKT";
             var isPdvActor = string.Equals(actorDeptCode, WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase);
 
             d.Status = DocumentStatus.PdvPendingTransferPkt;
@@ -53,8 +57,8 @@ public class DebtItemVerificationService(
                 DocumentStatus.PdvPendingTransferPkt,
                 actorUserId,
                 isPdvActor
-                    ? "Đã xác nhận đủ toàn bộ chứng từ nợ — Chờ cán bộ PDV chuyển toàn bộ hồ sơ sang PKT"
-                    : $"Đã xác nhận đủ toàn bộ chứng từ nợ (xác nhận cuối bởi NV {actorDeptCode}) — Chờ cán bộ PDV chuyển toàn bộ hồ sơ sang PKT");
+                    ? $"Đã xác nhận đủ toàn bộ chứng từ nợ — {nextStep}"
+                    : $"Đã xác nhận đủ toàn bộ chứng từ nợ (xác nhận cuối bởi NV {actorDeptCode}) — {nextStep}");
             return;
         }
 
@@ -162,14 +166,14 @@ public class DebtItemVerificationService(
             || NormalizeWorkflowType(d.WorkflowType) != WorkflowStandard
             || !(atPqln || afterPqln)
             || d.PqlnReceiverId != userId)
-            throw new UnauthorizedAccessException("Chỉ cán bộ PQLN phụ trách hồ sơ luồng tiêu chuẩn mới được mượn chứng từ, khi hồ sơ chưa đủ chứng từ");
+            throw new UnauthorizedAccessException("Chỉ cán bộ PQLN phụ trách hồ sơ luồng tiêu chuẩn mới được ghi nhận nợ PDV theo chứng từ của phòng bán hàng, khi hồ sơ chưa đủ chứng từ");
 
         var original = d.DebtItems.FirstOrDefault(x => x.Id == itemId)
             ?? throw new InvalidOperationException("Không tìm thấy chứng từ nợ");
         if (d.DebtItems.Any(x => x.BorrowedFromItemId == itemId))
-            throw new InvalidOperationException($"Chứng từ '{original.ItemName}' đã được mượn sang PQLN.");
+            throw new InvalidOperationException($"Chứng từ '{original.ItemName}' đã có trong danh sách PQLN nợ PDV.");
         if (GetUnborrowedSalesItems(d.DebtItems, d.WorkflowType, dept.Id).All(x => x.Id != itemId))
-            throw new InvalidOperationException("Chỉ mượn được chứng từ phòng bán hàng còn nợ PQLN.");
+            throw new InvalidOperationException("Chỉ ghi nhận được theo chứng từ mà phòng bán hàng còn nợ PQLN.");
 
         var pdv = await departments.GetByCodeAsync(WorkflowConstants.DeptPdv)
             ?? throw new InvalidOperationException("Không tìm thấy phòng PDV.");
@@ -185,7 +189,7 @@ public class DebtItemVerificationService(
         await docs.AddDebtItemsAsync([borrowed]);
 
         await audit.AddHistoryAsync(documentId, d.CurrentDepartmentId, d.CurrentDepartmentId, CirculationAction.Supplemented, d.Status, userId,
-            $"NV PQLN mượn chứng từ nợ từ {GetOriginDepartmentCode(d)}: {borrowed.ItemName} (SL: {borrowed.Quantity}) [Nợ PDV]{(afterPqln ? " — mượn bổ sung sau khi PQLN đã hoàn tất xử lý" : "")}");
+            $"NV PQLN ghi nhận nợ PDV theo chứng từ {GetOriginDepartmentCode(d)}: {borrowed.ItemName} (SL: {borrowed.Quantity}){(afterPqln ? " — ghi nhận sau khi PQLN đã hoàn tất xử lý" : "")}");
     }
 
     private async Task<(DebtDocument Document, DebtItem Item, Department ActorDept)> GetEditableItemAsync(Guid documentId, Guid itemId, Guid userId)
@@ -230,7 +234,7 @@ public class DebtItemVerificationService(
 
         var (document, item, dept) = await GetEditableItemAsync(documentId, itemId, userId);
         if (item.BorrowedFromItemId != null)
-            throw new InvalidOperationException("Chứng từ mượn luôn theo bản gốc của phòng bán hàng, không sửa riêng được. Hãy gỡ ra nếu không nợ PDV.");
+            throw new InvalidOperationException("Chứng từ này theo chứng từ gốc của phòng bán hàng, không sửa riêng được. Hãy gỡ ra nếu không nợ PDV.");
 
         var pqln = await departments.GetByCodeAsync("PQLN");
         var pdv = await departments.GetByCodeAsync("PDV");
@@ -277,7 +281,7 @@ public class DebtItemVerificationService(
         }
 
         await audit.AddHistoryAsync(document.Id, document.CurrentDepartmentId, document.CurrentDepartmentId,
-            CirculationAction.Supplemented, document.Status, userId, $"{(item.BorrowedFromItemId != null ? "Gỡ chứng từ mượn" : "Xóa chứng từ nợ")}: {item.ItemName} (SL: {item.Quantity})");
+            CirculationAction.Supplemented, document.Status, userId, $"{(item.BorrowedFromItemId != null ? $"Gỡ nợ PDV theo chứng từ {GetOriginDepartmentCode(document)}" : "Xóa chứng từ nợ")}: {item.ItemName} (SL: {item.Quantity})");
 
         await TryAutoCompleteDocumentAsync(document, userId, dept.Code, DateTime.UtcNow);
     }

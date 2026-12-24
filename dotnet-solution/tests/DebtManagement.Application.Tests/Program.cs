@@ -84,11 +84,42 @@ lateVerified.PqlnVerifiedAt = Day(16);
 Check("Chuẩn: PQLN xác nhận muộn -> PDV tính từ ngày PQLN xác nhận", "PKT:PDV:16/11-19/11:1",
     await Kpi(Standard, Day(20), 11, lateVerified));
 
-// Hai luồng còn lại: kết quả phải giống hệt trước khi sửa
-Check("Chuyển thẳng PDV: giữ nguyên", "a:KHDN:02/11-13/11:3 | b:KHDN:02/11-13/11:11",
+// Chuyển thẳng PDV: lỗi của PKH giữ nguyên, thêm hạn PDV chọn nơi lưu / chuyển PKT. PKH-PQLN giữ nguyên hoàn toàn.
+Check("Chuyển thẳng PDV: PKH giữ nguyên, PDV chưa chọn nơi lưu bị tính trễ", "a:KHDN:02/11-13/11:3 | b:KHDN:02/11-13/11:11 | PKT:PDV:18/11-23/11:5",
     await Kpi(Direct, null, 11, Item("a", khdn, pdv, Day(18)), Item("b", khdn, pdv, Day(4), verified: false)));
 Check("PKH-PQLN: giữ nguyên", "a:KHDN:02/11-10/11:6 | b:KHDN:02/11-10/11:14",
     await Kpi(PkhPqln, null, 11, Item("a", khdn, pqln, Day(18)), Item("b", khdn, pqln, Day(4), verified: false)));
+
+// PKH bổ sung thứ Hai 09/11 -> hạn của PDV là thứ Năm 12/11
+async Task<string> Storage(DocumentStatus status, DateTime? transfer, DateTime? stored, bool hadChoice = true, DateTime? supplemented = null, int month = 11)
+{
+    var doc = new DebtDocument
+    {
+        DocumentNumber = "HS", CustomerName = "KH", WorkflowType = Direct, IssueDate = new(2026, 11, 2), EntryPostedAt = Day(2),
+        CreatedByUser = nv, CreatedByUserId = nv.Id, Status = status, PktTransferredAt = transfer, CompletedAt = Day(9),
+        PktConfirmedAt = status == DocumentStatus.Completed && stored == null && hadChoice ? transfer : null
+    };
+    doc.DebtItems.Add(Item("a", khdn, pdv, supplemented ?? Day(9)));
+    if (hadChoice) doc.History.Add(new() { Action = CirculationAction.Completed, StatusAfter = DocumentStatus.PdvPendingTransferPkt, CreatedAt = Day(9) });
+    if (stored != null) doc.History.Add(new() { Action = CirculationAction.Completed, StatusAfter = DocumentStatus.Completed, CreatedAt = stored.Value });
+    var repo = new FakeKpi { L = new() { doc } };
+    var kpi = new KpiCalculationService(repo, new WorkingCalendarService(repo, users), users, depts);
+    var period = await kpi.CalculateOrRefreshPeriodAsync(2026, month, admin.Id);
+    return string.Join(" | ", period.Violations.Select(v =>
+        $"{v.FinalDepartmentCode} hạn {v.SlaDueDate:dd/MM} trễ {v.DelayWorkingDays} ({v.ItemName})"));
+}
+const string Choice = "(Chậm xác nhận / chọn nơi lưu hồ sơ)", Transfer = "(Chậm bàn giao hồ sơ sang PKT)";
+Check("PKH-PDV: lưu tại PDV trong hạn -> không trừ", "", await Storage(DocumentStatus.Completed, null, Day(12)));
+Check("PKH-PDV: lưu tại PDV quá hạn -> tính tới ngày chọn rồi dừng", $"PDV hạn 12/11 trễ 2 {Choice}", await Storage(DocumentStatus.Completed, null, Day(16)));
+Check("PKH-PDV: đã chọn lưu tháng 11 -> tháng 12 không tính tiếp", "", await Storage(DocumentStatus.Completed, null, Day(16), month: 12));
+Check("PKH-PDV: chưa chọn -> trễ tăng tới cuối kỳ", $"PDV hạn 12/11 trễ 12 {Choice}", await Storage(DocumentStatus.PdvPendingTransferPkt, null, null));
+Check("PKH-PDV: chuyển PKT trong hạn", "", await Storage(DocumentStatus.PktPendingReceive, Day(12), null));
+Check("PKH-PDV: chuyển PKT quá hạn", $"PDV hạn 12/11 trễ 1 {Transfer}", await Storage(DocumentStatus.Completed, Day(13), null));
+Check("PKH-PDV: PKT từ chối, chưa xử lý -> tính như chưa bàn giao", $"PDV hạn 12/11 trễ 12 {Transfer}", await Storage(DocumentStatus.PktRejected, Day(11), null));
+Check("PKH-PDV: PKT từ chối rồi lưu tại PDV -> tính tới ngày chọn", $"PDV hạn 12/11 trễ 3 {Choice}", await Storage(DocumentStatus.Completed, Day(11), Day(17)));
+Check("PKH-PDV: hồ sơ cũ tự hoàn tất -> không tính", "", await Storage(DocumentStatus.Completed, null, Day(27), hadChoice: false));
+Check("PKH-PDV: đủ chứng từ trước bút toán -> tính từ ngày bút toán", $"PDV hạn 05/11 trễ 1 {Choice}",
+    await Storage(DocumentStatus.Completed, null, Day(6), supplemented: Day(30, 10)));
 
 // ---------- Chiều nợ: luồng tiêu chuẩn PKH chỉ nợ PQLN ----------
 var docs = new FakeDocs(depts, users);
@@ -186,15 +217,15 @@ await service.BorrowDebtItemAsync(b, ItemId(b, "ct1"), ql.Id);
 await service.BorrowDebtItemAsync(b, ItemId(b, "ct2"), ql.Id);
 await service.AddDebtItemsAsync(b, new AddDebtItemsRequest(new() { new() { ItemName = "tay" } }, null), ql.Id);
 Check("Mượn ct1, ct2 và nhập tay 1 chứng từ", "ct1x1(mượn),ct2x1(mượn),tayx1", PqlnItems(b));
-Check("Mượn trùng -> chặn", "Chứng từ 'ct1' đã được mượn sang PQLN.",
+Check("Mượn trùng -> chặn", "Chứng từ 'ct1' đã có trong danh sách PQLN nợ PDV.",
     await Try(() => service.BorrowDebtItemAsync(b, docs.L[b].DebtItems.First(i => i.ItemName == "ct1" && i.BorrowedFromItemId == null).Id, ql.Id)));
 var copy = docs.L[b].DebtItems.First(i => i.ItemName == "ct1" && i.BorrowedFromItemId != null);
 Check("Không sửa riêng được bản mượn", "True",
-    (await Try(() => service.UpdateDebtItemAsync(b, copy.Id, new UpdateDebtItemRequest("khác"), ql.Id))).StartsWith("Chứng từ mượn").ToString());
+    (await Try(() => service.UpdateDebtItemAsync(b, copy.Id, new UpdateDebtItemRequest("khác"), ql.Id))).StartsWith("Chứng từ này theo chứng từ gốc").ToString());
 Check("Hồ sơ PQLN nhìn thấy có liên kết", "2",
     (await service.GetByIdAsync(b, ql.Id)).DebtItems.Count(i => i.BorrowedFromItemId != null).ToString());
 Check("PKH không bị che tên chứng từ của mình trong lịch sử", "True",
-    (await service.GetByIdAsync(b, nv.Id)).CirculationHistory.Any(h => h.Notes != null && h.Notes.Contains("mượn") && h.Notes.Contains("ct1")).ToString());
+    (await service.GetByIdAsync(b, nv.Id)).CirculationHistory.Any(h => h.Notes != null && h.Notes.StartsWith("NV PQLN ghi nhận nợ PDV theo chứng từ ") && h.Notes.Contains("ct1")).ToString());
 
 // Trả về PKH: sửa / xóa bản gốc thì bản mượn theo
 await service.ReturnByCodeAsync(b, "KHDN", "sai", ql.Id);
@@ -218,7 +249,7 @@ await service.PdvTakeOwnershipAsync(b, dv.Id);
 await service.PdvPostEntryAsync(b, null, dv.Id);
 await service.BorrowDebtItemAsync(b, ItemId(b, "ct3"), ql.Id);
 Check("Đã đi bút toán, PKH còn nợ -> vẫn mượn được", "ct1bx5(mượn),ct3x1(mượn),tayx1", PqlnItems(b));
-Check("Lịch sử ghi rõ mượn bổ sung", "True", docs.L[b].History.Any(h => h.Notes != null && h.Notes.Contains("mượn bổ sung")).ToString());
+Check("Lịch sử ghi rõ mượn bổ sung", "True", docs.L[b].History.Any(h => h.Notes != null && h.Notes.Contains("ghi nhận sau khi")).ToString());
 Check("Mượn sau khi chuyển -> PQLN không tự gỡ được", "chặn",
     await Denied(() => service.DeleteDebtItemAsync(b, docs.L[b].DebtItems.First(i => i.ItemName == "ct3" && i.BorrowedFromItemId != null).Id, ql.Id)));
 
@@ -378,6 +409,72 @@ Check("Xuất danh sách: PKH chỉ thấy chứng từ của mình", "PKH nợ 
 Check("Xuất danh sách: không trả hồ sơ ngoài danh sách yêu cầu", "", await VisibleDue(ql, Guid.NewGuid()));
 var exportItem = (await service.GetAllAsync(null, null, null, dv.Id)).First(x => x.Id == exportDoc.Id).DebtItemPreviews.Single();
 Check("Danh sách ghi đúng phòng nợ và phòng nhận", "PQLN nợ: PQLN>PDV", $"{exportItem.Name}: {exportItem.SourceCode}>{exportItem.TargetCode}");
+
+// ---------- Luồng PKH → PDV: PDV chọn lưu tại phòng hoặc chuyển PKT ----------
+var kt = users.Add("nvPKT", "staff", depts.L.Find(d => d.Code == "PKT"));
+var dv2 = users.Add("nvPDV2", "staff", pdv);
+var supDv = users.Add("supPDV", "manager", pdv);
+var supKt = users.Add("supPKT", "manager", depts.L.Find(d => d.Code == "PKT"));
+var kt2 = users.Add("nvPKT2", "staff", depts.L.Find(d => d.Code == "PKT"));
+async Task<string> Blocked(Func<Task> action)
+{
+    try { await action(); return "OK"; }
+    catch (Exception x) when (x is InvalidOperationException or UnauthorizedAccessException) { return "chặn"; }
+}
+string St(Guid id) => docs.L[id].Status.ToString();
+async Task<bool> Sees(AppUser who, Guid id) => (await service.GetAllAsync(null, null, null, who.Id)).Any(x => x.Id == id);
+async Task<bool> InPdvReport(Guid id) => System.Text.Json.JsonSerializer.Serialize(await exportReports.GetPdvSupReportAsync(supDv.Id)).Contains(docs.L[id].DocumentNumber);
+async Task<Guid> DirectFull(bool supplyFirst = false)
+{
+    var id = await Create(Direct);
+    await service.PkhSupApproveAsync(id, null, sup.Id);
+    await service.PdvTakeOwnershipAsync(id, dv.Id);
+    if (supplyFirst) { await Supplement(id, nv.Id, "A"); await Verify(id, dv.Id, "A"); }
+    await service.PdvPostEntryAsync(id, null, dv.Id);
+    if (!supplyFirst) { await Supplement(id, nv.Id, "A"); await Verify(id, dv.Id, "A"); }
+    return id;
+}
+var s1 = await DirectFull();
+Check("PKH-PDV: đủ chứng từ -> chờ PDV chọn, không tự hoàn tất", "PdvPendingTransferPkt", St(s1));
+Check("PKH-PDV: đủ chứng từ trước bút toán cũng chờ chọn", "PdvPendingTransferPkt", St(await DirectFull(true)));
+Check("Người khác không chọn thay được", "chặn,chặn,chặn,chặn", string.Join(",",
+    await Blocked(() => service.PdvStoreAtPdvAsync(s1, null, dv2.Id)), await Blocked(() => service.PdvTransferToPktAsync(s1, null, dv2.Id)),
+    await Blocked(() => service.PdvStoreAtPdvAsync(s1, null, supDv.Id)), await Blocked(() => service.PdvStoreAtPdvAsync(s1, null, nv.Id))));
+await service.PdvStoreAtPdvAsync(s1, null, dv.Id);
+Check("Lưu tại PDV -> hoàn tất", "Completed", St(s1));
+Check("Đã lưu tại PDV -> không đổi lại được", "chặn,chặn", await Blocked(() => service.PdvTransferToPktAsync(s1, null, dv.Id)) + "," + await Blocked(() => service.PdvStoreAtPdvAsync(s1, null, dv.Id)));
+
+var s2 = await DirectFull();
+var seen = new List<string>();
+async Task Look() => seen.Add($"{St(s2)}:{await Sees(supDv, s2)}/{await InPdvReport(s2)}");
+await Look();
+await service.PdvTransferToPktAsync(s2, null, dv.Id); await Look();
+await service.PktTakeOwnershipAsync(s2, kt.Id); await Look();
+await service.ReassignReceiverAsync(s2, kt2.Id, "PKT", "đổi người", supKt.Id);
+await service.PktRejectReceiveAsync(s2, "không thuộc PKT", kt2.Id); await Look();
+Check("SUP PDV thấy hồ sơ ở mọi bước PKT (danh sách/báo cáo)",
+    "PdvPendingTransferPkt:True/True PktPendingReceive:True/True PktReceived:True/True PktRejected:True/True", string.Join(" ", seen));
+await service.PdvTransferToPktAsync(s2, null, dv.Id);
+await service.PktTakeOwnershipAsync(s2, kt.Id);
+await service.PktConfirmReceiveAsync(s2, null, kt.Id);
+Check("PKT từ chối -> PDV chuyển lại -> PKT xác nhận", "Completed", St(s2));
+var s3 = await DirectFull();
+await service.PdvTransferToPktAsync(s3, null, dv.Id);
+await service.PktTakeOwnershipAsync(s3, kt.Id);
+await service.PktRejectReceiveAsync(s3, "không thuộc PKT", kt.Id);
+Check("PKT từ chối -> PDV lưu tại phòng", "OK Completed", await Blocked(() => service.PdvStoreAtPdvAsync(s3, null, dv.Id)) + " " + St(s3));
+
+docs.L[std].Status = DocumentStatus.PktPendingReceive;
+docs.L[std].CurrentDepartmentId = depts.L.Find(d => d.Code == "PKT").Id;
+Check("Luồng tiêu chuẩn: SUP PDV cũng thấy khi ở PKT", "True/True", $"{await Sees(supDv, std)}/{await InPdvReport(std)}");
+docs.L[std].Status = DocumentStatus.PktRejected;
+Check("Luồng tiêu chuẩn: không được lưu tại PDV", "chặn", await Blocked(() => service.PdvStoreAtPdvAsync(std, null, dv.Id)));
+var pq = await Create(PkhPqln);
+await service.PkhSupApproveAsync(pq, null, sup.Id);
+await service.PqlnTakeOwnershipAsync(pq, ql.Id);
+await service.PqlnSubmitSupAsync(pq, null, ql.Id);
+await Supplement(pq, nv.Id, "A"); await Verify(pq, ql.Id, "A");
+Check("PKH-PQLN: vẫn tự hoàn tất khi đủ chứng từ", "Completed", St(pq));
 
 Console.WriteLine(failed == 0 ? "\nTất cả đều đạt." : $"\n{failed} kiểm tra KHÔNG đạt.");
 return failed == 0 ? 0 : 1;
