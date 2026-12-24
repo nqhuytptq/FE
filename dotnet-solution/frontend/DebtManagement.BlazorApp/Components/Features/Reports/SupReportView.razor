@@ -1993,6 +1993,29 @@ else
             .ToList();
     }
 
+    // Gom theo CIF; hồ sơ chưa có CIF thì gom theo tên khách hàng
+    static string CustomerKey(string? cif, string? name)
+        => string.IsNullOrWhiteSpace(cif)
+            ? "|" + (name ?? "").Trim().ToUpperInvariant()
+            : cif.Trim().ToUpperInvariant();
+
+    // Một CIF có thể được nhập nhiều tên khác nhau: lấy tên ở hồ sơ mới nhất
+    static Dictionary<string, string> BuildCustomerLabels(IEnumerable<(string? Cif, string Name, string IssueDate)> rows)
+        => rows
+            .GroupBy(x => CustomerKey(x.Cif, x.Name))
+            .ToDictionary(g => g.Key, g =>
+            {
+                var latest = g.OrderByDescending(x => x.IssueDate).First();
+                var name = string.IsNullOrWhiteSpace(latest.Name) ? "Chưa có tên" : latest.Name.Trim();
+                return string.IsNullOrWhiteSpace(latest.Cif) ? name + " (chưa có CIF)" : latest.Cif.Trim() + " — " + name;
+            });
+
+    static List<DeptOrHandlerSummary> BuildCustomerSummary(List<SupDebtItemReportRow> items)
+    {
+        var labels = BuildCustomerLabels(items.Select(x => (x.CustomerCif, x.CustomerName, x.IssueDate)));
+        return BuildSummaryByKey(items, x => labels[CustomerKey(x.CustomerCif, x.CustomerName)]);
+    }
+
     static string GetItemStatusTone(SupDebtItemReportRow it)
         => it.IsPaid ? "green" : (it.IsSupplemented ? "blue" : "red");
 
@@ -2336,7 +2359,12 @@ else
             pendingColHeader: "Chờ Tác nghiệp XN (CT)",
             sourceMap: null);
 
-        var bytes = DebtManagement.BlazorApp.Models.SimpleXlsxExporter.BuildWorkbook(s1, s2);
+        var s3 = new XlsxSheet("3. Theo khách hàng", "FF334155");
+        s3.SetWidths(7, 48, 12, 16, 12, 16, 20, 13, 13, 13);
+        AppendSummarySection(s3, "THỐNG KÊ THEO KHÁCH HÀNG (CIF)", "CIF — Khách hàng", XlsxStyle.HeaderSlate,
+            BuildCustomerSummary(items), "Chờ Tác nghiệp XN (CT)");
+
+        var bytes = DebtManagement.BlazorApp.Models.SimpleXlsxExporter.BuildWorkbook(s1, s2, s3);
         await DownloadXlsxAsync(bytes, $"Bao_cao_SUP_{ActiveReportDept}_TacNghiep_{vnNow:yyyyMMdd_HHmm}.xlsx");
     }
 
@@ -2386,7 +2414,7 @@ else
 
         // ---- Sheet 1: 1. Tổng hợp ----
         var s1 = new XlsxSheet("1. Tổng hợp", "FF0A7A42");
-        s1.SetWidths(7, 30, 14, 15, 15, 15, 15, 15, 14);
+        s1.SetWidths(7, 48, 14, 15, 15, 15, 15, 15, 14);
         s1.AddMergedBanner("BÁO CÁO TỔNG HỢP VĂN BẢN & CHỨNG TỪ NỢ — PHÒNG DỊCH VỤ KHÁCH HÀNG (PDV)", 9, XlsxStyle.TitleBannerGreen, 30);
         s1.AddMetaRow("Ngày xuất báo cáo", vnNow.ToString("dd/MM/yyyy HH:mm"), 9);
         s1.AddMetaRow("Đơn vị / Vai trò xuất", $"{deptCode} ({roleName})", 9);
@@ -2432,7 +2460,7 @@ else
 
             foreach (var g in groups)
             {
-                var r = s1.NextRow(21);
+                var r = s1.NextRow(LabelRowHeight(labelFn(g.Key)));
                 var z = stt % 2 == 0;
                 var dCnt = g.Count();
                 var dUnpaid = g.Count(d => GetDocCounts(pkhCountsByDoc, d.DocumentId).Unpaid + GetDocCounts(pqlnCountsByDoc, d.DocumentId).Unpaid > 0);
@@ -2487,6 +2515,9 @@ else
             d => d.WorkflowType ?? string.Empty, k => WorkflowBadgeText(k));
         AppendPdvDocGroupTable("II.B. THỐNG KÊ THEO CB PDV TIẾP NHẬN", "CB PDV tiếp nhận", XlsxStyle.HeaderBlue,
             d => GetPdvReceiver(d.PdvReceiverName), k => k);
+        var customerLabels = BuildCustomerLabels(filteredDocs.Select(d => (d.CustomerCif, d.CustomerName, d.IssueDate)));
+        AppendPdvDocGroupTable("II.C. THỐNG KÊ THEO KHÁCH HÀNG (CIF)", "CIF — Khách hàng", XlsxStyle.HeaderSlate,
+            d => CustomerKey(d.CustomerCif, d.CustomerName), k => customerLabels[k]);
 
         // ---- Sheet 2: 2. Gom chứng từ ----
         var pkhDocKeys = pkhScope.Select(x => (Key: NormalizeDebtItemKey(x.ItemName), Src: "PKH")).ToList();
@@ -2597,6 +2628,72 @@ else
         await DownloadXlsxAsync(bytes, $"Bao_cao_SUP_PDV_TongHop_{vnNow:yyyyMMdd_HHmm}.xlsx");
     }
 
+    // Cột nhãn rộng 48: tên dài xuống dòng thì tăng chiều cao để không bị cắt chữ
+    static int LabelRowHeight(string label) => label.Length <= 44 ? 21 : 21 + 14 * ((label.Length - 1) / 44);
+
+    // ---- Bảng thống kê (10 cột) dùng chung ----
+    static void AppendSummarySection(
+        XlsxSheet s1,
+        string secTitle,
+        string colTitle,
+        XlsxStyle headerStyle,
+        List<DeptOrHandlerSummary> rows,
+        string pendingColumnHeader)
+    {
+        s1.AddMergedBanner(secTitle, 10, XlsxStyle.SectionBanner, 23);
+        s1.AddHeaderRow(headerStyle, 28,
+            "STT", colTitle, "Số VB", "Tổng đầu mục (CT)", "Tổng SL",
+            "Chưa bổ sung (CT)", pendingColumnHeader, "Đã trả (CT)", "Còn nợ (CT)", "% Đã trả");
+
+        var firstRow = s1.CurrentRow + 1;
+        int sDoc = 0, sItem = 0, sQty = 0, sNs = 0, sPv = 0, sPaid = 0, sUnp = 0;
+
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var x = rows[i];
+            var z = i % 2 == 1;
+            var r = s1.NextRow(LabelRowHeight(x.Name));
+            var pct = x.ItemCount == 0 ? 1.0 : (double)x.PaidCount / x.ItemCount;
+
+            sDoc += x.DocCount; sItem += x.ItemCount; sQty += x.TotalQuantity;
+            sNs += x.NotSupplementedCount; sPv += x.PendingVerifyCount;
+            sPaid += x.PaidCount; sUnp += x.UnpaidCount;
+
+            r.Cells.Add(XlsxSheet.Number(1, i + 1, z ? XlsxStyle.ZebraTextCenter : XlsxStyle.TextCenter));
+            r.Cells.Add(XlsxSheet.Text(2, x.Name, z ? XlsxStyle.ZebraTextLeft : XlsxStyle.TextLeft));
+            r.Cells.Add(XlsxSheet.Number(3, x.DocCount, z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight));
+            r.Cells.Add(XlsxSheet.Number(4, x.ItemCount, z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight));
+            r.Cells.Add(XlsxSheet.Number(5, x.TotalQuantity, z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight));
+            r.Cells.Add(XlsxSheet.Number(6, x.NotSupplementedCount, x.NotSupplementedCount > 0 ? XlsxStyle.BadgeRed : (z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight)));
+            r.Cells.Add(XlsxSheet.Number(7, x.PendingVerifyCount, x.PendingVerifyCount > 0 ? XlsxStyle.BadgeBlue : (z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight)));
+            r.Cells.Add(XlsxSheet.Number(8, x.PaidCount, z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight));
+            r.Cells.Add(XlsxSheet.Number(9, x.UnpaidCount, x.UnpaidCount > 0 ? XlsxStyle.BadgeRed : XlsxStyle.BadgeGreen));
+            r.Cells.Add(XlsxSheet.Formula(10, x.ItemCount == 0 ? "1" : $"H{r.RowIndex}/D{r.RowIndex}", pct, z ? XlsxStyle.ZebraPctRight : XlsxStyle.PctRight));
+        }
+
+        var lastRow = s1.CurrentRow;
+        var tot = s1.NextRow(22);
+        tot.Cells.Add(XlsxSheet.Text(1, string.Empty, XlsxStyle.TotalLabel));
+        tot.Cells.Add(XlsxSheet.Text(2, "TỔNG CỘNG", XlsxStyle.TotalLabel));
+        if (lastRow >= firstRow)
+        {
+            tot.Cells.Add(XlsxSheet.Formula(3, $"SUM(C{firstRow}:C{lastRow})", sDoc, XlsxStyle.TotalInt));
+            tot.Cells.Add(XlsxSheet.Formula(4, $"SUM(D{firstRow}:D{lastRow})", sItem, XlsxStyle.TotalInt));
+            tot.Cells.Add(XlsxSheet.Formula(5, $"SUM(E{firstRow}:E{lastRow})", sQty, XlsxStyle.TotalInt));
+            tot.Cells.Add(XlsxSheet.Formula(6, $"SUM(F{firstRow}:F{lastRow})", sNs, XlsxStyle.TotalInt));
+            tot.Cells.Add(XlsxSheet.Formula(7, $"SUM(G{firstRow}:G{lastRow})", sPv, XlsxStyle.TotalInt));
+            tot.Cells.Add(XlsxSheet.Formula(8, $"SUM(H{firstRow}:H{lastRow})", sPaid, XlsxStyle.TotalInt));
+            tot.Cells.Add(XlsxSheet.Formula(9, $"SUM(I{firstRow}:I{lastRow})", sUnp, XlsxStyle.TotalInt));
+            tot.Cells.Add(XlsxSheet.Formula(10, sItem == 0 ? "1" : $"H{tot.RowIndex}/D{tot.RowIndex}", sItem == 0 ? 1.0 : (double)sPaid / sItem, XlsxStyle.TotalPct));
+        }
+        else
+        {
+            for (var col = 3; col <= 9; col++) tot.Cells.Add(XlsxSheet.Number(col, 0, XlsxStyle.TotalInt));
+            tot.Cells.Add(XlsxSheet.Number(10, 1, XlsxStyle.TotalPct));
+        }
+        s1.AddBlankRow(12);
+    }
+
     // ---- Builder dùng chung cho 5 báo cáo chi tiết chứng từ nợ ----
     byte[] BuildDebtItemsWorkbookBytes(
         string title,
@@ -2627,7 +2724,7 @@ else
 
         // ---- Sheet 1: 1. Tổng hợp ----
         var s1 = new XlsxSheet("1. Tổng hợp", "FF0A7A42");
-        s1.SetWidths(7, 28, 12, 16, 12, 16, 17, 13, 13, 13);
+        s1.SetWidths(7, 48, 12, 16, 12, 16, 17, 13, 13, 13);
         s1.AddMergedBanner(title, 10, XlsxStyle.TitleBannerGreen, 30);
         s1.AddMetaRow("Ngày xuất báo cáo", vnNow.ToString("dd/MM/yyyy HH:mm"), 10);
         s1.AddMetaRow("Đơn vị / Vai trò xuất", $"{deptCode} ({roleName})", 10);
@@ -2654,64 +2751,10 @@ else
             unpaidCount == 0 ? XlsxStyle.BadgeGreen : (notSuppCount > 0 ? XlsxStyle.BadgeRed : XlsxStyle.BadgeBlue)));
         s1.AddBlankRow(12);
 
-        void AppendSection(string secTitle, string colTitle, XlsxStyle headerStyle, List<DeptOrHandlerSummary> rows)
-        {
-            s1.AddMergedBanner(secTitle, 10, XlsxStyle.SectionBanner, 23);
-            s1.AddHeaderRow(headerStyle, 28,
-                "STT", colTitle, "Số VB", "Tổng đầu mục (CT)", "Tổng SL",
-                "Chưa bổ sung (CT)", pendingColumnHeader, "Đã trả (CT)", "Còn nợ (CT)", "% Đã trả");
-
-            var firstRow = s1.CurrentRow + 1;
-            int sDoc = 0, sItem = 0, sQty = 0, sNs = 0, sPv = 0, sPaid = 0, sUnp = 0;
-
-            for (var i = 0; i < rows.Count; i++)
-            {
-                var x = rows[i];
-                var z = i % 2 == 1;
-                var r = s1.NextRow(21);
-                var pct = x.ItemCount == 0 ? 1.0 : (double)x.PaidCount / x.ItemCount;
-
-                sDoc += x.DocCount; sItem += x.ItemCount; sQty += x.TotalQuantity;
-                sNs += x.NotSupplementedCount; sPv += x.PendingVerifyCount;
-                sPaid += x.PaidCount; sUnp += x.UnpaidCount;
-
-                r.Cells.Add(XlsxSheet.Number(1, i + 1, z ? XlsxStyle.ZebraTextCenter : XlsxStyle.TextCenter));
-                r.Cells.Add(XlsxSheet.Text(2, x.Name, z ? XlsxStyle.ZebraTextLeft : XlsxStyle.TextLeft));
-                r.Cells.Add(XlsxSheet.Number(3, x.DocCount, z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight));
-                r.Cells.Add(XlsxSheet.Number(4, x.ItemCount, z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight));
-                r.Cells.Add(XlsxSheet.Number(5, x.TotalQuantity, z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight));
-                r.Cells.Add(XlsxSheet.Number(6, x.NotSupplementedCount, x.NotSupplementedCount > 0 ? XlsxStyle.BadgeRed : (z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight)));
-                r.Cells.Add(XlsxSheet.Number(7, x.PendingVerifyCount, x.PendingVerifyCount > 0 ? XlsxStyle.BadgeBlue : (z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight)));
-                r.Cells.Add(XlsxSheet.Number(8, x.PaidCount, z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight));
-                r.Cells.Add(XlsxSheet.Number(9, x.UnpaidCount, x.UnpaidCount > 0 ? XlsxStyle.BadgeRed : XlsxStyle.BadgeGreen));
-                r.Cells.Add(XlsxSheet.Formula(10, x.ItemCount == 0 ? "1" : $"H{r.RowIndex}/D{r.RowIndex}", pct, z ? XlsxStyle.ZebraPctRight : XlsxStyle.PctRight));
-            }
-
-            var lastRow = s1.CurrentRow;
-            var tot = s1.NextRow(22);
-            tot.Cells.Add(XlsxSheet.Text(1, string.Empty, XlsxStyle.TotalLabel));
-            tot.Cells.Add(XlsxSheet.Text(2, "TỔNG CỘNG", XlsxStyle.TotalLabel));
-            if (lastRow >= firstRow)
-            {
-                tot.Cells.Add(XlsxSheet.Formula(3, $"SUM(C{firstRow}:C{lastRow})", sDoc, XlsxStyle.TotalInt));
-                tot.Cells.Add(XlsxSheet.Formula(4, $"SUM(D{firstRow}:D{lastRow})", sItem, XlsxStyle.TotalInt));
-                tot.Cells.Add(XlsxSheet.Formula(5, $"SUM(E{firstRow}:E{lastRow})", sQty, XlsxStyle.TotalInt));
-                tot.Cells.Add(XlsxSheet.Formula(6, $"SUM(F{firstRow}:F{lastRow})", sNs, XlsxStyle.TotalInt));
-                tot.Cells.Add(XlsxSheet.Formula(7, $"SUM(G{firstRow}:G{lastRow})", sPv, XlsxStyle.TotalInt));
-                tot.Cells.Add(XlsxSheet.Formula(8, $"SUM(H{firstRow}:H{lastRow})", sPaid, XlsxStyle.TotalInt));
-                tot.Cells.Add(XlsxSheet.Formula(9, $"SUM(I{firstRow}:I{lastRow})", sUnp, XlsxStyle.TotalInt));
-                tot.Cells.Add(XlsxSheet.Formula(10, sItem == 0 ? "1" : $"H{tot.RowIndex}/D{tot.RowIndex}", sItem == 0 ? 1.0 : (double)sPaid / sItem, XlsxStyle.TotalPct));
-            }
-            else
-            {
-                for (var col = 3; col <= 9; col++) tot.Cells.Add(XlsxSheet.Number(col, 0, XlsxStyle.TotalInt));
-                tot.Cells.Add(XlsxSheet.Number(10, 1, XlsxStyle.TotalPct));
-            }
-            s1.AddBlankRow(12);
-        }
-
-        AppendSection(table2AHeader, table2ALabelCol, XlsxStyle.HeaderGreen, table2ARows);
-        AppendSection(table2BHeader, table2BLabelCol, XlsxStyle.HeaderBlue, table2BRows);
+        AppendSummarySection(s1, table2AHeader, table2ALabelCol, XlsxStyle.HeaderGreen, table2ARows, pendingColumnHeader);
+        AppendSummarySection(s1, table2BHeader, table2BLabelCol, XlsxStyle.HeaderBlue, table2BRows, pendingColumnHeader);
+        AppendSummarySection(s1, "II.C. THỐNG KÊ THEO KHÁCH HÀNG (CIF)", "CIF — Khách hàng", XlsxStyle.HeaderSlate,
+            BuildCustomerSummary(exportItems), pendingColumnHeader);
 
         // ---- Sheet 2: 2. Gom chứng từ ----
         var s2 = BuildGroupedItemSheet(
