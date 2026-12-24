@@ -22,6 +22,7 @@ public static class DebtUiHelpers
         RoleAdmin => "Quản trị viên (Admin)",
         RoleManager => "Lãnh đạo phòng (SUP)",
         RoleStaff => "Nhân viên (Staff)",
+        RolePgdCounter => "Cán bộ tác nghiệp (PGD)",
         _ => string.IsNullOrWhiteSpace(role) ? "—" : role
     };
 
@@ -29,11 +30,19 @@ public static class DebtUiHelpers
     {
         WorkflowDirectPdv => "Chuyển thẳng PDV",
         WorkflowPkhPqln => "Luồng PKH → PQLN",
+        WorkflowPgdInternal => "Nội bộ PGD",
         _ => "Tiêu chuẩn"
     };
 
-    public static bool CanSeePktWorkflow(string? deptCode, string? role = null)
+    /// <summary>
+    /// Người xem có thấy các bước chuyển PKT không. Luồng nội bộ PGD: tác nghiệp và lãnh đạo PGD thấy,
+    /// cán bộ tạo hồ sơ chỉ thấy "Hoàn tất" khi đủ chứng từ, giống khối bán hàng ở các luồng khác.
+    /// </summary>
+    public static bool CanSeePktWorkflow(string? deptCode, string? role = null, string? workflowType = null)
     {
+        if (IsPgdInternal(workflowType) && IsPgdDept(deptCode))
+            return role is RoleManager or RolePgdCounter or RoleAdmin;
+
         if (string.IsNullOrWhiteSpace(deptCode) && string.IsNullOrWhiteSpace(role))
             return true;
 
@@ -47,25 +56,43 @@ public static class DebtUiHelpers
     public static bool IsPktTransitionStatus(string? status) =>
         status is "PdvPendingTransferPkt" or "PktPendingReceive" or "PktReceived" or "PktRejected";
 
-    public static string EffectiveStatusForViewer(string status, string? deptCode, string? role = null) =>
-        !CanSeePktWorkflow(deptCode, role) && IsPktTransitionStatus(status)
+    public static string EffectiveStatusForViewer(string status, string? deptCode, string? role = null, string? workflowType = null) =>
+        !CanSeePktWorkflow(deptCode, role, workflowType) && IsPktTransitionStatus(status)
             ? "Completed"
             : status;
 
-    /// <summary>Nhãn trạng thái hồ sơ; với luồng PKH → PDV, phòng thấy bước PKT biết thêm hồ sơ lưu ở đâu.</summary>
+    /// <summary>Phòng đang giữ hồ sơ theo quyền người xem: không thấy bước PKT thì coi như hồ sơ còn ở bên tiếp nhận.</summary>
+    public static string? EffectiveDeptCode(DebtDocumentDto d, string? deptCode, string? role) =>
+        !CanSeePktWorkflow(deptCode, role, d.WorkflowType) && (IsPktTransitionStatus(d.Status) || d.CurrentDepartmentCode == DeptPkt)
+            ? (IsPgdInternal(d.WorkflowType) ? d.OriginDepartmentCode : DeptPdv)
+            : d.CurrentDepartmentCode;
+
+    /// <summary>Tên phòng nợ / phòng được nợ để hiển thị: ở luồng nội bộ PGD hai bên cùng phòng nên ghi tên bộ phận.</summary>
+    public static string DebtSourceLabel(string sourceCode, string? workflowType)
+        => IsPgdInternal(workflowType) ? CreditUnitName : sourceCode;
+
+    public static string DebtTargetLabel(string targetCode, string? workflowType)
+        => IsPgdInternal(workflowType) ? CounterUnitName : targetCode;
+
+    /// <summary>Nhãn trạng thái hồ sơ; với luồng PKH → PDV và nội bộ PGD, phòng thấy bước PKT biết thêm hồ sơ lưu ở đâu.</summary>
     public static string DocumentStatusLabel(
         string status, string? workflowType, DateTime? pktConfirmedAt, string? deptCode, string? role)
     {
-        if (workflowType == WorkflowDirectPdv && status == "Completed" && CanSeePktWorkflow(deptCode, role))
-            return pktConfirmedAt.HasValue ? "Hoàn tất · Đã chuyển PKT" : "Hoàn tất · Lưu tại PDV";
+        if (IsDirectFlow(workflowType) && status == "Completed" && CanSeePktWorkflow(deptCode, role, workflowType))
+            return pktConfirmedAt.HasValue ? "Hoàn tất · Đã chuyển PKT"
+                : IsPgdInternal(workflowType) ? "Hoàn tất · Lưu tại PGD" : "Hoàn tất · Lưu tại PDV";
         return StatusLabel(status, deptCode, role, workflowType);
     }
 
     public static string StatusLabel(string status, string? deptCode = null, string? role = null, string? workflowType = null)
     {
-        var eff = EffectiveStatusForViewer(status, deptCode, role);
-        if (workflowType == WorkflowDirectPdv && eff == "PdvPendingTransferPkt")
+        var eff = EffectiveStatusForViewer(status, deptCode, role, workflowType);
+        if (IsDirectFlow(workflowType) && eff == "PdvPendingTransferPkt")
             return "Đủ CT · Chờ chọn nơi lưu";
+        if (IsPgdInternal(workflowType) && eff == "PdvPendingReceive")
+            return "Chờ tác nghiệp nhận";
+        if (IsPgdInternal(workflowType) && eff == "PdvReceived")
+            return "Tác nghiệp đang xử lý";
         return eff switch
         {
             "PkhPendingSup" => "Chờ SUP duyệt",
@@ -88,9 +115,9 @@ public static class DebtUiHelpers
         };
     }
 
-    public static string StatusPillClass(string status, string? deptCode = null, string? role = null)
+    public static string StatusPillClass(string status, string? deptCode = null, string? role = null, string? workflowType = null)
     {
-        var eff = EffectiveStatusForViewer(status, deptCode, role);
+        var eff = EffectiveStatusForViewer(status, deptCode, role, workflowType);
         return eff switch
         {
             "PkhPendingSup" or "PqlnPendingReceive" or "PdvPendingReceive" or "PktPendingReceive" => "pill-amber",
@@ -104,7 +131,7 @@ public static class DebtUiHelpers
 
     public static string CurrentHandlerText(DebtDocumentDto d, string? deptCode = null, string? role = null)
     {
-        var eff = EffectiveStatusForViewer(d.Status, deptCode, role);
+        var eff = EffectiveStatusForViewer(d.Status, deptCode, role, d.WorkflowType);
         return eff switch
         {
             "PkhPendingSup" => $"SUP {d.OriginDepartmentCode ?? DeptPkh}",
@@ -112,7 +139,7 @@ public static class DebtUiHelpers
             "PqlnPendingReceive" => "Chờ PQLN nhận",
             "PqlnReceived" or "ReturnedToPqln" or "PqlnApproved" => d.PqlnReceiverName ?? "—",
             "PqlnPendingSup" => "SUP PQLN",
-            "PdvPendingReceive" => "Chờ PDV nhận",
+            "PdvPendingReceive" => IsPgdInternal(d.WorkflowType) ? "Chờ tác nghiệp nhận" : "Chờ PDV nhận",
             "PdvReceived" or "PdvEntryApproved" => d.PdvReceiverName ?? "—",
             "PdvPendingTransferPkt" or "PktRejected" => d.PdvFinalVerifierName ?? d.PdvReceiverName ?? "—",
             "PktPendingReceive" => "Chờ PKT nhận",
@@ -139,10 +166,12 @@ public static class DebtUiHelpers
             return null;
         }
 
-        if (role != RoleStaff)
+        // Tác nghiệp PGD làm các việc của PDV nhưng chỉ với hồ sơ nội bộ của PGD mình
+        var isCounter = IsPgdCounter(role, dept);
+        if (isCounter ? !IsPgdInternal(wf) || dept != origin : role != RoleStaff)
             return null;
 
-        if (IsSalesDept(dept) && d.CreatedByUserId == userId)
+        if (!isCounter && IsSalesDept(dept) && d.CreatedByUserId == userId)
         {
             if (d.Status == "ReturnedToPkh")
                 return "Gửi lại SUP";
@@ -151,7 +180,7 @@ public static class DebtUiHelpers
             return null;
         }
 
-        if (dept == DeptPqln && wf != WorkflowDirectPdv)
+        if (dept == DeptPqln && !IsDirectFlow(wf))
         {
             if (d.Status == "PqlnPendingReceive")
                 return "Tiếp nhận";
@@ -165,7 +194,7 @@ public static class DebtUiHelpers
             return null;
         }
 
-        if (dept == DeptPdv && wf != WorkflowPkhPqln)
+        if (isCounter || (dept == DeptPdv && wf != WorkflowPkhPqln && !IsPgdInternal(wf)))
         {
             if (d.Status == "PdvPendingReceive")
                 return "Tiếp nhận";
@@ -174,9 +203,9 @@ public static class DebtUiHelpers
             if (finalVerifier == userId)
             {
                 if (d.Status == "PdvPendingTransferPkt")
-                    return wf == WorkflowDirectPdv ? "Chọn nơi lưu" : "Chuyển PKT";
+                    return IsDirectFlow(wf) ? "Chọn nơi lưu" : "Chuyển PKT";
                 if (d.Status == "PktRejected")
-                    return wf == WorkflowDirectPdv ? "Chọn lại nơi lưu" : "Chuyển lại PKT";
+                    return IsDirectFlow(wf) ? "Chọn lại nơi lưu" : "Chuyển lại PKT";
             }
 
             if (d.PdvReceiverId == userId)
@@ -218,7 +247,7 @@ public static class DebtUiHelpers
     {
         var open = (d.DebtItemPreviews ?? []).Where(x => x.SourceCode != DeptPqln && x.Tone != "success").ToList();
         if (open.Count == 0 || open.Any(x => x.Tone != "primary")) return "Bổ sung CT";
-        return WaitingActionPrefix + (d.Status == "PkhPendingSup" ? "SUP duyệt" : JoinDepts(open.Select(x => x.TargetCode)));
+        return WaitingActionPrefix + (d.Status == "PkhPendingSup" ? "SUP duyệt" : JoinDepts(open.Select(x => DebtTargetLabel(x.TargetCode, d.WorkflowType))));
     }
 
     /// <summary>PDV sau bút toán: có chứng từ đã bổ sung thì xác nhận, chưa có thì chờ phòng còn nợ.</summary>
@@ -226,7 +255,7 @@ public static class DebtUiHelpers
     {
         var open = (d.DebtItemPreviews ?? []).Where(x => x.TargetCode == DeptPdv && x.Tone != "success").ToList();
         if (open.Count == 0 || open.Any(x => x.Tone == "primary")) return "Xác nhận CT";
-        return WaitingActionPrefix + JoinDepts(open.Select(x => x.SourceCode == DeptPkh ? d.OriginDepartmentCode ?? DeptPkh : x.SourceCode));
+        return WaitingActionPrefix + JoinDepts(open.Select(x => DebtSourceLabel(x.SourceCode == DeptPkh ? d.OriginDepartmentCode ?? DeptPkh : x.SourceCode, d.WorkflowType)));
     }
 
     static string JoinDepts(IEnumerable<string> codes) => string.Join(", ", codes.Distinct().Order());

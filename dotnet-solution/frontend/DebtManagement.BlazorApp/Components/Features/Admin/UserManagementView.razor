@@ -3,6 +3,7 @@
 @using DebtManagement.BlazorApp.Models
 @using static DebtManagement.BlazorApp.Models.DebtUiHelpers
 @using Microsoft.EntityFrameworkCore
+@using DebtManagement.Shared.Constants
 
 @inject DebtManagement.Infrastructure.Data.AppDbContext Db
 @inject BlazorSession Session
@@ -70,6 +71,7 @@
                 <option value="admin">Quản trị viên</option>
                 <option value="manager">LĐP (SUP)</option>
                 <option value="staff">Nhân viên</option>
+                <option value="@WorkflowConstants.RolePgdCounter">Cán bộ tác nghiệp (PGD)</option>
             </select>
 
             <select class="form-select" style="width: 165px; height: 40px; border-radius: 12px; font-size: 13.5px;" @bind="userStatusFilter">
@@ -145,6 +147,10 @@
                                 else if (u.Role == "manager")
                                 {
                                     <span style="color: #374151; font-size: 13.5px;">LĐP (SUP)</span>
+                                }
+                                else if (u.Role == WorkflowConstants.RolePgdCounter)
+                                {
+                                    <span style="color: #374151; font-size: 13.5px;">Cán bộ tác nghiệp (PGD)</span>
                                 }
                                 else
                                 {
@@ -300,6 +306,10 @@
             {
                 <div class="alert alert-danger py-2 small mb-3 rounded-3">@userError</div>
             }
+            @if (!string.IsNullOrEmpty(userWarning))
+            {
+                <div class="alert alert-warning py-2 small mb-3 rounded-3">@userWarning <b>Bấm lưu lần nữa nếu vẫn muốn đổi.</b></div>
+            }
 
             <div class="mb-3">
                 <label class="form-label fw-semibold mb-1" style="font-size: 13.5px; color: #1f2937;">Họ và tên</label>
@@ -317,7 +327,7 @@
             <div class="row g-3 mb-3">
                 <div class="col-6">
                     <label class="form-label fw-semibold mb-1" style="font-size: 13.5px; color: #1f2937;">Phòng ban</label>
-                    <select class="form-select vcb-um-input" @bind="userFormDeptId">
+                    <select class="form-select vcb-um-input" @bind="userFormDeptId" @bind:after="OnUserFormDeptChanged">
                         @foreach (var dept in AssignableDepartments)
                         {
                             <option value="@dept.Id">@dept.Code — @dept.Name</option>
@@ -331,6 +341,10 @@
                         <option value="admin">Quản trị viên</option>
                         <option value="manager">LĐP (SUP)</option>
                         <option value="staff">Nhân viên</option>
+                        @if (IsPgdFormDept || userFormRole == WorkflowConstants.RolePgdCounter)
+                        {
+                            <option value="@WorkflowConstants.RolePgdCounter">Cán bộ tác nghiệp (PGD)</option>
+                        }
                     </select>
                 </div>
             </div>
@@ -421,6 +435,20 @@
     string? userError;
     string? userSuccess;
 
+    string? userWarning;
+
+    // DeptOption trong màn hình này nạp Code = tên phòng, Name = mã phòng nên so cả hai
+    bool IsPgdFormDept => allDepartments.Any(d => d.Id == userFormDeptId
+        && (WorkflowConstants.IsPgdDept(d.Code) || WorkflowConstants.IsPgdDept(d.Name)));
+
+    // Vai trò tác nghiệp chỉ có ở PGD: đổi sang phòng khác thì trả về Nhân viên
+    void OnUserFormDeptChanged()
+    {
+        userWarning = null;
+        if (!IsPgdFormDept && userFormRole == WorkflowConstants.RolePgdCounter)
+            userFormRole = WorkflowConstants.RoleStaff;
+    }
+
     int userPage = 1;
     int userPageSize = 10;
 
@@ -496,6 +524,7 @@
         userFormDeptId = AssignableDepartments.FirstOrDefault()?.Id ?? Guid.Empty;
         userFormRole = "staff";
         userFormIsActive = true;
+        userWarning = null;
         userError = null;
         userSuccess = null;
         showUserForm = true;
@@ -512,6 +541,7 @@
         userFormDeptId = u.DepartmentId ?? AssignableDepartments.FirstOrDefault()?.Id ?? Guid.Empty;
         userFormRole = u.Role;
         userFormIsActive = u.IsActive;
+        userWarning = null;
         userError = null;
         userSuccess = null;
         showUserForm = true;
@@ -522,6 +552,7 @@
         showUserForm = false;
         editingUserId = null;
         userError = null;
+        userWarning = null;
     }
 
     async Task SaveUserAsync()
@@ -579,18 +610,28 @@
                     ? null
                     : (string.IsNullOrWhiteSpace(userFormPassword) ? null : userFormPassword);
 
-                await UserService.UpdateAsync(editingUserId.Value, new UpdateUserRequest(
+                var update = new UpdateUserRequest(
                     userFormName.Trim(),
                     userFormDeptId,
                     userFormRole,
                     userFormIsActive,
-                    updatedPassword));
+                    updatedPassword);
+
+                // Còn hồ sơ dở dang: cảnh báo một lần, bấm Lưu lần nữa mới thực hiện
+                var warning = await UserService.GetChangeWarningAsync(editingUserId.Value, update);
+                if (warning != null && warning != userWarning)
+                {
+                    userWarning = warning;
+                    return;
+                }
+                await UserService.UpdateAsync(editingUserId.Value, update);
 
                 userSuccess = $"Đã cập nhật thông tin cho '{userFormName.Trim()}'.";
             }
 
             showUserForm = false;
             editingUserId = null;
+            userWarning = null;
             allUsers = (await UserService.GetAllAsync()).ToList();
         }
         catch (Exception e) { userError = e.Message; }
@@ -606,15 +647,18 @@
         try
         {
             await Session.EnsureAdminAsync();
-            await UserService.UpdateAsync(u.Id, new UpdateUserRequest(
+            var update = new UpdateUserRequest(
                 u.Name,
                 u.DepartmentId ?? Guid.Empty,
                 u.Role,
                 !u.IsActive,
-                null));
+                null);
+            var warning = await UserService.GetChangeWarningAsync(u.Id, update);
+            await UserService.UpdateAsync(u.Id, update);
 
             allUsers = (await UserService.GetAllAsync()).ToList();
-            userSuccess = u.IsActive ? $"Đã khóa tài khoản {u.Name}." : $"Đã mở khóa tài khoản {u.Name}.";
+            userSuccess = (u.IsActive ? $"Đã khóa tài khoản {u.Name}." : $"Đã mở khóa tài khoản {u.Name}.")
+                + (warning == null ? "" : " Lưu ý: " + warning);
         }
         catch (Exception e) { userError = e.Message; }
         finally { isSubmitting = false; }
@@ -630,6 +674,7 @@
             {
                 "admin" => "Quản trị viên",
                 "manager" => "LĐP (SUP)",
+                WorkflowConstants.RolePgdCounter => "Cán bộ tác nghiệp (PGD)",
                 _ => "Nhân viên"
             };
             var statusText = u.IsActive ? "Hoạt động" : "Đã khóa";

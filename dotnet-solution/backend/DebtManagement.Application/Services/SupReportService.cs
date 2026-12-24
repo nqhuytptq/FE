@@ -74,7 +74,6 @@ public class SupReportService : ISupReportService
             var detail = await _docService.GetByIdAsync(d.Id, currentUserId);
             if (detail == null) continue;
 
-            var isDirectPdv = detail.WorkflowType == WorkflowConstants.WorkflowDirectPdv;
             var isPkhPqln = detail.WorkflowType == WorkflowConstants.WorkflowPkhPqln;
 
             var salesItems = detail.DebtItems
@@ -86,9 +85,9 @@ public class SupReportService : ISupReportService
                 var targetCode = ResolveTargetDept(item, detail.WorkflowType);
                 var isPdvTarget = targetCode == WorkflowConstants.DeptPdv && !isPkhPqln;
 
-                var owedToDept = isPdvTarget ? WorkflowConstants.DeptPdv : WorkflowConstants.DeptPqln;
+                var owedToDept = isPdvTarget ? PdvStageUnit(detail.WorkflowType) : WorkflowConstants.DeptPqln;
                 var owedToHandler = isPdvTarget
-                    ? (detail.PdvReceiverName ?? "Chờ PDV tiếp nhận")
+                    ? (detail.PdvReceiverName ?? $"Chờ {owedToDept} tiếp nhận")
                     : (detail.PqlnReceiverName ?? "Chờ PQLN tiếp nhận");
 
                 var isVerified = isPdvTarget ? item.IsVerifiedByPdv : item.IsVerifiedByPqln;
@@ -128,7 +127,7 @@ public class SupReportService : ISupReportService
 
         foreach (var d in docs)
         {
-            var goesThroughPqln = d.WorkflowType != WorkflowConstants.WorkflowDirectPdv
+            var goesThroughPqln = !WorkflowConstants.IsDirectFlow(d.WorkflowType)
                                   && d.Status != WorkflowConstants.StatusNames.PkhPendingSup;
 
             if (!goesThroughPqln && d.TotalDebtItems == 0)
@@ -234,13 +233,22 @@ public class SupReportService : ISupReportService
         return new SupPqlnFullReportDto(receivedReport, originatedReport);
     }
 
-    public async Task<SupPdvFullReportDto> GetPdvSupReportAsync(Guid currentUserId)
+    public Task<SupPdvFullReportDto> GetPdvSupReportAsync(Guid currentUserId)
+        => BuildReceiverReportAsync(currentUserId, pgdInternal: false);
+
+    public Task<SupPdvFullReportDto> GetPgdCounterSupReportAsync(Guid currentUserId, string? pgdCode = null)
+        => BuildReceiverReportAsync(currentUserId, pgdInternal: true, pgdCode);
+
+    // Hồ sơ ở bên tiếp nhận: phòng PDV, hoặc bộ phận Tác nghiệp của PGD (luồng nội bộ).
+    private async Task<SupPdvFullReportDto> BuildReceiverReportAsync(Guid currentUserId, bool pgdInternal, string? pgdCode = null)
     {
         var docs = await _docService.GetAllAsync(null, null, null, currentUserId);
         var dueInfos = await LoadDueInfosAsync(docs);
 
         var pdvDocs = docs.Where(d =>
             d.WorkflowType != WorkflowConstants.WorkflowPkhPqln &&
+            WorkflowConstants.IsPgdInternal(d.WorkflowType) == pgdInternal &&
+            (pgdCode == null || string.Equals(d.OriginDepartmentCode, pgdCode, StringComparison.OrdinalIgnoreCase)) &&
             d.Status is
                 WorkflowConstants.StatusNames.PdvPendingReceive or
                 WorkflowConstants.StatusNames.PdvReceived or
@@ -261,8 +269,8 @@ public class SupReportService : ISupReportService
             var detail = await _docService.GetByIdAsync(d.Id, currentUserId);
             if (detail == null) continue;
 
-            var isDirectPdv = detail.WorkflowType == WorkflowConstants.WorkflowDirectPdv;
-            var pdvReceiver = detail.PdvReceiverName ?? "Chờ PDV tiếp nhận";
+            var isDirectPdv = WorkflowConstants.IsDirectFlow(detail.WorkflowType);
+            var pdvReceiver = detail.PdvReceiverName ?? $"Chờ {PdvStageUnit(detail.WorkflowType)} tiếp nhận";
 
             var salesItemRows = detail.DebtItems
                 .Where(i => WorkflowConstants.IsSalesDept(i.SourceDepartmentCode ?? detail.OriginDepartmentCode ?? WorkflowConstants.DeptPkh))
@@ -273,7 +281,7 @@ public class SupReportService : ISupReportService
                     var isPdvTarget = targetCode == WorkflowConstants.DeptPdv;
                     var isVerified = isPdvTarget ? item.IsVerifiedByPdv : item.IsVerifiedByPqln;
                     var verifiedAt = isPdvTarget ? item.PdvVerifiedAt : item.PqlnVerifiedAt;
-                    var targetDept = isPdvTarget ? WorkflowConstants.DeptPdv : WorkflowConstants.DeptPqln;
+                    var targetDept = isPdvTarget ? PdvStageUnit(detail.WorkflowType) : WorkflowConstants.DeptPqln;
                     var targetHandler = isPdvTarget
                         ? pdvReceiver
                         : (detail.PqlnReceiverName ?? "Chờ PQLN tiếp nhận");
@@ -330,7 +338,7 @@ public class SupReportService : ISupReportService
                 detail.Status,
                 detail.IssueDate,
                 creatorDisplay,
-                isDirectPdv ? "— (Chuyển thẳng)" : (detail.PqlnReceiverName ?? "—"),
+                pgdInternal ? "—" : isDirectPdv ? "— (Chuyển thẳng)" : (detail.PqlnReceiverName ?? "—"),
                 pdvReceiver,
                 salesTotalQty,
                 salesPaidQty,
@@ -385,9 +393,12 @@ public class SupReportService : ISupReportService
 
     private static readonly (int Rank, DateOnly Due) PaidSortKey = (9, DateOnly.MaxValue);
 
+    private static string PdvStageUnit(string workflowType)
+        => WorkflowConstants.IsPgdInternal(workflowType) ? WorkflowConstants.CounterUnitName : WorkflowConstants.DeptPdv;
+
     private static string ResolveTargetDept(DebtItemDto item, string workflowType)
     {
-        if (workflowType == WorkflowConstants.WorkflowDirectPdv)
+        if (WorkflowConstants.IsDirectFlow(workflowType))
             return WorkflowConstants.DeptPdv;
         if (workflowType == WorkflowConstants.WorkflowPkhPqln)
             return WorkflowConstants.DeptPqln;

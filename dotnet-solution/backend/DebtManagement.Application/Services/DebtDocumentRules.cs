@@ -10,6 +10,7 @@ internal static class DebtDocumentRules
     public const string WorkflowStandard = WorkflowConstants.WorkflowStandard;
     public const string WorkflowDirectPdv = WorkflowConstants.WorkflowDirectPdv;
     public const string WorkflowPkhPqln = WorkflowConstants.WorkflowPkhPqln;
+    public const string WorkflowPgdInternal = WorkflowConstants.WorkflowPgdInternal;
 
     public static async Task<(AppUser User, Department? Dept)> GetActorAsync(
         IUserRepository users,
@@ -33,6 +34,15 @@ internal static class DebtDocumentRules
 
     public static Department? GetOriginDepartment(DebtDocument d)
     {
+        // Nội bộ PGD: hồ sơ ở lại PGD ban đầu kể cả khi người tạo đã chuyển phòng.
+        if (WorkflowConstants.IsPgdInternal(d.WorkflowType))
+        {
+            var pgd = d.DebtItems.Select(i => i.SourceDepartment).FirstOrDefault(x => WorkflowConstants.IsPgdDept(x?.Code))
+                ?? (WorkflowConstants.IsPgdDept(d.CurrentDepartment?.Code) ? d.CurrentDepartment : null)
+                ?? d.History.OrderBy(h => h.CreatedAt).Select(h => h.ToDepartment).FirstOrDefault(x => WorkflowConstants.IsPgdDept(x?.Code));
+            if (pgd != null) return pgd;
+        }
+
         if (IsSpecificSalesDept(d.CreatedByUser?.Department?.Code))
             return d.CreatedByUser!.Department;
 
@@ -82,7 +92,7 @@ internal static class DebtDocumentRules
     public static string GetTargetDepartmentCode(DebtItem x, string workflowType, Guid? pqlnDeptId = null, Guid? pdvDeptId = null)
     {
         var wf = NormalizeWorkflowType(workflowType);
-        if (wf == WorkflowDirectPdv)
+        if (WorkflowConstants.IsDirectFlow(wf))
             return WorkflowConstants.DeptPdv;
         if (wf == WorkflowPkhPqln)
             return WorkflowConstants.DeptPqln;
@@ -188,13 +198,15 @@ internal static class DebtDocumentRules
             return WorkflowDirectPdv;
         if (string.Equals(trimmed, WorkflowPkhPqln, StringComparison.OrdinalIgnoreCase))
             return WorkflowPkhPqln;
+        if (WorkflowConstants.IsPgdInternal(trimmed))
+            return WorkflowPgdInternal;
         return WorkflowStandard;
     }
 
     public static string NormalizeSalesTargetDeptCode(string workflowType)
     {
         var wf = NormalizeWorkflowType(workflowType);
-        if (wf == WorkflowDirectPdv)
+        if (WorkflowConstants.IsDirectFlow(wf))
             return WorkflowConstants.DeptPdv;
 
         // Luồng PKH → PQLN và luồng tiêu chuẩn: hồ sơ phải đi qua PQLN nên khối bán hàng chỉ được nợ PQLN.
@@ -219,10 +231,25 @@ internal static class DebtDocumentRules
 
     /// <summary>
     /// Luồng có bước cuối do PDV thực hiện khi đủ chứng từ: luồng tiêu chuẩn phải chuyển PKT,
-    /// luồng PKH → PDV thì PDV chọn lưu hồ sơ tại phòng hoặc chuyển PKT.
+    /// luồng PKH → PDV và nội bộ PGD thì bên tiếp nhận chọn lưu hồ sơ tại phòng hoặc chuyển PKT.
     /// </summary>
     public static bool HasPdvFinalStep(string? workflowType)
-        => NormalizeWorkflowType(workflowType) is WorkflowStandard or WorkflowDirectPdv;
+        => NormalizeWorkflowType(workflowType) is WorkflowStandard or WorkflowDirectPdv or WorkflowPgdInternal;
+
+    /// <summary>
+    /// Cán bộ thuộc bên tiếp nhận ở chặng PDV: nhân viên PDV, hoặc cán bộ tác nghiệp của đúng PGD ở luồng nội bộ.
+    /// </summary>
+    public static bool IsPdvStageStaff(AppUser user, Department? dept, DebtDocument d)
+        => WorkflowConstants.IsPgdInternal(d.WorkflowType)
+            ? WorkflowConstants.IsPgdCounter(user.Role, dept?.Code)
+              && string.Equals(dept!.Code.Trim(), GetOriginDepartmentCode(d), StringComparison.OrdinalIgnoreCase)
+            : dept?.Code == WorkflowConstants.DeptPdv && user.Role == WorkflowConstants.RoleStaff;
+
+    /// <summary>Tên bên tiếp nhận ở chặng PDV, dùng trong thông báo và lịch sử: "PDV" hoặc "tác nghiệp PGD_CD".</summary>
+    public static string PdvStageName(DebtDocument d)
+        => WorkflowConstants.IsPgdInternal(d.WorkflowType)
+            ? $"tác nghiệp {GetOriginDepartmentCode(d)}"
+            : WorkflowConstants.DeptPdv;
 
     /// <summary>
     /// Thời điểm PDV chọn "Lưu tại PDV" (luồng PKH → PDV); null nếu chưa chọn, đã chuyển PKT,
@@ -250,11 +277,17 @@ internal static class DebtDocumentRules
         var code = dept?.Code?.Trim().ToUpperInvariant();
         var wf = NormalizeWorkflowType(d.WorkflowType);
 
-        if (code == WorkflowConstants.DeptPqln && wf == WorkflowDirectPdv)
+        if (code == WorkflowConstants.DeptPqln && WorkflowConstants.IsDirectFlow(wf))
             return false;
 
-        if (code == WorkflowConstants.DeptPdv && wf == WorkflowPkhPqln)
+        if (code == WorkflowConstants.DeptPdv && (wf is WorkflowPkhPqln or WorkflowPgdInternal))
             return false;
+
+        // Cán bộ tác nghiệp PGD: chỉ hồ sơ nội bộ của PGD mình đang chờ nhận hoặc do mình giữ.
+        if (user.Role == WorkflowConstants.RolePgdCounter)
+            return wf == WorkflowPgdInternal
+                && IsPdvStageStaff(user, dept, d)
+                && (d.Status == DocumentStatus.PdvPendingReceive || d.PdvReceiverId == user.Id);
 
         if (user.Role == WorkflowConstants.RoleManager)
         {
@@ -304,7 +337,7 @@ internal static class DebtDocumentRules
 
     public static bool CanEdit(AppUser user, Department? dept, DebtDocument d)
     {
-        if (user.Role is WorkflowConstants.RoleAdmin or WorkflowConstants.RoleManager) return false;
+        if (user.Role is WorkflowConstants.RoleAdmin or WorkflowConstants.RoleManager or WorkflowConstants.RolePgdCounter) return false;
         var code = dept?.Code;
         if (WorkflowConstants.IsSalesDept(code))
             return d.CreatedByUserId == user.Id

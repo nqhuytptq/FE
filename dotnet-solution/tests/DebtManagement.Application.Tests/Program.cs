@@ -476,5 +476,141 @@ await service.PqlnSubmitSupAsync(pq, null, ql.Id);
 await Supplement(pq, nv.Id, "A"); await Verify(pq, ql.Id, "A");
 Check("PKH-PQLN: vẫn tự hoàn tất khi đủ chứng từ", "Completed", St(pq));
 
+// ---------- Luồng nội bộ PGD tại quầy + vai trò Cán bộ tác nghiệp ----------
+const string Pgd = "pgd_noi_bo", Counter = "pgd_counter";
+var cd = depts.Add("PGD_CD");
+var llq = depts.Add("PGD_LLQ");
+var pA = users.Add("A", "staff", cd);
+var pB = users.Add("B", "staff", cd);
+var pSup = users.Add("supCD", "manager", cd);
+var lA = users.Add("A2", "staff", llq);
+var lC = users.Add("C2", Counter, llq);
+var lSup = users.Add("supLLQ", "manager", llq);
+var supQl = users.Add("supPQLN", "manager", pqln);
+async Task<Guid> CreateBy(AppUser who, string wf, params string[] names) => (await service.CreateAsync(new CreateDebtDocumentRequest
+{
+    CustomerName = "KH", CustomerType = "company", WorkflowType = wf, HasDebtDocuments = names.Length > 0,
+    DebtItems = names.Select(n => new CreateDebtItemRequest { ItemName = n, Quantity = 1 }).ToList()
+}, who.Id)).Id;
+async Task<string> All(params Func<Task>[] actions)
+{
+    var r = new List<string>();
+    foreach (var a in actions) r.Add(await Blocked(a));
+    return string.Join(",", r);
+}
+
+Check("PGD chưa có cán bộ tác nghiệp -> không tạo được hồ sơ nội bộ", "chặn", await Blocked(() => CreateBy(pA, Pgd, "x")));
+var pC = users.Add("C", Counter, cd);
+var pD = users.Add("D", Counter, cd);
+Check("KHDN, PQLN, PDV, tác nghiệp, SUP không tạo được hồ sơ nội bộ", "chặn,chặn,chặn,chặn,chặn", await All(
+    () => CreateBy(nv, Pgd, "x"), () => CreateBy(ql, Pgd, "x"), () => CreateBy(dv, Pgd, "x"), () => CreateBy(pC, Pgd, "x"), () => CreateBy(pSup, Pgd, "x")));
+Check("Tác nghiệp cũng không tạo được 3 luồng cũ; A vẫn tạo được", "chặn,chặn,chặn,OK,OK,OK", await All(
+    () => CreateBy(pC, Standard, "x"), () => CreateBy(pC, Direct, "x"), () => CreateBy(pC, PkhPqln, "x"),
+    () => CreateBy(pA, Standard, "x"), () => CreateBy(pA, Direct, "x"), () => CreateBy(pA, PkhPqln, "x")));
+
+var g1 = await CreateBy(pA, Pgd, "x", "y");
+Check("Chưa duyệt: tác nghiệp chưa thấy, không nhận được", "False chặn", $"{await Sees(pC, g1)} {await Blocked(() => service.PdvTakeOwnershipAsync(g1, pC.Id))}");
+Check("Chỉ SUP đúng PGD duyệt được", "chặn,chặn,chặn,OK", await All(
+    () => service.PkhSupApproveAsync(g1, null, lSup.Id), () => service.PkhSupApproveAsync(g1, null, sup.Id),
+    () => service.PkhSupApproveAsync(g1, null, pC.Id), () => service.PkhSupApproveAsync(g1, null, pSup.Id)));
+Check("Duyệt xong ở lại PGD, chờ tác nghiệp", "PdvPendingReceive PGD_CD", $"{St(g1)} {depts.L.Find(x => x.Id == docs.L[g1].CurrentDepartmentId).Code}");
+Check("A, B, SUP, PDV, tác nghiệp PGD khác đều không nhận được", "chặn,chặn,chặn,chặn,chặn", await All(
+    () => service.PdvTakeOwnershipAsync(g1, pA.Id), () => service.PdvTakeOwnershipAsync(g1, pB.Id), () => service.PdvTakeOwnershipAsync(g1, pSup.Id),
+    () => service.PdvTakeOwnershipAsync(g1, dv.Id), () => service.PdvTakeOwnershipAsync(g1, lC.Id)));
+async Task<string> Viewers(Guid id)
+{
+    var r = new List<string>();
+    foreach (var u in new[] { pA, pB, pC, pD, pSup, lA, lC, lSup, dv, supDv, ql, supQl, nv, sup, kt, supKt })
+        if (await Sees(u, id)) r.Add(u.Name);
+    return string.Join(",", r);
+}
+Check("Chờ nhận: chỉ A, C, D, SUP PGD thấy (PKT vốn xem được mọi hồ sơ)", "A,C,D,supCD,nvPKT,supPKT", await Viewers(g1));
+await service.PdvTakeOwnershipAsync(g1, pC.Id);
+Check("C nhận rồi: D không còn thấy", "A,C,supCD,nvPKT,supPKT", await Viewers(g1));
+Check("Mở trực tiếp hồ sơ: SUP PDV, B, PGD khác bị chặn", "chặn,chặn,chặn", await All(
+    () => service.GetByIdAsync(g1, supDv.Id), () => service.GetByIdAsync(g1, pB.Id), () => service.GetByIdAsync(g1, lSup.Id)));
+Check("Chỉ C đi được bút toán", "chặn,chặn,chặn,OK", await All(
+    () => service.PdvPostEntryAsync(g1, null, pD.Id), () => service.PdvPostEntryAsync(g1, null, pA.Id),
+    () => service.PdvPostEntryAsync(g1, null, dv.Id), () => service.PdvPostEntryAsync(g1, null, pC.Id)));
+Check("B và C không bổ sung thay A", "chặn,chặn", await All(() => Supplement(g1, pB.Id, "x"), () => Supplement(g1, pC.Id, "x")));
+await Supplement(g1, pA.Id, "x", "y");
+Check("A bổ sung: chứng từ vẫn phải chờ C xác nhận", "0 PdvEntryApproved", $"{docs.L[g1].DebtItems.Count(i => i.IsVerifiedByPdv)} {St(g1)}");
+Check("A, B, D, SUP không xác nhận được", "chặn,chặn,chặn,chặn", await All(
+    () => Verify(g1, pA.Id, "x"), () => Verify(g1, pB.Id, "x"), () => Verify(g1, pD.Id, "x"), () => Verify(g1, pSup.Id, "x")));
+Check("C từ chối 1 chứng từ, A bổ sung lại", "OK,OK,OK", await All(
+    () => service.RejectSupplementItemAsync(g1, ItemId(g1, "y"), new RejectSupplementItemRequest("mờ"), pC.Id),
+    () => Verify(g1, pC.Id, "x"), () => Supplement(g1, pA.Id, "y")));
+Check("Đổi người nhận: chỉ sang tác nghiệp cùng PGD, chỉ SUP PGD", "chặn,chặn,chặn,chặn,OK", await All(
+    () => service.ReassignReceiverAsync(g1, pB.Id, "PDV", "nghỉ", pSup.Id), () => service.ReassignReceiverAsync(g1, lC.Id, "PDV", "nghỉ", pSup.Id),
+    () => service.ReassignReceiverAsync(g1, pD.Id, "PDV", "nghỉ", supDv.Id), () => service.ReassignReceiverAsync(g1, pD.Id, "PDV", "nghỉ", lSup.Id),
+    () => service.ReassignReceiverAsync(g1, pD.Id, "PDV", "nghỉ", pSup.Id)));
+Check("Sau khi đổi: C hết quyền, D xác nhận -> chờ chọn nơi lưu", "chặn,OK PdvPendingTransferPkt",
+    await All(() => Verify(g1, pC.Id, "y"), () => Verify(g1, pD.Id, "y")) + " " + St(g1));
+Check("Chỉ D chọn nơi lưu", "chặn,chặn,chặn,OK", await All(
+    () => service.PdvStoreAtPdvAsync(g1, null, pC.Id), () => service.PdvStoreAtPdvAsync(g1, null, pSup.Id),
+    () => service.PdvStoreAtPdvAsync(g1, null, dv.Id), () => service.PdvStoreAtPdvAsync(g1, null, pD.Id)));
+Check("Lưu tại PGD -> hoàn tất, không mở lại", "Completed chặn", $"{St(g1)} {await Blocked(() => service.PdvTransferToPktAsync(g1, null, pD.Id))}");
+Check("Lịch sử không nhắc tới PDV", "0", $"{docs.L[g1].History.Count(h => (h.Notes ?? "").Contains("PDV"))}");
+
+var g2 = await CreateBy(pA, Pgd, "x");
+await service.PkhSupApproveAsync(g2, null, pSup.Id);
+await service.PdvTakeOwnershipAsync(g2, pC.Id);
+await service.PdvPostEntryAsync(g2, null, pC.Id);
+await Supplement(g2, pA.Id, "x"); await Verify(g2, pC.Id, "x");
+await service.PdvTransferToPktAsync(g2, null, pC.Id);
+Check("Ở PKT: PKT và PGD thấy, PDV/PQLN không", "A,C,supCD,nvPKT,supPKT", string.Join(",", (await Viewers(g2)).Split(',')));
+await service.PktTakeOwnershipAsync(g2, kt.Id);
+await service.PktRejectReceiveAsync(g2, "thiếu", kt.Id);
+Check("PKT từ chối -> về đúng PGD", "PktRejected PGD_CD", $"{St(g2)} {depts.L.Find(x => x.Id == docs.L[g2].CurrentDepartmentId).Code}");
+Check("PDV không chọn thay; C chọn lưu tại PGD", "chặn,OK Completed", await All(
+    () => service.PdvStoreAtPdvAsync(g2, null, dv.Id), () => service.PdvStoreAtPdvAsync(g2, null, pC.Id)) + " " + St(g2));
+
+var g3 = await CreateBy(pA, Pgd, "x");
+await service.PkhSupApproveAsync(g3, null, pSup.Id);
+await service.PdvTakeOwnershipAsync(g3, pC.Id);
+await service.ReturnByCodeAsync(g3, "PGD_CD", "sai CIF", pC.Id);
+Check("C trả hồ sơ về cho A, A gửi lại SUP", "ReturnedToPkh OK PkhPendingSup", $"{St(g3)} {await Blocked(() => service.ResubmitPkhAsync(g3, null, pA.Id))} {St(g3)}");
+pA.Department = khdn; pA.DepartmentId = khdn.Id;
+Check("A chuyển phòng: hồ sơ vẫn của PGD, SUP cũ duyệt được, SUP mới không", "chặn,OK PGD_CD", await All(
+    () => service.PkhSupApproveAsync(g3, null, sup.Id), () => service.PkhSupApproveAsync(g3, null, pSup.Id)) + " " + (await service.GetByIdAsync(g3, pSup.Id)).OriginDepartmentCode);
+pA.Department = cd; pA.DepartmentId = cd.Id;
+
+async Task<string> CounterReport(AppUser who, string code)
+    => string.Join(",", (await exportReports.GetPgdCounterSupReportAsync(who.Id, code)).Documents.Select(x => x.DocumentId == g1 ? "g1" : x.DocumentId == g2 ? "g2" : x.DocumentId == g3 ? "g3" : "?").Order());
+Check("Báo cáo Tác nghiệp: SUP CD thấy, SUP LLQ và Admin xem LLQ trống", "g1,g2,g3||", $"{await CounterReport(pSup, "PGD_CD")}|{await CounterReport(lSup, "PGD_LLQ")}|{await CounterReport(admin, "PGD_LLQ")}");
+Check("Báo cáo SUP PDV không có hồ sơ nội bộ", "False/False", $"{await InPdvReport(g1)}/{await InPdvReport(g2)}");
+
+// KPI: A bổ sung trễ 13/11 (hạn 10/11 hoặc 13/11 theo cấu hình PKH-PDV), tác nghiệp chọn trễ -> đều tính cho PGD
+async Task<string> PgdKpi(DateTime supplemented, DateTime? stored, DateTime? transfer = null)
+{
+    var doc = new DebtDocument
+    {
+        DocumentNumber = "NB", CustomerName = "KH", WorkflowType = Pgd, IssueDate = new(2026, 11, 2), EntryPostedAt = Day(2),
+        CreatedByUser = pA, CreatedByUserId = pA.Id, PdvReceiver = pC, PdvReceiverId = pC.Id, CurrentDepartment = cd, CurrentDepartmentId = cd.Id,
+        Status = stored != null ? DocumentStatus.Completed : transfer != null ? DocumentStatus.PktPendingReceive : DocumentStatus.PdvPendingTransferPkt, PktTransferredAt = transfer
+    };
+    var it = Item("a", cd, cd, supplemented);
+    it.IsVerifiedByPdv = true;
+    doc.DebtItems.Add(it);
+    doc.History.Add(new() { Action = DebtManagement.Domain.Entities.CirculationAction.Completed, StatusAfter = DocumentStatus.PdvPendingTransferPkt, CreatedAt = supplemented });
+    if (stored != null) doc.History.Add(new() { Action = CirculationAction.Completed, StatusAfter = DocumentStatus.Completed, CreatedAt = stored.Value });
+    var repo = new FakeKpi { L = new() { doc } };
+    var p = await new KpiCalculationService(repo, new WorkingCalendarService(repo, users), users, depts).CalculateOrRefreshPeriodAsync(2026, 11, admin.Id);
+    return string.Join(" | ", p.Violations.OrderBy(v => v.DebtItemId == null).Select(v => $"{v.FinalDepartmentCode} trễ {v.DelayWorkingDays} {v.ItemName}"));
+}
+Check("KPI nội bộ: đúng hạn cả hai -> không trừ", "", await PgdKpi(Day(9), Day(12)));
+Check("KPI nội bộ: A trễ và C trễ đều tính cho PGD, tách hai lỗi",
+    "PGD_CD trễ 3 a (Nợ Tác nghiệp) | PGD_CD trễ 1 Tác nghiệp: Chậm xác nhận / chọn nơi lưu hồ sơ", await PgdKpi(Day(18), Day(24)));
+Check("KPI nội bộ: chuyển PKT trễ", "PGD_CD trễ 1 Tác nghiệp: Chậm bàn giao hồ sơ sang PKT", await PgdKpi(Day(9), null, Day(13)));
+
+var userService = new UserService(users, depts, docs);
+Check("Vai trò tác nghiệp chỉ gán được ở PGD", "chặn,chặn,OK", await All(
+    () => userService.UpdateAsync(dv2.Id, new UpdateUserRequest(dv2.Name, pdv.Id, Counter, true, null)),
+    () => userService.CreateAsync(new CreateUserRequest("E", "e@x", "", khdn.Id, Counter)),
+    () => userService.CreateAsync(new CreateUserRequest("E", "e@x", "", cd.Id, Counter))));
+var g4 = await CreateBy(pB, Pgd, "x");
+Check("Cảnh báo khi đổi vai trò mà còn hồ sơ tự tạo", "True", $"{(await userService.GetChangeWarningAsync(pB.Id, new UpdateUserRequest("B", cd.Id, Counter, true, null)))?.Contains(docs.L[g4].DocumentNumber)}");
+Check("Không cảnh báo khi không đổi vai trò", "True", $"{await userService.GetChangeWarningAsync(pB.Id, new UpdateUserRequest("B", cd.Id, "staff", true, null)) == null}");
+
 Console.WriteLine(failed == 0 ? "\nTất cả đều đạt." : $"\n{failed} kiểm tra KHÔNG đạt.");
 return failed == 0 ? 0 : 1;

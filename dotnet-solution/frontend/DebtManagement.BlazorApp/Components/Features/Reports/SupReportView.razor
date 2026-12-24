@@ -61,7 +61,33 @@ else if (!string.IsNullOrEmpty(errorMessage))
 }
 else if (CanViewSupReport && IsSalesDept(ActiveReportDept) && pkhReport != null)
 {
-    @RenderOriginatedReport(pkhReport, pkhUnpaidPager, pkhPaidPager, isPqlnOriginated: false)
+    @if (IsPgdDept(ActiveReportDept) && pgdCounterReport != null)
+    {
+        <div class="vcb-surface p-2 px-3 mb-3">
+            <div class="vcb-tabs">
+                <button type="button"
+                        class="vcb-tab-btn @(pgdTab == "credit" ? "active" : "")"
+                        @onclick='() => { pgdTab = "credit"; ResetFilters(); }'>
+                    <span>1. Chứng từ PGD nợ</span>
+                    <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">@pkhReport.TotalItems CT</span>
+                </button>
+                <button type="button"
+                        class="vcb-tab-btn @(pgdTab == "counter" ? "active" : "")"
+                        @onclick='() => { pgdTab = "counter"; ResetFilters(); }'>
+                    <span>2. Hồ sơ Tác nghiệp tiếp nhận</span>
+                    <span class="badge rounded-pill bg-secondary-subtle text-dark" style="font-size: 11px;">@pgdCounterReport.TotalDocuments VB</span>
+                </button>
+            </div>
+        </div>
+    }
+    @if (pgdTab == "counter" && IsPgdDept(ActiveReportDept) && pgdCounterReport != null)
+    {
+        @RenderPdvDocumentSummary(pgdCounterReport, isPgd: true)
+    }
+    else
+    {
+        @RenderOriginatedReport(pkhReport, pkhUnpaidPager, pkhPaidPager, isPqlnOriginated: false)
+    }
 }
 else if (CanViewSupReport && ActiveReportDept == DeptPqln && pqlnReport != null)
 {
@@ -308,6 +334,7 @@ else
     string adminPreviewDept = "KHDN";
     string pqlnTab = "received";
     string pdvTab = "summary";
+    string pgdTab = "credit"; // "credit" | "counter"
 
     string searchText = "";
     string creatorFilter = "";
@@ -329,6 +356,7 @@ else
     SupOriginatedDebtReportDto? pkhReport;
     SupPqlnFullReportDto? pqlnReport;
     SupPdvFullReportDto? pdvReport;
+    SupPdvFullReportDto? pgdCounterReport;
 
     // Theo phòng của người xem: khối bán hàng và PQLN không thấy các bước PDV → PKT
     string DocStatusText(string status, string workflowType)
@@ -398,6 +426,9 @@ else
 
             if (IsSalesDept(ActiveReportDept))
             {
+                pgdCounterReport = IsPgdDept(ActiveReportDept)
+                    ? await ReportService.GetPgdCounterSupReportAsync(Session.CurrentUser.Id, ActiveReportDept)
+                    : null;
                 var raw = await ReportService.GetPkhSupReportAsync(Session.CurrentUser.Id);
                 if (CanPreviewAllDepts)
                 {
@@ -656,6 +687,12 @@ else
         {
             <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 10px;">
                 Chuyển thẳng PDV
+            </span>
+        }
+        else if (workflowType == WorkflowPgdInternal)
+        {
+            <span class="badge bg-secondary-subtle text-dark border" style="font-size: 10px;">
+                Nội bộ PGD
             </span>
         }
         else if (workflowType == WorkflowPkhPqln)
@@ -1453,8 +1490,10 @@ else
         </div>
     };
 
-    RenderFragment RenderPdvDocumentSummary(SupPdvFullReportDto pdv) => __builder =>
+    RenderFragment RenderPdvDocumentSummary(SupPdvFullReportDto pdv, bool isPgd = false) => __builder =>
     {
+        var unit = isPgd ? CounterUnitName : DeptPdv;
+        var place = isPgd ? "bộ phận Tác nghiệp" : "PDV";
         var pkhCountsByDoc = pdv.PkhDebtItems
             .GroupBy(x => x.DocumentId)
             .ToDictionary(
@@ -1528,7 +1567,7 @@ else
             <div class="vcb-kpi-btn" style="cursor: default; pointer-events: none;">
                 <div>
                     <div class="kpi-num">@pdv.TotalDocuments</div>
-                    <div class="kpi-lbl">Tổng văn bản tại PDV</div>
+                    <div class="kpi-lbl">Tổng văn bản tại @place</div>
                 </div>
                 <div class="kpi-ico" style="background: #eaf5ee; color: #0a7a42;"><i class="fa-solid fa-folder-open"></i></div>
             </div>
@@ -1544,18 +1583,21 @@ else
             <div class="vcb-kpi-btn" style="cursor: default; pointer-events: none;">
                 <div>
                     <div class="kpi-num text-primary">@pkhPaidCount / @pkhTotalCount</div>
-                    <div class="kpi-lbl">Nợ của Khối Bán hàng (Đã trả)</div>
+                    <div class="kpi-lbl">Nợ của @(isPgd ? CreditUnitName : "Khối Bán hàng") (Đã trả)</div>
                 </div>
                 <div class="kpi-ico" style="background: #eaf1fd; color: #1d63d0;"><i class="fa-solid fa-building"></i></div>
             </div>
 
-            <div class="vcb-kpi-btn" style="cursor: default; pointer-events: none;">
-                <div>
-                    <div class="kpi-num text-success">@pqlnPaidCount / @pqlnTotalCount</div>
-                    <div class="kpi-lbl">Nợ của PQLN (Đã trả)</div>
+            @if (!isPgd)
+            {
+                <div class="vcb-kpi-btn" style="cursor: default; pointer-events: none;">
+                    <div>
+                        <div class="kpi-num text-success">@pqlnPaidCount / @pqlnTotalCount</div>
+                        <div class="kpi-lbl">Nợ của PQLN (Đã trả)</div>
+                    </div>
+                    <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-clipboard-list"></i></div>
                 </div>
-                <div class="kpi-ico" style="background: #e6f7ed; color: #0e8a4a;"><i class="fa-solid fa-clipboard-list"></i></div>
-            </div>
+            }
         </div>
 
         <div class="vcb-surface p-3 px-4 mb-3">
@@ -1572,28 +1614,31 @@ else
                     <select class="form-select form-select-sm rounded-3" style="width: 235px; height: 36px;"
                             value="@creatorFilter"
                             @onchange="e => { creatorFilter = e.Value?.ToString() ?? string.Empty; pdvSummaryPager.Page = 1; }">
-                        <option value="">Tất cả CB PDV tiếp nhận (@pdvHandlers.Count)</option>
+                        <option value="">Tất cả CB @unit tiếp nhận (@pdvHandlers.Count)</option>
                         @foreach (var h in pdvHandlers)
                         {
                             <option value="@h">@h</option>
                         }
                     </select>
 
-                    <select class="form-select form-select-sm rounded-3" style="width: 215px; height: 36px;"
-                            value="@pdvWorkflowFilter"
-                            @onchange="e => { pdvWorkflowFilter = e.Value?.ToString() ?? string.Empty; pdvSummaryPager.Page = 1; }">
-                        <option value="">Mọi luồng xử lý</option>
-                        <option value="@WorkflowStandard">Tiêu chuẩn (PKH→PQLN→PDV)</option>
-                        <option value="@WorkflowDirectPdv">Chuyển thẳng (PKH→PDV)</option>
-                    </select>
+                    @if (!isPgd)
+                    {
+                        <select class="form-select form-select-sm rounded-3" style="width: 215px; height: 36px;"
+                                value="@pdvWorkflowFilter"
+                                @onchange="e => { pdvWorkflowFilter = e.Value?.ToString() ?? string.Empty; pdvSummaryPager.Page = 1; }">
+                            <option value="">Mọi luồng xử lý</option>
+                            <option value="@WorkflowStandard">Tiêu chuẩn (PKH→PQLN→PDV)</option>
+                            <option value="@WorkflowDirectPdv">Chuyển thẳng (PKH→PDV)</option>
+                        </select>
+                    }
                 </div>
 
                 <button type="button"
                         class="btn btn-sm bg-white border rounded-3 px-3 fw-medium"
                         style="height: 36px; white-space: nowrap;"
-                        title="Xuất Excel tổng hợp văn bản tại PDV"
+                        title="Xuất Excel tổng hợp văn bản tại @place"
                         disabled="@(filteredSummaries.Count == 0)"
-                        @onclick="() => ExportPdvSummaryReportAsync(pdv, filteredSummaries, pkhCountsByDoc, pqlnCountsByDoc)">
+                        @onclick="() => isPgd ? ExportPgdCounterReportAsync(pdv, filteredSummaries) : ExportPdvSummaryReportAsync(pdv, filteredSummaries, pkhCountsByDoc, pqlnCountsByDoc)">
                     <i class="fa-solid fa-file-excel text-success me-1"></i> Xuất Excel
                 </button>
             </div>
@@ -1603,7 +1648,7 @@ else
         <div class="vcb-surface">
             <div class="p-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="background: #f8fafc;">
                 <div class="d-flex align-items-center gap-2">
-                    <span class="fw-bold text-dark" style="font-size: 14.5px;">Tổng hợp văn bản tại PDV</span>
+                    <span class="fw-bold text-dark" style="font-size: 14.5px;">Tổng hợp văn bản tại @place</span>
                     <span class="badge rounded-pill bg-secondary-subtle text-dark">
                         @filteredSummaries.Count VB
                     </span>
@@ -1622,18 +1667,21 @@ else
                             @onclick='() => { pdvDocDebtFilter = "any_unpaid"; pdvSummaryPager.Page = 1; }'>
                         Còn nợ CT (@anyUnpaidCount)
                     </button>
-                    <button type="button"
-                            class="btn @(pdvDocDebtFilter == "pkh_unpaid" ? "btn-danger" : "btn-outline-danger")"
-                            style="white-space: nowrap;"
-                            @onclick='() => { pdvDocDebtFilter = "pkh_unpaid"; pdvSummaryPager.Page = 1; }'>
-                        Nợ PKH (@pkhUnpaidDocsCount)
-                    </button>
-                    <button type="button"
-                            class="btn @(pdvDocDebtFilter == "pqln_unpaid" ? "btn-primary" : "btn-outline-primary")"
-                            style="white-space: nowrap;"
-                            @onclick='() => { pdvDocDebtFilter = "pqln_unpaid"; pdvSummaryPager.Page = 1; }'>
-                        Nợ PQLN (@pqlnUnpaidDocsCount)
-                    </button>
+                    @if (!isPgd)
+                    {
+                        <button type="button"
+                                class="btn @(pdvDocDebtFilter == "pkh_unpaid" ? "btn-danger" : "btn-outline-danger")"
+                                style="white-space: nowrap;"
+                                @onclick='() => { pdvDocDebtFilter = "pkh_unpaid"; pdvSummaryPager.Page = 1; }'>
+                            Nợ PKH (@pkhUnpaidDocsCount)
+                        </button>
+                        <button type="button"
+                                class="btn @(pdvDocDebtFilter == "pqln_unpaid" ? "btn-primary" : "btn-outline-primary")"
+                                style="white-space: nowrap;"
+                                @onclick='() => { pdvDocDebtFilter = "pqln_unpaid"; pdvSummaryPager.Page = 1; }'>
+                            Nợ PQLN (@pqlnUnpaidDocsCount)
+                        </button>
+                    }
                     <button type="button"
                             class="btn @(pdvDocDebtFilter == "fully_paid" ? "btn-success" : "btn-outline-success")"
                             style="white-space: nowrap;"
@@ -1645,7 +1693,7 @@ else
 
             @if (filteredSummaries.Count == 0)
             {
-                <div class="p-4 text-center text-muted small">Không có văn bản nào tại PDV phù hợp điều kiện lọc.</div>
+                <div class="p-4 text-center text-muted small">Không có văn bản nào tại @place phù hợp điều kiện lọc.</div>
             }
             else
             {
@@ -1657,8 +1705,11 @@ else
                             <tr>
                                 <th>VĂN BẢN / KHÁCH HÀNG</th>
                                 <th>CÁN BỘ PHỤ TRÁCH</th>
-                                <th>NỢ CỦA KHỐI BÁN HÀNG</th>
-                                <th>NỢ CỦA PQLN</th>
+                                <th>NỢ CỦA @(isPgd ? "TÍN DỤNG" : "KHỐI BÁN HÀNG")</th>
+                                @if (!isPgd)
+                                {
+                                    <th>NỢ CỦA PQLN</th>
+                                }
                                 <th>NGÀY PHÁT SINH & TRẠNG THÁI</th>
                             </tr>
                         </thead>
@@ -1686,9 +1737,12 @@ else
                                     </td>
 
                                     <td style="font-size: 12.5px;">
-                                        <div><span class="text-muted">PKH tạo:</span> <b>@d.PkhCreatorName</b></div>
-                                        <div><span class="text-muted">PQLN:</span> <b>@d.PqlnHandlerName</b></div>
-                                        <div><span class="text-muted">PDV nhận:</span> <b class="text-success">@GetPdvReceiver(d.PdvReceiverName)</b></div>
+                                        <div><span class="text-muted">@(isPgd ? CreditUnitName : "PKH") tạo:</span> <b>@d.PkhCreatorName</b></div>
+                                        @if (!isPgd)
+                                        {
+                                            <div><span class="text-muted">PQLN:</span> <b>@d.PqlnHandlerName</b></div>
+                                        }
+                                        <div><span class="text-muted">@unit nhận:</span> <b class="text-success">@GetPdvReceiver(d.PdvReceiverName)</b></div>
                                     </td>
 
                                     <td>
@@ -1711,28 +1765,31 @@ else
                                         }
                                     </td>
 
-                                    <td>
-                                        @if (pqlnC.Total == 0)
-                                        {
-                                            <span class="text-muted small">Không có</span>
-                                        }
-                                        else if (pqlnC.Unpaid == 0)
-                                        {
-                                            <span class="vcb-status-pill pill-green">
-                                                <span class="dot"></span>Đã trả @pqlnC.Paid/@pqlnC.Total
-                                            </span>
-                                        }
-                                        else
-                                        {
-                                            <span class="vcb-status-pill pill-amber">
-                                                <span class="dot"></span>Còn nợ @pqlnC.Unpaid/@pqlnC.Total
-                                            </span>
-                                            @RenderDueSummary(pqlnItemsByDoc[d.DocumentId])
-                                        }
-                                    </td>
+                                    @if (!isPgd)
+                                    {
+                                        <td>
+                                            @if (pqlnC.Total == 0)
+                                            {
+                                                <span class="text-muted small">Không có</span>
+                                            }
+                                            else if (pqlnC.Unpaid == 0)
+                                            {
+                                                <span class="vcb-status-pill pill-green">
+                                                    <span class="dot"></span>Đã trả @pqlnC.Paid/@pqlnC.Total
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="vcb-status-pill pill-amber">
+                                                    <span class="dot"></span>Còn nợ @pqlnC.Unpaid/@pqlnC.Total
+                                                </span>
+                                                @RenderDueSummary(pqlnItemsByDoc[d.DocumentId])
+                                            }
+                                        </td>
+                                    }
 
                                     <td style="font-size: 12.5px;">
-                                        <span class="vcb-status-pill @StatusPillClass(d.DocumentStatus, Session.CurrentUser?.DepartmentCode, Session.CurrentUser?.Role)">
+                                        <span class="vcb-status-pill @StatusPillClass(d.DocumentStatus, Session.CurrentUser?.DepartmentCode, Session.CurrentUser?.Role, d.WorkflowType)">
                                             <span class="dot"></span>@DocStatusText(d.DocumentStatus, d.WorkflowType)
                                         </span>
                                         <div class="text-muted mt-1">
@@ -2214,6 +2271,73 @@ else
 
         var fileSuffix = isPkhSource ? DeptPkh : DeptPqln;
         await DownloadXlsxAsync(bytes, $"Bao_cao_SUP_PDV_No_{fileSuffix}_{vnNow:yyyyMMdd_HHmm}.xlsx");
+    }
+
+    // 5) SUP PGD: hồ sơ bộ phận Tác nghiệp tiếp nhận (luồng nội bộ, không có PQLN)
+    async Task ExportPgdCounterReportAsync(SupPdvFullReportDto report, List<PdvDocumentSummaryRow> docs)
+    {
+        var vnNow = DateTime.UtcNow.AddHours(7);
+        var ids = docs.Select(x => x.DocumentId).ToHashSet();
+        var items = report.PkhDebtItems.Where(x => ids.Contains(x.DocumentId)).ToList();
+        var itemsByDoc = items.ToLookup(x => x.DocumentId);
+
+        var filterParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(searchText)) filterParts.Add("Từ khóa: " + searchText.Trim());
+        if (dueFilter != "all") filterParts.Add("Hạn bổ sung: " + DueFilterLabel(dueFilter));
+        if (!string.IsNullOrEmpty(creatorFilter)) filterParts.Add("CB Tác nghiệp: " + creatorFilter);
+        if (pdvDocDebtFilter != "all") filterParts.Add("Tình trạng nợ: " + (pdvDocDebtFilter == "fully_paid" ? "Đã trả đủ / Không nợ" : "Còn nợ CT"));
+        var filterDesc = filterParts.Count == 0 ? "Tất cả" : string.Join(" | ", filterParts);
+
+        var s1 = new XlsxSheet("1. Hồ sơ", "FF0A7A42");
+        s1.SetWidths(6, 17, 28, 14, 14, 28, 22, 22, 11, 11, 11, 16, 12, 50);
+        s1.AddMergedBanner($"HỒ SƠ BỘ PHẬN TÁC NGHIỆP TIẾP NHẬN — {ActiveReportDept}", 14, XlsxStyle.TitleBannerGreen, 30);
+        s1.AddMergedBanner($"Xuất lúc {vnNow:dd/MM/yyyy HH:mm} | Bộ lọc: {filterDesc}", 14, XlsxStyle.Subtitle, 20);
+        s1.AddHeaderRow(XlsxStyle.HeaderSlate, 30,
+            "STT", "Số văn bản", "Khách hàng", "Mã CIF", "Ngày phát sinh", "Trạng thái HS",
+            "CB Tín dụng tạo", "CB Tác nghiệp nhận", "CT đã trả", "Tổng CT", "Còn nợ",
+            "Hạn gần nhất", "Số CT quá hạn", "Tình trạng hạn");
+        s1.FreezeRows = 3;
+
+        for (var i = 0; i < docs.Count; i++)
+        {
+            var d = docs[i];
+            var its = itemsByDoc[d.DocumentId].ToList();
+            var paid = its.Count(x => x.IsPaid);
+            var unpaid = its.Count - paid;
+            var z = i % 2 == 1;
+            var text = unpaid > 0 ? XlsxStyle.RowRedTextLeft : z ? XlsxStyle.ZebraTextLeft : XlsxStyle.TextLeft;
+            var forced = unpaid > 0 ? XlsxStyle.RowRedForcedTextLeft : z ? XlsxStyle.ZebraForcedTextLeft : XlsxStyle.ForcedTextLeft;
+            var center = unpaid > 0 ? XlsxStyle.RowRedTextCenter : z ? XlsxStyle.ZebraForcedTextCenter : XlsxStyle.ForcedTextCenter;
+            var number = unpaid > 0 ? XlsxStyle.RowRedIntRight : z ? XlsxStyle.ZebraIntRight : XlsxStyle.IntRight;
+            var urgent = MostUrgent(its);
+
+            var r = s1.NextRow(21);
+            r.Cells.Add(XlsxSheet.Number(1, i + 1, center));
+            r.Cells.Add(XlsxSheet.Text(2, d.DocumentNumber, forced));
+            r.Cells.Add(XlsxSheet.Text(3, d.CustomerName, text));
+            r.Cells.Add(XlsxSheet.Text(4, d.CustomerCif, forced));
+            r.Cells.Add(XlsxSheet.Date(5, d.IssueDate, DateStyleFor(center), center, "—"));
+            r.Cells.Add(XlsxSheet.Text(6, DocStatusText(d.DocumentStatus, d.WorkflowType), text));
+            r.Cells.Add(XlsxSheet.Text(7, d.PkhCreatorName, text));
+            r.Cells.Add(XlsxSheet.Text(8, GetPdvReceiver(d.PdvReceiverName), text));
+            r.Cells.Add(XlsxSheet.Number(9, paid, number));
+            r.Cells.Add(XlsxSheet.Number(10, its.Count, number));
+            r.Cells.Add(XlsxSheet.Number(11, unpaid, number));
+            r.Cells.Add(DueDateCell(12, urgent?.Due.DueDate, center));
+            r.Cells.Add(XlsxSheet.Number(13, CountOverdue(its), number));
+            r.Cells.Add(XlsxSheet.Text(14, urgent?.Due.FullText ?? "—", text));
+        }
+        s1.SetAutoFilter(3, s1.CurrentRow, 14);
+
+        var s2 = BuildGroupedItemSheet(
+            title: "TỔNG HỢP GOM THEO CHỨNG TỪ NỢ",
+            subtitle: $"Xuất lúc {vnNow:dd/MM/yyyy HH:mm} | Phạm vi: {docs.Count} văn bản đang lọc | {filterDesc}",
+            byItem: GroupReceivedItemsByName(items),
+            pendingColHeader: "Chờ Tác nghiệp XN (CT)",
+            sourceMap: null);
+
+        var bytes = DebtManagement.BlazorApp.Models.SimpleXlsxExporter.BuildWorkbook(s1, s2);
+        await DownloadXlsxAsync(bytes, $"Bao_cao_SUP_{ActiveReportDept}_TacNghiep_{vnNow:yyyyMMdd_HHmm}.xlsx");
     }
 
     // 4) PDV Tab 1 (Tổng hợp các văn bản tại PDV)

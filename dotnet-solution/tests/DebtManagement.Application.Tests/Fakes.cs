@@ -34,9 +34,9 @@ Task<IReadOnlyList<AppUser>> A()=>Task.FromResult<IReadOnlyList<AppUser>>(L);
 public Task<AppUser> GetByIdAsync(Guid i)=>Task.FromResult(L.Find(x=>x.Id==i));
     public Task<AppUser> GetFreshByIdAsync(Guid i)=>GetByIdAsync(i);
     public Task<AppUser> GetForUpdateAsync(Guid i)=>GetByIdAsync(i);
-    public Task<AppUser> GetByEmailAsync(string e)=>null;
-    public Task AddAsync(AppUser u)=>null;
-    public Task UpdateAsync(AppUser u)=>null;}
+    public Task<AppUser> GetByEmailAsync(string e)=>Task.FromResult(L.Find(x=>x.Email==e));
+    public Task AddAsync(AppUser u){u.Department=D.L.Find(x=>x.Id==u.DepartmentId);L.Add(u);return Task.CompletedTask;}
+    public Task UpdateAsync(AppUser u){u.Department=D.L.Find(x=>x.Id==u.DepartmentId);return Task.CompletedTask;}}
 internal class FakeDocs(FakeDepts D, FakeUsers U):IDebtDocumentRepository{
     public Dictionary<Guid,DebtDocument> L=new();
 DebtDocument F(DebtDocument d){if(d==null)return null;d.CurrentDepartment=D.L.Find(x=>x.Id==d.CurrentDepartmentId);d.CreatedByUser=U.L.Find(x=>x.Id==d.CreatedByUserId);foreach(var i in d.DebtItems){i.SourceDepartment=D.L.Find(x=>x.Id==i.SourceDepartmentId);i.TargetDepartment=D.L.Find(x=>x.Id==i.TargetDepartmentId);}return d;}

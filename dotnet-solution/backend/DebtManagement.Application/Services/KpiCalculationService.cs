@@ -184,9 +184,9 @@ public class KpiCalculationService(
                     XlsxCell.Text(pkhCreator ?? "-"),
                     XlsxCell.Date(v.IssueDate),
                     XlsxCell.Date(v.SlaDueDate),
-                    XlsxCell.Date(v.ActualCompletedDate, v.DebtItemId == null ? (v.ItemName == WorkflowConstants.KpiLateStorageChoice ? "Chưa chọn" : "Chưa bàn giao") : "Chưa xong"),
+                    XlsxCell.Date(v.ActualCompletedDate, v.DebtItemId == null ? (WorkflowConstants.IsLateStorageChoice(v.ItemName) ? "Chưa chọn" : "Chưa bàn giao") : "Chưa xong"),
                     XlsxCell.Int(v.PkhDays),
-                    v.WorkflowType == WorkflowConstants.WorkflowDirectPdv ? XlsxCell.Text("-") : XlsxCell.Int(v.PqlnDays),
+                    WorkflowConstants.IsDirectFlow(v.WorkflowType) ? XlsxCell.Text("-") : XlsxCell.Int(v.PqlnDays),
                     XlsxCell.Int(v.PdvDays),
                     XlsxCell.Int(v.DelayWorkingDays),
                     XlsxCell.Decimal(NegatePenalty(v.CalculatedDelayPenalty)),
@@ -283,7 +283,7 @@ public class KpiCalculationService(
     private static (string CleanItemName, string? OwedToDept) ParseViolationItemLabel(KpiViolationItemDto v)
     {
         if (v.DebtItemId == null)
-            return (v.ItemName, v.ItemName == WorkflowConstants.KpiLateStorageChoice ? null : "PKT");
+            return (v.ItemName, WorkflowConstants.IsLateStorageChoice(v.ItemName) ? null : "PKT");
 
         const string marker = " (Nợ ";
         var idx = v.ItemName.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
@@ -315,6 +315,7 @@ public class KpiCalculationService(
         "pkh_pqln_pdv" => "PKH -> PQLN -> PDV",
         "pkh_pdv" => "PKH -> PDV (Thẳng)",
         "pkh_pqln" => "PKH -> PQLN",
+        WorkflowConstants.WorkflowPgdInternal => "Nội bộ PGD tại quầy",
         "pkh_pqln_pdv_pkt" => "PKH -> PQLN -> PDV -> PKT",
         _ => workflowType
     };
@@ -563,8 +564,8 @@ public class KpiCalculationService(
             var awaitingPqln = isStandard && pqlnDeptId.HasValue
                 && GetSalesItemsAwaitingPqln(doc.DebtItems, wf, pqlnDeptId.Value).Count > 0;
             var pktStageStart = isStandard && !awaitingPqln ? ResolveStageStart(t0Date, doc.DebtItems, includePqlnVerification: true) : null;
-            // Luồng PKH -> PDV: từ lần PKH bổ sung cuối, PDV có cùng thời hạn để chuyển PKT hoặc chọn lưu tại PDV.
-            if (wf == WorkflowConstants.WorkflowDirectPdv)
+            // Luồng PKH -> PDV và nội bộ PGD: từ lần bổ sung cuối, bên tiếp nhận có cùng thời hạn để chuyển PKT hoặc chọn lưu tại PDV.
+            if (WorkflowConstants.IsDirectFlow(wf))
                 pktStageStart = ResolveStageStart(t0Date, doc.DebtItems);
             if (pktStageStart.HasValue)
             {
@@ -660,7 +661,7 @@ public class KpiCalculationService(
             DebtItemId = item.Id,
             DocumentNumber = doc.DocumentNumber,
             CustomerName = doc.CustomerName,
-            ItemName = $"{item.ItemName} (Nợ {targetCode})",
+            ItemName = $"{item.ItemName} (Nợ {(WorkflowConstants.IsPgdInternal(wf) ? WorkflowConstants.CounterUnitName : targetCode)})",
             WorkflowType = doc.WorkflowType,
             IssueDate = t0Date,
             SlaDueDate = slaDueDate,
@@ -692,7 +693,8 @@ public class KpiCalculationService(
         if (!HasPdvFinalStep(doc.WorkflowType))
             return null;
 
-        var isDirectPdv = NormalizeWorkflowType(doc.WorkflowType) == WorkflowConstants.WorkflowDirectPdv;
+        var isDirectPdv = WorkflowConstants.IsDirectFlow(doc.WorkflowType);
+        var isPgdInternal = WorkflowConstants.IsPgdInternal(doc.WorkflowType);
         // Hồ sơ PKH -> PDV tự hoàn tất trước khi có bước chọn nơi lưu: không tính.
         if (isDirectPdv && doc.Status == DocumentStatus.Completed && !HadStorageChoice(doc))
             return null;
@@ -734,7 +736,8 @@ public class KpiCalculationService(
         var key = (doc.Id, (Guid?)null);
         preservedOverrides.TryGetValue(key, out var prev);
 
-        var autoDept = WorkflowConstants.DeptPdv;
+        // Nội bộ PGD: bộ phận Tác nghiệp thuộc PGD nên lỗi tính cho chính PGD đó, không tính cho PDV.
+        var autoDept = isPgdInternal ? GetOriginDepartmentCode(doc) : WorkflowConstants.DeptPdv;
         var finalDept = string.IsNullOrWhiteSpace(prev.OverrideDept) ? autoDept : prev.OverrideDept!;
 
         return new KpiViolationItem
@@ -744,9 +747,9 @@ public class KpiCalculationService(
             DebtItemId = null,
             DocumentNumber = doc.DocumentNumber,
             CustomerName = doc.CustomerName,
-            ItemName = isDirectPdv && (storedAt.HasValue || !doc.PktTransferredAt.HasValue)
+            ItemName = (isPgdInternal ? WorkflowConstants.KpiCounterPrefix : "") + (isDirectPdv && (storedAt.HasValue || !doc.PktTransferredAt.HasValue)
                 ? WorkflowConstants.KpiLateStorageChoice
-                : "Chậm bàn giao hồ sơ sang PKT",
+                : "Chậm bàn giao hồ sơ sang PKT"),
             WorkflowType = doc.WorkflowType,
             IssueDate = t0Date,
             SlaDueDate = slaDueDate,
@@ -1004,7 +1007,7 @@ public class KpiCalculationService(
                     XlsxCell.Text(v.DocumentNumber),
                     XlsxCell.Text(v.CustomerName),
                     XlsxCell.Text(v.ItemName),
-                    XlsxCell.Text(v.WorkflowType),
+                    XlsxCell.Text(WorkflowConstants.IsPgdInternal(v.WorkflowType) ? FormatWorkflowLabel(v.WorkflowType) : v.WorkflowType),
                     XlsxCell.Date(v.IssueDate),
                     XlsxCell.Date(v.SlaDueDate),
                     XlsxCell.Date(v.ActualCompletedDate, "Chưa hoàn tất"),
@@ -1124,7 +1127,13 @@ public class KpiCalculationService(
             var pkhCreator = await GetUserInfoAsync(ToNullableGuid(doc.CreatedByUserId));
             var targetDept = v.FinalDepartmentCode;
 
-            if (string.Equals(targetDept, WorkflowConstants.DeptPqln, StringComparison.OrdinalIgnoreCase))
+            if (v.DebtItemId == null && WorkflowConstants.IsPgdInternal(doc.WorkflowType))
+            {
+                var counter = await GetUserInfoAsync(ToNullableGuid(doc.PdvReceiverId));
+                result[v.Id] = (counter?.Display ?? "Chưa phân công cán bộ tác nghiệp")
+                    + (string.IsNullOrWhiteSpace(pkhCreator?.Display) ? "" : $" · Hồ sơ PKH: {pkhCreator.Value.Display}");
+            }
+            else if (string.Equals(targetDept, WorkflowConstants.DeptPqln, StringComparison.OrdinalIgnoreCase))
             {
                 var itemSupp = item != null ? await GetUserInfoAsync(ToNullableGuid(item.SupplementedByUserId)) : null;
                 var itemCreator = item != null ? await GetUserInfoAsync(ToNullableGuid(item.CreatedByUserId)) : null;

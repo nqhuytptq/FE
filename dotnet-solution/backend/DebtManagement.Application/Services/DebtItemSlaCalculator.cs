@@ -57,7 +57,7 @@ public static class DebtItemSlaCalculator
         if (wf == WorkflowConstants.WorkflowPkhPqln)
             return cfg.SlaPkhToPqlnDays;
 
-        if (wf == WorkflowConstants.WorkflowDirectPdv)
+        if (WorkflowConstants.IsDirectFlow(wf))
             return cfg.SlaPkhToPdvDays;
 
         // Luồng tiêu chuẩn (pkh_pqln_pdv)
@@ -158,6 +158,6 @@ public static class DebtItemSlaCalculator
             or DocumentStatus.PdvPendingTransferPkt or DocumentStatus.PktPendingReceive
             or DocumentStatus.PktReceived or DocumentStatus.PktRejected or DocumentStatus.Completed
             ? "Thiếu ngày đi bút toán"
-            : "Chờ PDV đi bút toán";
+            : WorkflowConstants.IsPgdInternal(wf) ? "Chờ Tác nghiệp đi bút toán" : "Chờ PDV đi bút toán";
     }
 }

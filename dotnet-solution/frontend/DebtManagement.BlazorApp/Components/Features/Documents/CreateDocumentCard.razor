@@ -50,6 +50,14 @@
                         @onclick='() => SetWorkflowType(WorkflowPkhPqln)'>
                     <i class="fa-solid fa-file-shield"></i> Chuyển PQLN duyệt (PKH → PQLN)
                 </button>
+                @if (IsPgdDept(Session.CurrentUser?.DepartmentCode))
+                {
+                    <button type="button"
+                            class="btn btn-sm px-3 fw-semibold rounded-3 @(newWorkflowType == WorkflowPgdInternal ? "btn-success" : "btn-outline-secondary")"
+                            @onclick='() => SetWorkflowType(WorkflowPgdInternal)'>
+                        <i class="fa-solid fa-store"></i> Nội bộ PGD tại quầy
+                    </button>
+                }
             </div>
         </div>
     </div>
@@ -96,7 +104,11 @@
                 <input class="form-control" @bind="it.ItemName" placeholder="Nhập tên chứng từ nợ..." />
                 <span class="input-group-text bg-light text-muted">SL</span>
                 <input type="number" min="1" class="form-control text-center fw-semibold" style="max-width: 76px;" @bind="it.Quantity" />
-                @if (newWorkflowType == WorkflowDirectPdv)
+                @if (newWorkflowType == WorkflowPgdInternal)
+                {
+                    <span class="input-group-text bg-primary-subtle text-primary fw-semibold">Nợ Tác nghiệp</span>
+                }
+                else if (newWorkflowType == WorkflowDirectPdv)
                 {
                     <span class="input-group-text bg-primary-subtle text-primary fw-semibold">Nợ PDV</span>
                 }
@@ -162,7 +174,7 @@
         newWorkflowType = wf;
         foreach (var it in newItems)
         {
-            it.TargetDepartmentCode = wf == WorkflowDirectPdv ? DeptPdv : DeptPqln;
+            it.TargetDepartmentCode = IsDirectFlow(wf) ? DeptPdv : DeptPqln;
         }
     }
 
@@ -173,7 +185,7 @@
         newItems.Add(new CreateDebtItemRequest
         {
             Quantity = 1,
-            TargetDepartmentCode = newWorkflowType == WorkflowDirectPdv ? DeptPdv : DeptPqln
+            TargetDepartmentCode = IsDirectFlow(newWorkflowType) ? DeptPdv : DeptPqln
         });
     }
 

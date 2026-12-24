@@ -27,12 +27,13 @@ public static class DocumentPrintSlipBuilder
         var originCode = string.IsNullOrWhiteSpace(doc.OriginDepartmentCode)
             ? DeptPkh
             : doc.OriginDepartmentCode.Trim();
-        var isDirectPdv = doc.WorkflowType == WorkflowDirectPdv;
+        var isDirectPdv = IsDirectFlow(doc.WorkflowType);
+        var isPgdInternal = IsPgdInternal(doc.WorkflowType);
         var isPkhPqln = doc.WorkflowType == WorkflowPkhPqln;
-        var canViewPktSteps = CanSeePktWorkflow(viewerDeptCode, viewerRole);
+        var canViewPktSteps = CanSeePktWorkflow(viewerDeptCode, viewerRole, doc.WorkflowType);
         var st = doc.Status ?? string.Empty;
         var displayDeptName = (!canViewPktSteps && (IsPktTransitionStatus(st) || doc.CurrentDepartmentCode == DeptPkt))
-            ? "Phòng Dịch vụ khách hàng"
+            ? (isPgdInternal ? doc.OriginDepartmentName ?? originCode : "Phòng Dịch vụ khách hàng")
             : (doc.CurrentDepartmentName ?? "—");
         var statusText = DocumentStatusLabel(st, doc.WorkflowType, doc.PktConfirmedAt, viewerDeptCode, viewerRole);
 
@@ -47,7 +48,9 @@ public static class DocumentPrintSlipBuilder
         var completedItems = doc.DebtItems.Count(x => IsItemDone(x, doc.WorkflowType));
         var totalPct = totalItems == 0 ? 100 : (int)Math.Round(100.0 * completedItems / totalItems);
 
-        var workflowFullText = isDirectPdv
+        var workflowFullText = isPgdInternal
+            ? $"Nội bộ PGD tại quầy ({originCode})"
+            : isDirectPdv
             ? $"Chuyển thẳng PDV ({originCode} → PDV)"
             : (isPkhPqln
                 ? $"Chuyển PQLN xử lý ({originCode} → PQLN)"
@@ -419,7 +422,7 @@ public static class DocumentPrintSlipBuilder
         }
         if (!isPkhPqln)
         {
-            handlerCells.Add($"<span class=\"info-lbl\">PDV xử lý:</span> <b>{Enc(doc.PdvReceiverName ?? "Chưa nhận")}</b>");
+            handlerCells.Add($"<span class=\"info-lbl\">{(isPgdInternal ? CounterUnitName : DeptPdv)} xử lý:</span> <b>{Enc(doc.PdvReceiverName ?? "Chưa nhận")}</b>");
         }
         if (canViewPktSteps && !isPkhPqln
             && (st is "PktPendingReceive" or "PktReceived" or "PktRejected" || doc.PktReceiverId != null))
@@ -489,7 +492,7 @@ public static class DocumentPrintSlipBuilder
         string workflowType)
     {
         var doneCount = items.Count(x => IsItemDone(x, workflowType));
-        sb.AppendLine($"  <div class=\"group-title\"><span>Chứng từ {Enc(groupDeptCode)}</span><span>{doneCount}/{items.Count}</span></div>");
+        sb.AppendLine($"  <div class=\"group-title\"><span>Chứng từ {Enc(DebtSourceLabel(groupDeptCode, workflowType))}</span><span>{doneCount}/{items.Count}</span></div>");
 
         if (items.Count == 0)
         {
@@ -514,11 +517,12 @@ public static class DocumentPrintSlipBuilder
         {
             var it = items[i];
             var targetCode = GetItemTargetCode(it, workflowType);
+            var targetLabel = DebtTargetLabel(targetCode, workflowType);
             var isVerified = targetCode == DeptPdv ? it.IsVerifiedByPdv : it.IsVerifiedByPqln;
             var verifiedAt = targetCode == DeptPdv ? it.PdvVerifiedAt : it.PqlnVerifiedAt;
             var verifiedBy = targetCode == DeptPdv ? it.PdvVerifiedByUserName : it.PqlnVerifiedByUserName;
             var isRejected = !it.IsSupplemented && !string.IsNullOrWhiteSpace(it.LastRejectReason);
-            var sourceCode = string.IsNullOrWhiteSpace(it.SourceDepartmentCode) ? groupDeptCode : it.SourceDepartmentCode;
+            var sourceCode = DebtSourceLabel(string.IsNullOrWhiteSpace(it.SourceDepartmentCode) ? groupDeptCode : it.SourceDepartmentCode, workflowType);
 
             string statusPill;
             if (isRejected)
@@ -526,7 +530,7 @@ public static class DocumentPrintSlipBuilder
             else if (!it.IsSupplemented)
                 statusPill = "<span class=\"pill pill-amber\">Chưa bổ sung</span>";
             else if (!isVerified)
-                statusPill = $"<span class=\"pill pill-blue\">Chờ {Enc(targetCode)} XN</span>";
+                statusPill = $"<span class=\"pill pill-blue\">Chờ {Enc(targetLabel)} XN</span>";
             else
                 statusPill = "<span class=\"pill pill-green\">Đã bổ sung</span>";
 
@@ -543,11 +547,11 @@ public static class DocumentPrintSlipBuilder
             if (isRejected)
             {
                 var rejTime = it.RejectedAt.HasValue ? $" · {Enc(FormatFullVnTime(it.RejectedAt.Value))}" : string.Empty;
-                sb.AppendLine($"          <div class=\"danger\" style=\"font-size: 10px;\">Từ chối bởi {Enc(it.RejectedByDepartmentCode ?? "—")} ({Enc(it.RejectedByUserName ?? "—")}): <b>{Enc(it.LastRejectReason)}</b>{rejTime}</div>");
+                sb.AppendLine($"          <div class=\"danger\" style=\"font-size: 10px;\">Từ chối bởi {Enc(IsPgdInternal(workflowType) ? CounterUnitName : it.RejectedByDepartmentCode ?? "—")} ({Enc(it.RejectedByUserName ?? "—")}): <b>{Enc(it.LastRejectReason)}</b>{rejTime}</div>");
             }
             sb.AppendLine("        </td>");
             sb.AppendLine($"        <td class=\"text-center\"><b>{Math.Max(1, it.Quantity)}</b></td>");
-            sb.AppendLine($"        <td class=\"text-center\"><span class=\"pill {targetPillClass}\">Nợ {Enc(targetCode)}</span></td>");
+            sb.AppendLine($"        <td class=\"text-center\"><span class=\"pill {targetPillClass}\">Nợ {Enc(targetLabel)}</span></td>");
             sb.AppendLine($"        <td class=\"text-center\">{statusPill}</td>");
             sb.AppendLine("        <td style=\"font-size: 10.2px;\">");
             if (it.CreatedAt != default)
@@ -556,7 +560,7 @@ public static class DocumentPrintSlipBuilder
             }
             if (it.IsSupplemented)
             {
-                var suppDept = string.Equals(groupDeptCode, DeptPqln, StringComparison.OrdinalIgnoreCase) ? DeptPqln : originCode;
+                var suppDept = string.Equals(groupDeptCode, DeptPqln, StringComparison.OrdinalIgnoreCase) ? DeptPqln : DebtSourceLabel(originCode, workflowType);
                 var suppTime = it.SupplementedAt.HasValue ? FormatFullVnTime(it.SupplementedAt.Value) : "—";
                 var suppBy = string.IsNullOrWhiteSpace(it.SupplementedByUserName) ? string.Empty : $" ({Enc(it.SupplementedByUserName)})";
                 sb.AppendLine($"          <div>{Enc(suppDept)} bổ sung: <b>{Enc(suppTime)}</b>{suppBy}</div>");
@@ -564,11 +568,11 @@ public static class DocumentPrintSlipBuilder
                 {
                     var verTime = verifiedAt.HasValue ? FormatFullVnTime(verifiedAt.Value) : "—";
                     var verBy = string.IsNullOrWhiteSpace(verifiedBy) ? string.Empty : $" ({Enc(verifiedBy)})";
-                    sb.AppendLine($"          <div class=\"success\">{Enc(targetCode)} XN: <b>{Enc(verTime)}</b>{verBy}</div>");
+                    sb.AppendLine($"          <div class=\"success\">{Enc(targetLabel)} XN: <b>{Enc(verTime)}</b>{verBy}</div>");
                 }
                 else
                 {
-                    sb.AppendLine($"          <div class=\"primary\"><i>Chờ {Enc(targetCode)} xác nhận</i></div>");
+                    sb.AppendLine($"          <div class=\"primary\"><i>Chờ {Enc(targetLabel)} xác nhận</i></div>");
                 }
             }
             sb.AppendLine("        </td>");
@@ -587,14 +591,15 @@ public static class DocumentPrintSlipBuilder
 
         // Chỉ lãnh đạo phòng khách hàng ký duyệt; bên nhận là cán bộ tác nghiệp của các phòng có trong luồng.
         var receivers = new List<(string Title, string? Name)>();
-        if (doc.WorkflowType != WorkflowDirectPdv)
+        if (!IsDirectFlow(doc.WorkflowType))
             receivers.Add(("Cán bộ PQLN:", doc.PqlnReceiverName));
         if (doc.WorkflowType != WorkflowPkhPqln)
-            receivers.Add(("Cán bộ PDVKH:", doc.PdvReceiverName));
+            receivers.Add((IsPgdInternal(doc.WorkflowType) ? "Cán bộ tác nghiệp:" : "Cán bộ PDVKH:", doc.PdvReceiverName));
         var receiverDepts = doc.WorkflowType switch
         {
             WorkflowDirectPdv => "Phòng Dịch vụ Khách hàng",
             WorkflowPkhPqln => "Phòng Quản lý nợ",
+            WorkflowPgdInternal => $"{Enc(originName)} — Bộ phận Tác nghiệp",
             _ => "Phòng Quản lý nợ/ Phòng Dịch vụ Khách hàng"
         };
 
@@ -662,7 +667,7 @@ public static class DocumentPrintSlipBuilder
 
     static string GetItemTargetCode(DebtItemDto x, string workflowType)
     {
-        if (workflowType == WorkflowDirectPdv) return DeptPdv;
+        if (IsDirectFlow(workflowType)) return DeptPdv;
         if (workflowType == WorkflowPkhPqln) return DeptPqln;
         if (!string.IsNullOrWhiteSpace(x.TargetDepartmentCode))
             return x.TargetDepartmentCode.Trim().ToUpperInvariant();

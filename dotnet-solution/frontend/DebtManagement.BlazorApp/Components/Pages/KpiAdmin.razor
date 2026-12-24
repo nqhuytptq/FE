@@ -566,7 +566,7 @@ else
                                                     }
                                                     @if (!string.IsNullOrWhiteSpace(officer.PkhCreator))
                                                     {
-                                                        <span><span class="me-1">|</span>Lập HS (PKH): @officer.PkhCreator</span>
+                                                        <span><span class="me-1">|</span>Lập HS (@CreatorUnit(v)): @officer.PkhCreator</span>
                                                     }
                                                 </div>
                                             }
@@ -577,12 +577,12 @@ else
                                             <div>HT: <b>@(v.ActualCompletedDate?.ToString("dd/MM/yyyy") ?? "Chưa xong")</b></div>
                                         </td>
                                         <td>
-                                            <div>PKH: <b>@v.PkhDays</b>d</div>
-                                            @if (v.WorkflowType != WorkflowConstants.WorkflowDirectPdv)
+                                            <div>@CreatorUnit(v): <b>@v.PkhDays</b>d</div>
+                                            @if (!WorkflowConstants.IsDirectFlow(v.WorkflowType))
                                             {
                                                 <div>PQLN: <b>@v.PqlnDays</b>d</div>
                                             }
-                                            <div>PDV: <b>@v.PdvDays</b>d</div>
+                                            <div>@ReceiverUnit(v): <b>@v.PdvDays</b>d</div>
                                         </td>
                                         <td>
                                             <div class="fw-bold text-danger">@v.DelayWorkingDays ngày</div>
@@ -740,7 +740,7 @@ else
                                 <div class="col-md-6">
                                     <div class="p-2 px-3 rounded-3 border h-100" style="background: #f8fbf9; border-color: #dcebe2 !important;">
                                         <div class="fw-semibold text-success mb-1">
-                                            <b>Luồng Chuyển thẳng (PKH → PDV)</b>
+                                            <b>Luồng Chuyển thẳng (PKH → PDV) và Nội bộ PGD tại quầy</b>
                                         </div>
                                         <div class="text-muted mb-2" style="font-size: 11px;">PKH: từ lúc PDV đi bút toán · PDV lưu hồ sơ / chuyển PKT: từ khi PKH trả đủ, dùng chung SLA PDV → PKT ở trên</div>
                                         <label class="form-label text-secondary mb-1">SLA PKH → PDV</label>
@@ -1087,7 +1087,7 @@ else
                                                                 @if (!string.IsNullOrWhiteSpace(officer.PkhCreator))
                                                                 {
                                                                     <span class="text-muted">
-                                                                        <span class="me-1">|</span>Lập HS (PKH): @officer.PkhCreator
+                                                                        <span class="me-1">|</span>Lập HS (@CreatorUnit(v)): @officer.PkhCreator
                                                                     </span>
                                                                 }
                                                             </div>
@@ -1110,7 +1110,7 @@ else
                                                             {
                                                                 <div>
                                                                     <span class="badge bg-warning-subtle text-warning-emphasis">
-                                                                        @(v.DebtItemId != null ? "Chưa xong" : v.ItemName == WorkflowConstants.KpiLateStorageChoice ? "Chưa chọn" : "Chưa bàn giao")
+                                                                        @(v.DebtItemId != null ? "Chưa xong" : WorkflowConstants.IsLateStorageChoice(v.ItemName) ? "Chưa chọn" : "Chưa bàn giao")
                                                                     </span>
                                                                 </div>
                                                                 <div class="text-muted mt-1" style="font-size: 11px;">
@@ -1122,17 +1122,17 @@ else
                                                             <div class="text-muted mb-1">@GetWorkflowShortLabel(v.WorkflowType)</div>
                                                             @if (v.DebtItemId == null)
                                                             {
-                                                                <div>PDV giữ quá hạn: <b>@v.PdvDays</b>d</div>
+                                                                <div>@ReceiverUnit(v) giữ quá hạn: <b>@v.PdvDays</b>d</div>
                                                             }
                                                             else
                                                             {
                                                                 <div>
-                                                                    PKH: <b>@v.PkhDays</b>d
-                                                                    @if (v.WorkflowType != WorkflowConstants.WorkflowDirectPdv)
+                                                                    @CreatorUnit(v): <b>@v.PkhDays</b>d
+                                                                    @if (!WorkflowConstants.IsDirectFlow(v.WorkflowType))
                                                                     {
                                                                         <span> · PQLN: <b>@v.PqlnDays</b>d</span>
                                                                     }
-                                                                    <span> · PDV: <b>@v.PdvDays</b>d</span>
+                                                                    <span> · @ReceiverUnit(v): <b>@v.PdvDays</b>d</span>
                                                                 </div>
                                                             }
                                                             @if (isOverridden)
@@ -1338,7 +1338,7 @@ else
     static (string CleanItemName, string? OwedToDept) ParseViolationDisplay(KpiViolationItemDto v)
     {
         if (v.DebtItemId == null)
-            return (v.ItemName, v.ItemName == WorkflowConstants.KpiLateStorageChoice ? null : "PKT");
+            return (v.ItemName, WorkflowConstants.IsLateStorageChoice(v.ItemName) ? null : "PKT");
 
         const string marker = " (Nợ ";
         var idx = v.ItemName.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
@@ -1376,8 +1376,17 @@ else
         _ => $"Tuyến tính: (Số ngày trễ / {cfgDelayCycle}) × {cfgDelayRate:0.####} điểm"
     };
 
+    // Bên tạo hồ sơ: PKH, hoặc bộ phận Tín dụng ở luồng nội bộ PGD
+    static string CreatorUnit(KpiViolationItemDto v)
+        => WorkflowConstants.IsPgdInternal(v.WorkflowType) ? WorkflowConstants.CreditUnitName : "PKH";
+
+    // Bên tiếp nhận: PDV, hoặc bộ phận Tác nghiệp ở luồng nội bộ PGD
+    static string ReceiverUnit(KpiViolationItemDto v)
+        => WorkflowConstants.IsPgdInternal(v.WorkflowType) ? WorkflowConstants.CounterUnitName : WorkflowConstants.DeptPdv;
+
     static string GetWorkflowShortLabel(string workflowType) => workflowType switch
     {
+        WorkflowConstants.WorkflowPgdInternal => "Nội bộ PGD tại quầy",
         WorkflowConstants.WorkflowDirectPdv => "Luồng chuyển thẳng (PKH → PDV)",
         WorkflowConstants.WorkflowPkhPqln => "Luồng QLN duyệt (PKH → PQLN)",
         _ => "Luồng tiêu chuẩn (PKH → PQLN → PDV)"

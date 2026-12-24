@@ -13,6 +13,14 @@ public class DebtItemVerificationService(
     IDocumentAuditService audit,
     ISystemSettingService settings) : IDebtItemVerificationService
 {
+    // Chặng mà người dùng được xác nhận chứng từ: "PQLN", "PDV" (gồm tác nghiệp PGD ở luồng nội bộ), hoặc null.
+    private static string? ResolveVerifierStage(AppUser user, Department? dept, DebtDocument d)
+        => IsPdvStageStaff(user, dept, d) ? WorkflowConstants.DeptPdv
+            : dept?.Code == WorkflowConstants.DeptPqln
+              && user.Role == WorkflowConstants.RoleStaff
+              && !WorkflowConstants.IsDirectFlow(d.WorkflowType) ? WorkflowConstants.DeptPqln
+            : null;
+
     private async Task TryAutoCompleteDocumentAsync(DebtDocument d, Guid actorUserId, string actorDeptCode, DateTime completedAt)
     {
         var wf = NormalizeWorkflowType(d.WorkflowType);
@@ -34,11 +42,11 @@ public class DebtItemVerificationService(
 
         // Luồng tiêu chuẩn luôn phải qua bước PDV bàn giao bộ hồ sơ sang PKT,
         // kể cả khi chứng từ cuối cùng được xác nhận bởi PQLN (chiều nợ Bán hàng -> PQLN).
-        // Luồng PKH -> PDV không tự hoàn tất: PDV chọn lưu tại phòng hoặc chuyển PKT.
+        // Luồng PKH -> PDV và nội bộ PGD không tự hoàn tất: bên tiếp nhận chọn lưu tại phòng hoặc chuyển PKT.
         if (HasPdvFinalStep(wf))
         {
-            var nextStep = wf == WorkflowDirectPdv
-                ? "Chờ cán bộ PDV chọn nơi lưu hồ sơ"
+            var nextStep = WorkflowConstants.IsDirectFlow(wf)
+                ? $"Chờ cán bộ {PdvStageName(d)} chọn nơi lưu hồ sơ"
                 : "Chờ cán bộ PDV chuyển toàn bộ hồ sơ sang PKT";
             var isPdvActor = string.Equals(actorDeptCode, WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase);
 
@@ -111,7 +119,8 @@ public class DebtItemVerificationService(
                 var targetCode = dept.Code == WorkflowConstants.DeptPqln
                     ? WorkflowConstants.DeptPdv
                     : NormalizeSalesTargetDeptCode(d.WorkflowType);
-                var targetDeptId = targetCode == WorkflowConstants.DeptPdv ? pdv?.Id : pqln?.Id;
+                var targetDeptId = WorkflowConstants.IsPgdInternal(d.WorkflowType) ? dept.Id
+                    : targetCode == WorkflowConstants.DeptPdv ? pdv?.Id : pqln?.Id;
                 return new DebtItem
                 {
                     DebtDocumentId = id,
@@ -134,7 +143,8 @@ public class DebtItemVerificationService(
 
         var itemsText = string.Join(", ", items.Select(x =>
         {
-            var tCode = x.TargetDepartmentId == pdv?.Id ? "PDV" : "PQLN";
+            var tCode = WorkflowConstants.IsPgdInternal(d.WorkflowType) ? WorkflowConstants.CounterUnitName
+                : x.TargetDepartmentId == pdv?.Id ? "PDV" : "PQLN";
             return $"{x.ItemName} (SL: {x.Quantity}) [Nợ {tCode}]";
         }));
         var isGenericNote = string.IsNullOrWhiteSpace(r.Notes)
@@ -250,7 +260,8 @@ public class DebtItemVerificationService(
             var targetCode = dept.Code == WorkflowConstants.DeptPqln
                 ? WorkflowConstants.DeptPdv
                 : NormalizeSalesTargetDeptCode(document.WorkflowType);
-            item.TargetDepartmentId = targetCode == WorkflowConstants.DeptPdv ? pdv?.Id : pqln?.Id;
+            item.TargetDepartmentId = WorkflowConstants.IsPgdInternal(document.WorkflowType) ? dept.Id
+                : targetCode == WorkflowConstants.DeptPdv ? pdv?.Id : pqln?.Id;
         }
 
         await docs.UpdateDebtItemAsync(item);
@@ -353,16 +364,18 @@ public class DebtItemVerificationService(
     public async Task VerifySupplementItemsAsync(Guid id, VerifySupplementItemsRequest r, Guid u)
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
-        if (user.Role != "staff" || dept?.Code is not ("PQLN" or "PDV"))
-            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PQLN hoặc PDV mới có quyền xác nhận chứng từ bổ sung.");
-
         var d = await docs.GetDetailByIdAsync(id)
             ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
 
-        if (dept.Code == "PQLN" && d.PqlnReceiverId != u)
+        var stageCode = ResolveVerifierStage(user, dept, d);
+        if (stageCode == null || dept == null)
+            throw new UnauthorizedAccessException("Chỉ cán bộ tiếp nhận chứng từ (PQLN, PDV hoặc tác nghiệp của PGD ở hồ sơ nội bộ) mới có quyền xác nhận chứng từ bổ sung.");
+        var actorLabel = stageCode == WorkflowConstants.DeptPdv ? PdvStageName(d) : dept.Code;
+
+        if (stageCode == "PQLN" && d.PqlnReceiverId != u)
             throw new UnauthorizedAccessException("Chỉ cán bộ PQLN đang xử lý hồ sơ này mới được xác nhận.");
-        if (dept.Code == "PDV" && d.PdvReceiverId != u)
-            throw new UnauthorizedAccessException("Chỉ cán bộ PDV đang xử lý hồ sơ này mới được xác nhận.");
+        if (stageCode == "PDV" && d.PdvReceiverId != u)
+            throw new UnauthorizedAccessException($"Chỉ cán bộ {actorLabel} đang xử lý hồ sơ này mới được xác nhận.");
 
         var pkh = await departments.GetByCodeAsync("PKH");
         var pqln = await departments.GetByCodeAsync("PQLN");
@@ -375,8 +388,8 @@ public class DebtItemVerificationService(
 
         var targetItems = d.DebtItems.Where(x => requestedIds.Contains(x.Id)).ToList();
 
-        if (targetItems.Any(x => GetTargetDepartmentCode(x, d.WorkflowType, pqln?.Id, pdv?.Id) != dept.Code))
-            throw new UnauthorizedAccessException($"Chứng từ đã chọn không thuộc danh sách nợ phòng {dept.Code}.");
+        if (targetItems.Any(x => GetTargetDepartmentCode(x, d.WorkflowType, pqln?.Id, pdv?.Id) != stageCode))
+            throw new UnauthorizedAccessException($"Chứng từ đã chọn không thuộc danh sách nợ {actorLabel}.");
 
         if (targetItems.Any(x => !x.IsSupplemented))
             throw new InvalidOperationException("Không thể xác nhận chứng từ khi phòng nợ chưa tích bổ sung.");
@@ -387,7 +400,7 @@ public class DebtItemVerificationService(
 
         foreach (var x in targetItems)
         {
-            if (dept.Code == "PDV")
+            if (stageCode == "PDV")
             {
                 if (x.IsVerifiedByPdv) continue;
                 x.IsVerifiedByPdv = true;
@@ -412,12 +425,12 @@ public class DebtItemVerificationService(
         var itemsText = string.Join(", ", verifiedNames);
         var fromLabel = string.Join("/", sourceDepts);
         var note = string.IsNullOrWhiteSpace(r.Notes)
-            ? $"NV {dept.Code} xác nhận đã nhận chứng từ bổ sung từ {fromLabel}: {itemsText}"
+            ? $"NV {actorLabel} xác nhận đã nhận chứng từ bổ sung từ {fromLabel}: {itemsText}"
             : $"{r.Notes.Trim()} ({itemsText})";
 
         await audit.AddHistoryAsync(id, d.CurrentDepartmentId, d.CurrentDepartmentId, CirculationAction.Supplemented, d.Status, u, note);
 
-        await TryAutoCompleteDocumentAsync(d, u, dept.Code, now);
+        await TryAutoCompleteDocumentAsync(d, u, stageCode, now);
     }
 
     public Task VerifyPqlnSupplementItemsAsync(Guid id, VerifyPqlnSupplementItemsRequest r, Guid u)
@@ -429,16 +442,18 @@ public class DebtItemVerificationService(
             throw new InvalidOperationException("Vui lòng nhập lý do từ chối chứng từ bổ sung.");
 
         var (user, dept) = await GetActorAsync(users, departments, userId);
-        if (user.Role != "staff" || dept?.Code is not ("PQLN" or "PDV"))
-            throw new UnauthorizedAccessException("Chỉ cán bộ chuyên trách đang xử lý hồ sơ mới được quyền từ chối chứng từ bổ sung.");
-
         var d = await docs.GetDetailByIdAsync(documentId)
             ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
 
-        if (dept.Code == "PQLN" && d.PqlnReceiverId != userId)
+        var stageCode = ResolveVerifierStage(user, dept, d);
+        if (stageCode == null || dept == null)
+            throw new UnauthorizedAccessException("Chỉ cán bộ chuyên trách đang xử lý hồ sơ mới được quyền từ chối chứng từ bổ sung.");
+        var actorLabel = stageCode == WorkflowConstants.DeptPdv ? PdvStageName(d) : dept.Code;
+
+        if (stageCode == "PQLN" && d.PqlnReceiverId != userId)
             throw new UnauthorizedAccessException("Chỉ cán bộ PQLN đang xử lý hồ sơ mới được từ chối.");
-        if (dept.Code == "PDV" && d.PdvReceiverId != userId)
-            throw new UnauthorizedAccessException("Chỉ cán bộ PDV đang xử lý hồ sơ mới được từ chối.");
+        if (stageCode == "PDV" && d.PdvReceiverId != userId)
+            throw new UnauthorizedAccessException($"Chỉ cán bộ {actorLabel} đang xử lý hồ sơ mới được từ chối.");
 
         var item = d.DebtItems.FirstOrDefault(x => x.Id == itemId)
             ?? throw new InvalidOperationException("Không tìm thấy chứng từ nợ.");
@@ -452,9 +467,9 @@ public class DebtItemVerificationService(
         var docOriginCode = GetOriginDepartmentCode(d);
 
         var targetCode = GetTargetDepartmentCode(item, d.WorkflowType, pqln?.Id, pdv?.Id);
-        var alreadyVerified = dept.Code == "PDV" ? item.IsVerifiedByPdv : item.IsVerifiedByPqln;
+        var alreadyVerified = stageCode == "PDV" ? item.IsVerifiedByPdv : item.IsVerifiedByPqln;
 
-        if (targetCode != dept.Code || alreadyVerified)
+        if (targetCode != stageCode || alreadyVerified)
             throw new UnauthorizedAccessException("Bạn không có quyền từ chối chứng từ này hoặc chứng từ đã được xác nhận.");
 
         var reason = request.Reason.Trim();
@@ -477,6 +492,6 @@ public class DebtItemVerificationService(
             CirculationAction.Returned,
             d.Status,
             userId,
-            $"NV {dept.Code} từ chối chứng từ bổ sung '{item.ItemName}' (SL: {item.Quantity}) ({sourceCode}): {reason}");
+            $"NV {actorLabel} từ chối chứng từ bổ sung '{item.ItemName}' (SL: {item.Quantity}) ({sourceCode}): {reason}");
     }
 }

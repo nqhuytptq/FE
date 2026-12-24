@@ -11,6 +11,15 @@ public class DebtWorkflowService(
     IUserRepository users,
     IDocumentAuditService audit) : IDebtWorkflowService
 {
+    // Bên tiếp nhận ở chặng PDV: nhân viên PDV, hoặc cán bộ tác nghiệp của đúng PGD ở luồng nội bộ.
+    private static Department RequirePdvStageStaff(AppUser user, Department? dept, DebtDocument d, string action)
+    {
+        if (IsPdvStageStaff(user, dept, d)) return dept!;
+        throw new UnauthorizedAccessException(WorkflowConstants.IsPgdInternal(d.WorkflowType)
+            ? $"Chỉ cán bộ {PdvStageName(d)} mới được {action}."
+            : $"Chỉ nhân viên phòng PDV mới được {action}.");
+    }
+
     public async Task PkhSupApproveAsync(Guid id, string? n, Guid u)
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
@@ -34,7 +43,18 @@ public class DebtWorkflowService(
         d.SupPkhApprovedAt = now;
         d.SupPkhApproverId = u;
 
-        if (wf == WorkflowDirectPdv)
+        if (wf == WorkflowPgdInternal)
+        {
+            d.Status = DocumentStatus.PdvPendingReceive;
+            d.CurrentDepartmentId = dept.Id;
+            await docs.UpdateAsync(d);
+
+            await audit.AddHistoryAsync(
+                id, dept.Id, dept.Id,
+                CirculationAction.PkhSupApproved, DocumentStatus.PdvPendingReceive, u,
+                $"SUP {originCode} duyệt và chuyển hồ sơ cho bộ phận Tác nghiệp{extraNote}");
+        }
+        else if (wf == WorkflowDirectPdv)
         {
             var pdv = await departments.GetByCodeAsync(WorkflowConstants.DeptPdv)
                 ?? throw new InvalidOperationException("Không tìm thấy phòng PDV.");
@@ -70,8 +90,8 @@ public class DebtWorkflowService(
             throw new UnauthorizedAccessException("Chỉ nhân viên phòng PQLN mới được tiếp nhận hồ sơ.");
 
         var d = await docs.GetByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
-        if (NormalizeWorkflowType(d.WorkflowType) == WorkflowDirectPdv)
-            throw new InvalidOperationException("Hồ sơ luồng chuyển thẳng PDV không đi qua PQLN.");
+        if (WorkflowConstants.IsDirectFlow(d.WorkflowType))
+            throw new InvalidOperationException("Hồ sơ luồng này không đi qua PQLN.");
         if (d.Status != DocumentStatus.PqlnPendingReceive)
             throw new InvalidOperationException("Hồ sơ không ở trạng thái chờ PQLN tiếp nhận.");
 
@@ -93,8 +113,8 @@ public class DebtWorkflowService(
 
         var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
         var wf = NormalizeWorkflowType(d.WorkflowType);
-        if (wf == WorkflowDirectPdv)
-            throw new InvalidOperationException("Hồ sơ luồng chuyển thẳng PDV không đi qua PQLN.");
+        if (WorkflowConstants.IsDirectFlow(wf))
+            throw new InvalidOperationException("Hồ sơ luồng này không đi qua PQLN.");
         if (d.Status is not (DocumentStatus.PqlnReceived or DocumentStatus.ReturnedToPqln))
             throw new InvalidOperationException("Hồ sơ không ở trạng thái PQLN đang xử lý.");
         if (d.PqlnReceiverId != u)
@@ -197,38 +217,34 @@ public class DebtWorkflowService(
     public async Task PdvTakeOwnershipAsync(Guid id, Guid u)
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
-        if (dept?.Code != WorkflowConstants.DeptPdv || user.Role != WorkflowConstants.RoleStaff)
-            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PDV mới được tiếp nhận hồ sơ.");
-
         var d = await docs.GetByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
+        dept = RequirePdvStageStaff(user, dept, d, "tiếp nhận hồ sơ");
         if (NormalizeWorkflowType(d.WorkflowType) == WorkflowPkhPqln)
             throw new InvalidOperationException("Hồ sơ luồng PKH → PQLN không đi qua PDV.");
         if (d.Status != DocumentStatus.PdvPendingReceive)
-            throw new InvalidOperationException("Hồ sơ không ở trạng thái chờ PDV tiếp nhận.");
+            throw new InvalidOperationException("Hồ sơ không ở trạng thái chờ tiếp nhận.");
 
         // Cập nhật có điều kiện (atomic) để tránh 2 cán bộ cùng tiếp nhận một hồ sơ
         if (!await docs.TryTakePdvOwnershipAsync(id, u, DateTime.UtcNow))
-            throw new InvalidOperationException("Hồ sơ đã được cán bộ PDV khác tiếp nhận. Vui lòng tải lại danh sách.");
+            throw new InvalidOperationException($"Hồ sơ đã được cán bộ {PdvStageName(d)} khác tiếp nhận. Vui lòng tải lại danh sách.");
 
         await audit.AddHistoryAsync(
             id, dept.Id, dept.Id,
             CirculationAction.PdvReceived, DocumentStatus.PdvReceived, u,
-            $"NV PDV ({user.Name}) tiếp nhận xử lý hồ sơ");
+            $"NV {PdvStageName(d)} ({user.Name}) tiếp nhận xử lý hồ sơ");
     }
 
     public async Task PdvPostEntryAsync(Guid id, string? n, Guid u)
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
-        if (dept?.Code != WorkflowConstants.DeptPdv || user.Role != WorkflowConstants.RoleStaff)
-            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PDV mới được xác nhận đi bút toán.");
-
         var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
+        dept = RequirePdvStageStaff(user, dept, d, "xác nhận đi bút toán");
         if (NormalizeWorkflowType(d.WorkflowType) == WorkflowConstants.WorkflowPkhPqln)
             throw new InvalidOperationException("Hồ sơ luồng PKH → PQLN không đi qua PDV.");
         if (d.Status != DocumentStatus.PdvReceived)
-            throw new InvalidOperationException("Hồ sơ không ở trạng thái PDV đang xử lý.");
+            throw new InvalidOperationException($"Hồ sơ không ở trạng thái {PdvStageName(d)} đang xử lý.");
         if (d.PdvReceiverId != u)
-            throw new UnauthorizedAccessException("Chỉ cán bộ PDV đang xử lý hồ sơ này mới được thực hiện.");
+            throw new UnauthorizedAccessException($"Chỉ cán bộ {PdvStageName(d)} đang xử lý hồ sơ này mới được thực hiện.");
 
         var pkh = await departments.GetByCodeAsync(WorkflowConstants.DeptPkh);
         var pqln = await departments.GetByCodeAsync(WorkflowConstants.DeptPqln);
@@ -244,8 +260,8 @@ public class DebtWorkflowService(
         {
             if (HasPdvFinalStep(d.WorkflowType))
             {
-                var nextStep = NormalizeWorkflowType(d.WorkflowType) == WorkflowDirectPdv
-                    ? "Chờ cán bộ PDV chọn nơi lưu hồ sơ"
+                var nextStep = WorkflowConstants.IsDirectFlow(d.WorkflowType)
+                    ? $"Chờ cán bộ {PdvStageName(d)} chọn nơi lưu hồ sơ"
                     : "Chờ chuyển toàn bộ hồ sơ sang PKT";
                 d.Status = DocumentStatus.PdvPendingTransferPkt;
                 d.PdvFinalVerifierId = u;
@@ -255,7 +271,7 @@ public class DebtWorkflowService(
                 await audit.AddHistoryAsync(
                     id, dept.Id, dept.Id,
                     CirculationAction.PdvEntryPosted, DocumentStatus.PdvPendingTransferPkt, u,
-                    $"NV PDV xác nhận đi bút toán (chứng từ đã đủ) — {nextStep}{extraNote}");
+                    $"NV {PdvStageName(d)} xác nhận đi bút toán (chứng từ đã đủ) — {nextStep}{extraNote}");
             }
             else
             {
@@ -267,7 +283,7 @@ public class DebtWorkflowService(
                 await audit.AddHistoryAsync(
                     id, dept.Id, dept.Id,
                     CirculationAction.Completed, DocumentStatus.Completed, u,
-                    $"NV PDV xác nhận đi bút toán — Toàn bộ chứng từ nợ đã đủ, hồ sơ Hoàn tất{extraNote}");
+                    $"NV {PdvStageName(d)} xác nhận đi bút toán — Toàn bộ chứng từ nợ đã đủ, hồ sơ Hoàn tất{extraNote}");
             }
         }
         else
@@ -278,7 +294,7 @@ public class DebtWorkflowService(
             await audit.AddHistoryAsync(
                 id, dept.Id, dept.Id,
                 CirculationAction.PdvEntryPosted, DocumentStatus.PdvEntryApproved, u,
-                $"NV PDV xác nhận đi bút toán (Đang chờ bổ sung & xác nhận đủ chứng từ nợ){extraNote}");
+                $"NV {PdvStageName(d)} xác nhận đi bút toán (Đang chờ bổ sung & xác nhận đủ chứng từ nợ){extraNote}");
         }
     }
 
@@ -328,6 +344,8 @@ public class DebtWorkflowService(
 
         if (dept == null || !WorkflowConstants.IsSalesDept(dept.Code) || user.Role != WorkflowConstants.RoleStaff || d.CreatedByUserId != u)
             throw new UnauthorizedAccessException("Chỉ người khởi tạo hồ sơ mới được gửi lại.");
+        if (WorkflowConstants.IsPgdInternal(d.WorkflowType) && !string.Equals(dept.Code, originCode, StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException($"Hồ sơ nội bộ thuộc {originCode}, chỉ cán bộ đang ở {originCode} mới được gửi lại.");
         if (d.Status != DocumentStatus.ReturnedToPkh)
             throw new InvalidOperationException("Hồ sơ không ở trạng thái bị trả về phòng khởi tạo.");
 
@@ -382,8 +400,19 @@ public class DebtWorkflowService(
             allowed = true;
             nextStatus = DocumentStatus.ReturnedToPkh;
         }
+        else if (wf == WorkflowPgdInternal
+                 && IsPdvStageStaff(user, dept, d)
+                 && (d.Status == DocumentStatus.PdvPendingReceive
+                     || (d.Status == DocumentStatus.PdvReceived && d.PdvReceiverId == u))
+                 && string.Equals(targetCode, originCode, StringComparison.OrdinalIgnoreCase))
+        {
+            allowed = true;
+            nextStatus = DocumentStatus.ReturnedToPkh;
+            d.PdvReceiverId = null;
+            d.PdvReceivedAt = null;
+        }
         else if (actorCode == WorkflowConstants.DeptPqln
-                 && wf != WorkflowDirectPdv
+                 && !WorkflowConstants.IsDirectFlow(wf)
                  && isStaff
                  && (d.Status == DocumentStatus.PqlnPendingReceive
                      || (d.Status is DocumentStatus.PqlnReceived or DocumentStatus.ReturnedToPqln && d.PqlnReceiverId == u))
@@ -395,7 +424,7 @@ public class DebtWorkflowService(
             d.PqlnReceivedAt = null;
         }
         else if (actorCode == WorkflowConstants.DeptPdv
-                 && wf != WorkflowPkhPqln
+                 && wf is WorkflowStandard or WorkflowDirectPdv
                  && isStaff
                  && (d.Status == DocumentStatus.PdvPendingReceive
                      || (d.Status == DocumentStatus.PdvReceived && d.PdvReceiverId == u)))
@@ -434,7 +463,9 @@ public class DebtWorkflowService(
         await audit.AddHistoryAsync(
             id, dept.Id, targetDept.Id,
             CirculationAction.Returned, nextStatus, u,
-            $"Trả lại hồ sơ từ {actorCode} về {targetCode}: {reason}");
+            wf == WorkflowPgdInternal && !isManager
+                ? $"Trả lại hồ sơ từ {PdvStageName(d)} về người tạo: {reason}"
+                : $"Trả lại hồ sơ từ {actorCode} về {targetCode}: {reason}");
     }
 
     public async Task ReassignReceiverAsync(Guid id, Guid newReceiverId, string targetDepartmentCode, string? reason, Guid u)
@@ -447,16 +478,21 @@ public class DebtWorkflowService(
         if (targetCode is not (WorkflowConstants.DeptPqln or WorkflowConstants.DeptPdv or WorkflowConstants.DeptPkt))
             throw new InvalidOperationException("Chỉ hỗ trợ đổi cán bộ tiếp nhận tại PQLN, PDV hoặc PKT.");
 
-        var isAllowedActor = actor.Role == WorkflowConstants.RoleAdmin
-            || (actor.Role == WorkflowConstants.RoleManager
-                && string.Equals(actorDept?.Code, targetCode, StringComparison.OrdinalIgnoreCase));
-        if (!isAllowedActor)
-            throw new UnauthorizedAccessException($"Chỉ Quản trị viên hoặc Lãnh đạo {targetCode} mới được đổi người tiếp nhận.");
-
         var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
         var wf = NormalizeWorkflowType(d.WorkflowType);
-        if (targetCode == WorkflowConstants.DeptPqln && wf == WorkflowDirectPdv)
-            throw new InvalidOperationException("Hồ sơ luồng chuyển thẳng PDV không có cán bộ PQLN.");
+        // Luồng nội bộ PGD: chặng "PDV" do bộ phận tác nghiệp của PGD đảm nhận.
+        var isCounterStage = targetCode == WorkflowConstants.DeptPdv && wf == WorkflowPgdInternal;
+        var stageDeptCode = isCounterStage ? GetOriginDepartmentCode(d) : targetCode;
+        var stageLabel = isCounterStage ? PdvStageName(d) : targetCode;
+
+        var isAllowedActor = actor.Role == WorkflowConstants.RoleAdmin
+            || (actor.Role == WorkflowConstants.RoleManager
+                && string.Equals(actorDept?.Code, stageDeptCode, StringComparison.OrdinalIgnoreCase));
+        if (!isAllowedActor)
+            throw new UnauthorizedAccessException($"Chỉ Quản trị viên hoặc Lãnh đạo {stageDeptCode} mới được đổi người tiếp nhận.");
+
+        if (targetCode == WorkflowConstants.DeptPqln && WorkflowConstants.IsDirectFlow(wf))
+            throw new InvalidOperationException("Hồ sơ luồng này không có cán bộ PQLN.");
         if (targetCode == WorkflowConstants.DeptPdv && wf == WorkflowPkhPqln)
             throw new InvalidOperationException("Hồ sơ luồng PKH → PQLN không có cán bộ PDV.");
         if (targetCode == WorkflowConstants.DeptPkt && wf == WorkflowPkhPqln)
@@ -469,10 +505,12 @@ public class DebtWorkflowService(
             : null;
 
         if (!newReceiver.IsActive
-            || newReceiver.Role != WorkflowConstants.RoleStaff
-            || !string.Equals(newReceiverDept?.Code, targetCode, StringComparison.OrdinalIgnoreCase))
+            || newReceiver.Role != (isCounterStage ? WorkflowConstants.RolePgdCounter : WorkflowConstants.RoleStaff)
+            || !string.Equals(newReceiverDept?.Code, stageDeptCode, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException($"Cán bộ thay thế phải là nhân viên (staff) đang hoạt động thuộc phòng {targetCode}.");
+            throw new InvalidOperationException(isCounterStage
+                ? $"Người thay thế phải là cán bộ tác nghiệp đang hoạt động của {stageDeptCode}."
+                : $"Cán bộ thay thế phải là nhân viên (staff) đang hoạt động thuộc phòng {targetCode}.");
         }
 
         string oldReceiverName;
@@ -493,7 +531,7 @@ public class DebtWorkflowService(
         else if (targetCode == WorkflowConstants.DeptPdv)
         {
             var currentReceiverId = d.PdvReceiverId
-                ?? throw new InvalidOperationException("Hồ sơ chưa có cán bộ PDV tiếp nhận để thay đổi.");
+                ?? throw new InvalidOperationException($"Hồ sơ chưa có cán bộ {stageLabel} tiếp nhận để thay đổi.");
             if (currentReceiverId == newReceiver.Id)
                 throw new InvalidOperationException("Cán bộ được chọn đang là người tiếp nhận hồ sơ này.");
 
@@ -529,21 +567,19 @@ public class DebtWorkflowService(
 
         await docs.UpdateAsync(d);
 
-        var targetDept = await departments.GetByCodeAsync(targetCode);
+        var targetDept = await departments.GetByCodeAsync(stageDeptCode);
         var deptIdForAudit = targetDept?.Id ?? d.CurrentDepartmentId;
         await audit.AddHistoryAsync(
             id, deptIdForAudit, deptIdForAudit,
             CirculationAction.ReceiverReassigned, d.Status, u,
-            $"Đổi cán bộ tiếp nhận ({targetCode}): {oldReceiverName} → {newReceiver.Name}. Lý do: {reason.Trim()}");
+            $"Đổi cán bộ tiếp nhận ({stageLabel}): {oldReceiverName} → {newReceiver.Name}. Lý do: {reason.Trim()}");
     }
 
     public async Task PdvTransferToPktAsync(Guid id, string? n, Guid u)
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
-        if (dept?.Code != WorkflowConstants.DeptPdv || user.Role != WorkflowConstants.RoleStaff)
-            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PDV mới được chuyển hồ sơ sang PKT.");
-
         var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
+        dept = RequirePdvStageStaff(user, dept, d, "chuyển hồ sơ sang PKT");
         if (!HasPdvFinalStep(d.WorkflowType))
             throw new InvalidOperationException("Hồ sơ luồng PKH → PQLN không thực hiện bước bàn giao PKT.");
 
@@ -552,7 +588,7 @@ public class DebtWorkflowService(
 
         var designatedVerifierId = d.PdvFinalVerifierId ?? d.PdvReceiverId;
         if (designatedVerifierId != u)
-            throw new UnauthorizedAccessException("Chỉ cán bộ PDV cuối cùng xác nhận đủ chứng từ mới được chuyển hồ sơ sang PKT.");
+            throw new UnauthorizedAccessException($"Chỉ cán bộ {PdvStageName(d)} cuối cùng xác nhận đủ chứng từ mới được chuyển hồ sơ sang PKT.");
 
         var pkt = await departments.GetByCodeAsync(WorkflowConstants.DeptPkt)
             ?? throw new InvalidOperationException("Không tìm thấy phòng PKT trong hệ thống.");
@@ -573,26 +609,24 @@ public class DebtWorkflowService(
             id, dept.Id, pkt.Id,
             CirculationAction.PdvTransferredToPkt, DocumentStatus.PktPendingReceive, u,
             isResend
-                ? $"NV PDV ({user.Name}) chuyển lại toàn bộ hồ sơ sang PKT{extraNote}"
-                : $"NV PDV ({user.Name}) chuyển toàn bộ hồ sơ sang PKT{extraNote}");
+                ? $"NV {PdvStageName(d)} ({user.Name}) chuyển lại toàn bộ hồ sơ sang PKT{extraNote}"
+                : $"NV {PdvStageName(d)} ({user.Name}) chuyển toàn bộ hồ sơ sang PKT{extraNote}");
     }
 
-    /// <summary>Luồng PKH → PDV: PDV giữ bộ hồ sơ tại phòng, hồ sơ hoàn tất và không mở lại được.</summary>
+    /// <summary>Luồng PKH → PDV và nội bộ PGD: bên tiếp nhận giữ bộ hồ sơ tại phòng, hồ sơ hoàn tất và không mở lại được.</summary>
     public async Task PdvStoreAtPdvAsync(Guid id, string? n, Guid u)
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
-        if (dept?.Code != WorkflowConstants.DeptPdv || user.Role != WorkflowConstants.RoleStaff)
-            throw new UnauthorizedAccessException("Chỉ nhân viên phòng PDV mới được chọn lưu hồ sơ tại PDV.");
-
         var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
-        if (NormalizeWorkflowType(d.WorkflowType) != WorkflowDirectPdv)
-            throw new InvalidOperationException("Chỉ hồ sơ luồng PKH → PDV mới được lưu tại PDV.");
+        dept = RequirePdvStageStaff(user, dept, d, "chọn nơi lưu hồ sơ");
+        if (!WorkflowConstants.IsDirectFlow(d.WorkflowType))
+            throw new InvalidOperationException("Chỉ hồ sơ luồng PKH → PDV hoặc nội bộ PGD mới được lưu tại phòng.");
 
         if (d.Status is not (DocumentStatus.PdvPendingTransferPkt or DocumentStatus.PktRejected))
             throw new InvalidOperationException("Hồ sơ không ở bước chọn nơi lưu.");
 
         if ((d.PdvFinalVerifierId ?? d.PdvReceiverId) != u)
-            throw new UnauthorizedAccessException("Chỉ cán bộ PDV đang giữ hồ sơ mới được chọn nơi lưu.");
+            throw new UnauthorizedAccessException($"Chỉ cán bộ {PdvStageName(d)} đang giữ hồ sơ mới được chọn nơi lưu.");
 
         var now = DateTime.UtcNow;
         var afterReject = d.Status == DocumentStatus.PktRejected ? " sau khi PKT từ chối nhận" : "";
@@ -606,7 +640,7 @@ public class DebtWorkflowService(
         await audit.AddHistoryAsync(
             id, dept.Id, dept.Id,
             CirculationAction.Completed, DocumentStatus.Completed, u,
-            $"NV PDV ({user.Name}) lưu hồ sơ tại PDV{afterReject} — Hồ sơ Hoàn tất{extraNote}");
+            $"NV {PdvStageName(d)} ({user.Name}) lưu hồ sơ tại {dept.Code}{afterReject} — Hồ sơ Hoàn tất{extraNote}");
     }
 
     public async Task PktTakeOwnershipAsync(Guid id, Guid u)
@@ -627,7 +661,7 @@ public class DebtWorkflowService(
         await audit.AddHistoryAsync(
             id, dept.Id, dept.Id,
             CirculationAction.PktReceived, DocumentStatus.PktReceived, u,
-            $"NV PKT ({user.Name}) đã tiếp nhận bộ hồ sơ từ PDV");
+            $"NV PKT ({user.Name}) đã tiếp nhận bộ hồ sơ từ {PdvStageName(d)}");
     }
 
     public async Task PktConfirmReceiveAsync(Guid id, string? n, Guid u)
@@ -673,8 +707,10 @@ public class DebtWorkflowService(
         if (d.PktReceiverId != u)
             throw new UnauthorizedAccessException("Chỉ cán bộ PKT đã tiếp nhận hồ sơ mới được từ chối.");
 
-        var pdv = await departments.GetByCodeAsync(WorkflowConstants.DeptPdv)
-            ?? throw new InvalidOperationException("Không tìm thấy phòng PDV.");
+        // Trả về bên đã chuyển hồ sơ: PDV, hoặc đúng PGD ở luồng nội bộ.
+        var returnCode = WorkflowConstants.IsPgdInternal(d.WorkflowType) ? GetOriginDepartmentCode(d) : WorkflowConstants.DeptPdv;
+        var pdv = await departments.GetByCodeAsync(returnCode)
+            ?? throw new InvalidOperationException($"Không tìm thấy phòng {returnCode}.");
 
         var cleanReason = reason.Trim();
         d.Status = DocumentStatus.PktRejected;

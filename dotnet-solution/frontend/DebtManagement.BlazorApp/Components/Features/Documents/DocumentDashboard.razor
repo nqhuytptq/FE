@@ -86,7 +86,7 @@
                     <option value="PGD_CD">PGD Cửa Đông</option>
                     <option value="PQLN">PQLN</option>
                     <option value="PDV">PDV</option>
-                    @if (CanSeePkt)
+                    @if (CanSeePkt || Docs.Any(SeesPkt))
                     {
                         <option value="PKT">PKT</option>
                     }
@@ -112,6 +112,10 @@
                     <option value="@WorkflowStandard">Tiêu chuẩn (PKH → PQLN → PDV)</option>
                     <option value="@WorkflowDirectPdv">Chuyển thẳng PDV (PKH → PDV)</option>
                     <option value="@WorkflowPkhPqln">Chuyển PQLN (PKH → PQLN)</option>
+                    @if (IsPgdDept(ViewerDept) || CanSeeAllFlows)
+                    {
+                        <option value="@WorkflowPgdInternal">Nội bộ PGD tại quầy</option>
+                    }
                 </select>
 
                 <button class="btn btn-sm bg-white border rounded-3 px-2" style="height: 35px;" title="Làm mới dữ liệu"
@@ -473,9 +477,11 @@ else
     string? ViewerDept => Session.CurrentUser?.DepartmentCode;
     string? ViewerRole => Session.CurrentUser?.Role;
     bool CanSeePkt => CanSeePktWorkflow(ViewerDept, ViewerRole);
+    bool SeesPkt(DebtDocumentDto d) => CanSeePktWorkflow(ViewerDept, ViewerRole, d.WorkflowType);
+    bool CanSeeAllFlows => IsGlobalViewer(ViewerRole, ViewerDept);
 
-    int ActiveDocsCount => Docs.Count(d => EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole) != "Completed");
-    int CompletedDocsCount => Docs.Count(d => EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole) == "Completed");
+    int ActiveDocsCount => Docs.Count(d => EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole, d.WorkflowType) != "Completed");
+    int CompletedDocsCount => Docs.Count(d => EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole, d.WorkflowType) == "Completed");
 
     string? MyActionText(DebtDocumentDto d)
         => GetMyActionLabel(d, Session.CurrentUser?.Id, ViewerDept, ViewerRole);
@@ -495,7 +501,7 @@ else
     List<DebtDocumentDto> FilteredDocs => Docs
         .Where(d =>
         {
-            var effStatus = EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole);
+            var effStatus = EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole, d.WorkflowType);
 
             if (QuickTab == "my_processing" && !IsInProgressForMe(d)) return false;
             if (QuickTab == "waiting_claim" && !IsWaitingClaimForMe(d)) return false;
@@ -505,7 +511,7 @@ else
 
             if (!string.IsNullOrEmpty(filterDept))
             {
-                var effDept = (!CanSeePkt && (IsPktTransitionStatus(d.Status) || d.CurrentDepartmentCode == DeptPkt)) ? DeptPdv : d.CurrentDepartmentCode;
+                var effDept = EffectiveDeptCode(d, ViewerDept, ViewerRole);
                 if (effDept != filterDept) return false;
             }
 
@@ -669,9 +675,9 @@ else
                     var actionLabel = MyActionText(d);
                                         var isInProgress = IsInProgressForMe(d);
                     var isWaitingClaim = IsWaitingClaimForMe(d);
-                    var effStatus = EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole);
+                    var effStatus = EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole, d.WorkflowType);
                     var isReturned = effStatus is "ReturnedToPkh" or "ReturnedToPqln" or "PktRejected";
-                    var effDeptCode = (!CanSeePkt && (IsPktTransitionStatus(d.Status) || d.CurrentDepartmentCode == DeptPkt)) ? DeptPdv : d.CurrentDepartmentCode;
+                    var effDeptCode = EffectiveDeptCode(d, ViewerDept, ViewerRole);
 
                     <tr class="@(isInProgress ? "vcb-row-action" : isWaitingClaim ? "vcb-row-waiting" : "")" style="cursor: pointer;" 
                     @onclick="() => OnSelectDocument.InvokeAsync(d.Id)">
@@ -685,6 +691,12 @@ else
                                 {
                                     <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 10.5px;">
                                         Chuyển thẳng PDV
+                                    </span>
+                                }
+                                else if (d.WorkflowType == WorkflowPgdInternal)
+                                {
+                                    <span class="badge bg-secondary-subtle text-dark border" style="font-size: 10.5px;">
+                                        Nội bộ PGD
                                     </span>
                                 }
                                 else if (d.WorkflowType == WorkflowPkhPqln)
@@ -711,7 +723,7 @@ else
                                     ↩ Trả từ @(d.ReturnedFromDepartmentCode ?? "—"): @d.ReturnReason
                                 </div>
                             }
-                            @if (CanSeePkt && d.Status == "PktRejected" && !string.IsNullOrWhiteSpace(d.PktRejectReason))
+                            @if (SeesPkt(d) && d.Status == "PktRejected" && !string.IsNullOrWhiteSpace(d.PktRejectReason))
                             {
                                 <div class="text-danger mt-1" style="font-size: 11.5px;">
                                     ↩ PKT từ chối nhận: @d.PktRejectReason
@@ -731,7 +743,7 @@ else
                         <td>
                             <div class="d-flex flex-wrap align-items-center gap-1">
                                 <span class="vcb-dept-pill">@effDeptCode</span>
-                                <span class="vcb-status-pill @StatusPillClass(d.Status, ViewerDept, ViewerRole)"
+                                <span class="vcb-status-pill @StatusPillClass(d.Status, ViewerDept, ViewerRole, d.WorkflowType)"
                                       style="@(isReturned ? "background:#fde8e8;color:#b91c1c;border-color:#f8b4b4;" : "")">
                                     <span class="dot" style="@(isReturned ? "background:#dc2626;" : "")"></span>
                                     @DocumentStatusLabel(d.Status, d.WorkflowType, d.PktConfirmedAt, ViewerDept, ViewerRole)
@@ -752,7 +764,7 @@ else
                                     {
                                         <div class="vcb-debt-group" title="@g.AllNames">
                                             <div class="vcb-debt-head">
-                                                <span>@g.SourceCode nợ @g.TargetCode</span>
+                                                <span>@DebtSourceLabel(g.SourceCode, d.WorkflowType) nợ @DebtTargetLabel(g.TargetCode, d.WorkflowType)</span>
                                                 @if (g.IsDone)
                                                 {
                                                     <span class="tone-success"><i class="fa-solid fa-check me-1"></i>Đủ @g.Paid/@g.Total</span>

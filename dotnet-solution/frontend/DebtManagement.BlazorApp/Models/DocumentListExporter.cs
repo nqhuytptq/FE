@@ -37,7 +37,6 @@ public static class DocumentListExporter
 
     private static Row ToRow(DebtDocumentDto d, IReadOnlyDictionary<Guid, DebtDueInfo> dueInfos, DocumentListExportContext ctx)
     {
-        var canSeePkt = CanSeePktWorkflow(ctx.ViewerDept, ctx.ViewerRole);
         var items = d.DebtItemPreviews ?? [];
         var openDues = items
             .Where(x => !x.SupplementedAt.HasValue && dueInfos.ContainsKey(x.ItemId))
@@ -47,7 +46,7 @@ public static class DocumentListExporter
 
         return new Row(
             d,
-            (!canSeePkt && (IsPktTransitionStatus(d.Status) || d.CurrentDepartmentCode == DeptPkt) ? DeptPdv : d.CurrentDepartmentCode) ?? "—",
+            EffectiveDeptCode(d, ctx.ViewerDept, ctx.ViewerRole) ?? "—",
             DocumentStatusLabel(d.Status, d.WorkflowType, d.PktConfirmedAt, ctx.ViewerDept, ctx.ViewerRole),
             CurrentHandlerText(d, ctx.ViewerDept, ctx.ViewerRole) ?? "—",
             GetMyActionLabel(d, ctx.ViewerId, ctx.ViewerDept, ctx.ViewerRole),
@@ -61,7 +60,7 @@ public static class DocumentListExporter
         string[] headers =
         [
             "STT", "Số văn bản", "Khách hàng", "Mã CIF", "Loại KH", "Luồng xử lý", "Mức ưu tiên", "Ngày phát sinh",
-            "Phòng đang giữ", "Trạng thái HS", "Người phụ trách", "Việc của tôi", "Phòng tạo", "CB tạo", "CB PQLN", "CB PDV",
+            "Phòng đang giữ", "Trạng thái HS", "Người phụ trách", "Việc của tôi", "Phòng tạo", "CB tạo", "CB PQLN", "CB PDV / Tác nghiệp",
             "Tổng CT nợ", "CT đã trả", "CT còn nợ", "Tên CT còn nợ", "Hạn gần nhất", "Tình trạng hạn", "Số CT quá hạn",
             "Ngày đi bút toán", "Cập nhật lần cuối", "Lý do trả lại"
         ];
@@ -72,7 +71,7 @@ public static class DocumentListExporter
         for (var i = 0; i < rows.Count; i++)
         {
             var (d, st) = (rows[i].Doc, RowStyles.For(rows[i].OverdueCount > 0, i));
-            var isReturned = EffectiveStatusForViewer(d.Status, ctx.ViewerDept, ctx.ViewerRole)
+            var isReturned = EffectiveStatusForViewer(d.Status, ctx.ViewerDept, ctx.ViewerRole, d.WorkflowType)
                 is "ReturnedToPkh" or "ReturnedToPqln" or "PktRejected";
             var returnReason = d.Status == "PktRejected" ? d.PktRejectReason : d.ReturnReason;
 
@@ -111,7 +110,7 @@ public static class DocumentListExporter
             Fill(s, RowStyles.For(due?.State == DebtDueStates.Overdue, i),
                 i + 1, new Code(r.Doc.DocumentNumber), r.Doc.CustomerName, new Code(r.Doc.CustomerCif),
                 WorkflowBadgeText(r.Doc.WorkflowType), ParseIsoDate(r.Doc.IssueDate), r.Status, r.Handler,
-                x.Name, x.Quantity, new Center(x.SourceCode), new Center(x.TargetCode), new Badge(x.Label, x.Tone),
+                x.Name, x.Quantity, new Center(DebtSourceLabel(x.SourceCode, r.Doc.WorkflowType)), new Center(DebtTargetLabel(x.TargetCode, r.Doc.WorkflowType)), new Badge(x.Label, x.Tone),
                 due?.DueDate, due?.FullText, due?.LateDays ?? 0, x.SupplementedAt, x.VerifiedAt, x.RejectReason);
         }
         return Finish(s, headers.Length);

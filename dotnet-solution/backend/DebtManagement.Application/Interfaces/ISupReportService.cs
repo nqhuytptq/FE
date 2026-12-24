@@ -10,4 +10,6 @@ public interface ISupReportService
     Task<SupOriginatedDebtReportDto> GetPkhSupReportAsync(Guid currentUserId);
     Task<SupPqlnFullReportDto> GetPqlnSupReportAsync(Guid currentUserId);
     Task<SupPdvFullReportDto> GetPdvSupReportAsync(Guid currentUserId);
+    /// <summary>Hồ sơ nội bộ PGD do bộ phận Tác nghiệp tiếp nhận, trong phạm vi người xem được phép thấy.</summary>
+    Task<SupPdvFullReportDto> GetPgdCounterSupReportAsync(Guid currentUserId, string? pgdCode = null);
 }

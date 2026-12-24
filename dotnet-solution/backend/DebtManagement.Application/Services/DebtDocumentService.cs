@@ -19,6 +19,7 @@ public class DebtDocumentService(
     public const string WorkflowStandard = DebtDocumentRules.WorkflowStandard;
     public const string WorkflowDirectPdv = DebtDocumentRules.WorkflowDirectPdv;
     public const string WorkflowPkhPqln = DebtDocumentRules.WorkflowPkhPqln;
+    public const string WorkflowPgdInternal = DebtDocumentRules.WorkflowPgdInternal;
 
         public async Task<IReadOnlyList<DebtDocumentDto>> GetAllAsync(
         string? status, Guid? deptId, string? search, Guid currentUserId)
@@ -50,7 +51,7 @@ public class DebtDocumentService(
 
                         var (label, tone) = isRejected ? ("Bị từ chối", "rejected")
                             : !itemDto.IsSupplemented ? ("Chưa bổ sung", "danger")
-                            : !isVerified ? ($"Chờ {targetCode} XN", "primary")
+                            : !isVerified ? ($"Chờ {TargetName(targetCode, d.WorkflowType)} XN", "primary")
                             : ("Đã trả", "success");
 
                         return new DebtItemPreviewDto(
@@ -134,7 +135,7 @@ public class DebtDocumentService(
         var mappedItems = visibleItems.Select(x =>
         {
             var targetCode = GetTargetDepartmentCode(x, d.WorkflowType, pqln?.Id, pdv?.Id);
-            var targetName = targetCode == "PDV" ? pdv?.Name : pqln?.Name;
+            var targetName = WorkflowConstants.IsPgdInternal(d.WorkflowType) ? originName : targetCode == "PDV" ? pdv?.Name : pqln?.Name;
             return Item(
                 x,
                 ResolveUserName(x.PqlnVerifiedByUserId),
@@ -186,6 +187,21 @@ public class DebtDocumentService(
             d.PktReceiverId, ResolveUserName(d.PktReceiverId, d.PktReceiver?.Name), d.PktReceivedAt);
     }
 
+    private static string TargetName(string targetCode, string workflowType)
+        => WorkflowConstants.IsPgdInternal(workflowType) ? WorkflowConstants.CounterUnitName : targetCode;
+
+    /// <summary>Luồng nội bộ chỉ dùng cho PGD, và PGD phải có cán bộ tác nghiệp để hồ sơ không bị kẹt ở bước tiếp nhận.</summary>
+    private async Task EnsurePgdInternalAllowedAsync(Department? dept)
+    {
+        if (!WorkflowConstants.IsPgdDept(dept?.Code))
+            throw new InvalidOperationException("Luồng Nội bộ PGD tại quầy chỉ áp dụng cho hồ sơ do PGD khởi tạo.");
+
+        var active = await users.GetActiveAsync();
+        if (!active.Any(x => x.IsActive && x.DepartmentId == dept!.Id && x.Role == WorkflowConstants.RolePgdCounter))
+            throw new InvalidOperationException(
+                $"{dept!.Code} chưa có Cán bộ tác nghiệp (PGD) đang hoạt động để tiếp nhận hồ sơ nội bộ. Vui lòng liên hệ Quản trị viên gán vai trò trước.");
+    }
+
     private static string? MaskHiddenNotes(string? notes, IReadOnlyList<string> hiddenNames)
     {
         if (string.IsNullOrWhiteSpace(notes) || hiddenNames.Count == 0)
@@ -213,6 +229,8 @@ public class DebtDocumentService(
         var pdv = await departments.GetByCodeAsync("PDV");
         var nowVn = DateTime.UtcNow.AddHours(7);
         var workflowType = NormalizeWorkflowType(r.WorkflowType);
+        if (workflowType == WorkflowPgdInternal)
+            await EnsurePgdInternalAllowedAsync(salesDept);
         var documentNumber = await GenerateUniqueDocumentNumberAsync(nowVn);
 
         var d = new DebtDocument
@@ -239,7 +257,8 @@ public class DebtDocumentService(
                         throw new InvalidOperationException($"Số lượng của chứng từ '{x.ItemName.Trim()}' phải lớn hơn hoặc bằng 1.");
 
                     var targetCode = NormalizeSalesTargetDeptCode(workflowType);
-                    var targetDeptId = targetCode == "PDV" ? pdv?.Id : pqln?.Id;
+                    var targetDeptId = workflowType == WorkflowPgdInternal ? salesDept.Id
+                        : targetCode == "PDV" ? pdv?.Id : pqln?.Id;
                     return new DebtItem
                     {
                         DebtDocumentId = d.Id,
@@ -265,11 +284,12 @@ public class DebtDocumentService(
         {
             WorkflowDirectPdv => " [Luồng chuyển thẳng PDV]",
             WorkflowPkhPqln => " [Luồng PKH - PQLN]",
+            WorkflowPgdInternal => " [Luồng Nội bộ PGD tại quầy]",
             _ => ""
         };
         var itemsSummary = debtItems.Select(x =>
         {
-            var tCode = x.TargetDepartmentId == pdv?.Id ? "PDV" : "PQLN";
+            var tCode = TargetName(x.TargetDepartmentId == pdv?.Id ? "PDV" : "PQLN", workflowType);
             return $"{x.ItemName} (SL: {x.Quantity} - Nợ {tCode})";
         });
         var createNote = debtItems.Count > 0
@@ -339,6 +359,8 @@ public class DebtDocumentService(
         {
             var newWorkflow = NormalizeWorkflowType(r.WorkflowType);
             Track("Luồng xử lý", d.WorkflowType, newWorkflow);
+            if (newWorkflow == WorkflowPgdInternal && NormalizeWorkflowType(d.WorkflowType) != WorkflowPgdInternal)
+                await EnsurePgdInternalAllowedAsync(dept);
             if (NormalizeWorkflowType(d.WorkflowType) == WorkflowStandard && newWorkflow != WorkflowStandard)
             {
                 // Luồng khác không có chặng PQLN nợ PDV: gỡ bản mượn, chặn nếu còn chứng từ PQLN không tự gỡ được
@@ -357,6 +379,11 @@ public class DebtDocumentService(
             }
             d.WorkflowType = newWorkflow;
             EnforceStandardSalesTarget(d, pqln?.Id);
+            if (newWorkflow == WorkflowPgdInternal)
+            {
+                foreach (var item in d.DebtItems)
+                    item.TargetDepartmentId = dept?.Id;
+            }
         }
         d.Priority = newPriority;
         d.Notes = r.Notes;
@@ -389,7 +416,9 @@ public class DebtDocumentService(
             }
 
             var editorTargetCode = isPqlnEditor ? "PDV" : NormalizeSalesTargetDeptCode(d.WorkflowType);
-            string TargetLabel(Guid? targetId) => targetId == pdv?.Id ? "PDV" : "PQLN";
+            string TargetLabel(Guid? targetId) => targetId == pdv?.Id ? "PDV" : targetId == pqln?.Id ? "PQLN" : WorkflowConstants.CounterUnitName;
+            var salesTargetId = NormalizeWorkflowType(d.WorkflowType) == WorkflowPgdInternal ? dept?.Id
+                : editorTargetCode == "PDV" ? pdv?.Id : pqln?.Id;
 
             // Ghép theo Id chứng từ (không ghép theo vị trí) để giữ đúng danh tính chứng từ,
             // tránh làm lệch dữ liệu đối soát KPI vốn gắn theo DebtItemId.
@@ -409,7 +438,7 @@ public class DebtDocumentService(
                     if (!keptIds.Add(target.Id))
                         throw new InvalidOperationException($"Chứng từ nợ '{target.ItemName}' bị gửi trùng trong yêu cầu.");
 
-                    var newTargetId = editorTargetCode == "PDV" ? pdv?.Id : pqln?.Id;
+                    var newTargetId = salesTargetId;
                     var oldDesc = $"{target.ItemName} (SL: {target.Quantity} - Nợ {TargetLabel(target.TargetDepartmentId)})";
                     var newDesc = $"{src.ItemName.Trim()} (SL: {src.Quantity} - Nợ {TargetLabel(newTargetId)})";
                     Track("Chứng từ nợ", oldDesc, newDesc);
@@ -428,7 +457,7 @@ public class DebtDocumentService(
                         Quantity = src.Quantity,
                         Notes = src.Notes,
                         SourceDepartmentId = dept?.Id,
-                        TargetDepartmentId = editorTargetCode == "PDV" ? pdv?.Id : pqln?.Id,
+                        TargetDepartmentId = salesTargetId,
                         CreatedByUserId = uid
                     };
                     addedItems.Add(newItem);
