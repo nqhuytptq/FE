@@ -47,7 +47,7 @@ public static class DocumentListExporter
         return new Row(
             d,
             EffectiveDeptCode(d, ctx.ViewerDept, ctx.ViewerRole) ?? "—",
-            DocumentStatusLabel(d.Status, d.WorkflowType, d.PktConfirmedAt, ctx.ViewerDept, ctx.ViewerRole),
+            DocumentStatusLabel(d.Status, d.WorkflowType, d.PktConfirmedAt, d.PdvFinalVerifierId, d.PktTransferEnabled, ctx.ViewerDept, ctx.ViewerRole),
             CurrentHandlerText(d, ctx.ViewerDept, ctx.ViewerRole) ?? "—",
             GetMyActionLabel(d, ctx.ViewerId, ctx.ViewerDept, ctx.ViewerRole),
             items,

@@ -43,6 +43,8 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 // DI
 builder.Services.AddScoped<IKpiRepository, KpiRepository>();
 builder.Services.AddScoped<IWorkingCalendarService, WorkingCalendarService>();
+builder.Services.AddScoped<ISystemSettingRepository, SystemSettingRepository>();
+builder.Services.AddScoped<ISystemSettingService, SystemSettingService>();
 builder.Services.AddScoped<IKpiCalculationService, KpiCalculationService>();
 builder.Services.AddScoped<IDebtDocumentRepository, DebtDocumentRepository>();
 builder.Services.AddScoped<IDepartmentRepository, DepartmentRepository>();

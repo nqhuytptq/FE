@@ -232,6 +232,7 @@ internal static class DebtDocumentRules
     /// <summary>
     /// Luồng có bước cuối do PDV thực hiện khi đủ chứng từ: luồng tiêu chuẩn phải chuyển PKT,
     /// luồng PKH → PDV và nội bộ PGD thì bên tiếp nhận chọn lưu hồ sơ tại phòng hoặc chuyển PKT.
+    /// Bước này chỉ có khi bật cài đặt <see cref="SystemSettingService.PktTransferEnabledKey"/>; khi tắt, đủ chứng từ là hoàn tất.
     /// </summary>
     public static bool HasPdvFinalStep(string? workflowType)
         => NormalizeWorkflowType(workflowType) is WorkflowStandard or WorkflowDirectPdv or WorkflowPgdInternal;
@@ -267,8 +268,14 @@ internal static class DebtDocumentRules
     }
 
     /// <summary>Hồ sơ đã từng tới bước chờ PDV chọn nơi lưu / chuyển PKT.</summary>
-    public static bool HadStorageChoice(DebtDocument d)
-        => d.History.Any(h => h.StatusAfter == DocumentStatus.PdvPendingTransferPkt);
+    public static bool HadStorageChoice(DebtDocument d) => GetFinalStepEnteredUtc(d).HasValue;
+
+    /// <summary>Thời điểm hồ sơ vào bước chờ PDV chọn nơi lưu / chuyển PKT; null nếu chưa vào.</summary>
+    public static DateTime? GetFinalStepEnteredUtc(DebtDocument d)
+        => d.History
+            .Where(h => h.StatusAfter == DocumentStatus.PdvPendingTransferPkt)
+            .Select(h => (DateTime?)h.CreatedAt)
+            .Min();
 
     public static bool CanView(AppUser user, Department? dept, DebtDocument d)
     {

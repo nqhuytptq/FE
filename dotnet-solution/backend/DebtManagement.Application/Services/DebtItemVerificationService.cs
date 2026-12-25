@@ -40,15 +40,17 @@ public class DebtItemVerificationService(
         if (!allCompleted)
             return;
 
-        // Luồng tiêu chuẩn luôn phải qua bước PDV bàn giao bộ hồ sơ sang PKT,
-        // kể cả khi chứng từ cuối cùng được xác nhận bởi PQLN (chiều nợ Bán hàng -> PQLN).
-        // Luồng PKH -> PDV và nội bộ PGD không tự hoàn tất: bên tiếp nhận chọn lưu tại phòng hoặc chuyển PKT.
-        if (HasPdvFinalStep(wf))
+        var isPdvActor = string.Equals(actorDeptCode, WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase);
+
+        // Khi bật chuyển PKT (Cài đặt hệ thống): luồng tiêu chuẩn phải qua bước PDV bàn giao bộ hồ sơ sang PKT,
+        // kể cả khi chứng từ cuối cùng được xác nhận bởi PQLN (chiều nợ Bán hàng -> PQLN);
+        // luồng PKH -> PDV và nội bộ PGD thì bên tiếp nhận chọn lưu tại phòng hoặc chuyển PKT.
+        // Khi tắt: hoàn tất ngay như phần bên dưới.
+        if (HasPdvFinalStep(wf) && await settings.IsPktTransferEnabledAsync())
         {
             var nextStep = WorkflowConstants.IsDirectFlow(wf)
                 ? $"Chờ cán bộ {PdvStageName(d)} chọn nơi lưu hồ sơ"
                 : "Chờ cán bộ PDV chuyển toàn bộ hồ sơ sang PKT";
-            var isPdvActor = string.Equals(actorDeptCode, WorkflowConstants.DeptPdv, StringComparison.OrdinalIgnoreCase);
 
             d.Status = DocumentStatus.PdvPendingTransferPkt;
             // Người chuyển sang PKT phải là cán bộ PDV: nếu người xác nhận cuối không thuộc PDV
@@ -82,7 +84,7 @@ public class DebtItemVerificationService(
             CirculationAction.Completed,
             DocumentStatus.Completed,
             actorUserId,
-            $"Tự động hoàn tất hồ sơ: Toàn bộ chứng từ nợ đã được bổ sung và xác nhận đủ (xác nhận cuối bởi NV {actorDeptCode})");
+            $"Tự động hoàn tất hồ sơ: Toàn bộ chứng từ nợ đã được bổ sung và xác nhận đủ (xác nhận cuối bởi NV {(isPdvActor ? PdvStageName(d) : actorDeptCode)})");
     }
 
     public async Task AddDebtItemsAsync(Guid id, AddDebtItemsRequest r, Guid u)

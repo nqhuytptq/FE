@@ -16,8 +16,10 @@
     var totalItems = selected.DebtItems.Count;
     var completedItems = selected.DebtItems.Count(x => IsItemDone(x, selected.WorkflowType));
     var totalPct = totalItems == 0 ? 100 : (int)Math.Round(100.0 * completedItems / totalItems);
-    var activeStepLabels = GetStepLabels(selected.WorkflowType, CanViewPktSteps);
-    var stepIdx = CurrentStepIndex(selected.Status, selected.WorkflowType, CanViewPktSteps);
+    var activeStepLabels = GetStepLabels(selected.WorkflowType, ShowPktStep);
+    if (ShowPktStep && EndsAtPdv)
+        activeStepLabels = [.. activeStepLabels[..^2], $"Lưu tại {StorePlace}", activeStepLabels[^1]];
+    var stepIdx = CurrentStepIndex(selected.Status, selected.WorkflowType, ShowPktStep);
     var isEffectiveCompleted = EffectiveSt == "Completed";
     var displayDeptName = (!CanViewPktSteps && (IsPktTransitionStatus(selected.Status) || selected.CurrentDepartmentCode == DeptPkt))
         ? (IsInternal ? selected.OriginDepartmentName : "Phòng Dịch vụ khách hàng")
@@ -57,7 +59,7 @@
                         @displayDeptName
                     </span>
                     <span class="badge rounded-pill bg-white text-success px-3 py-1 fw-semibold" style="font-size: 13px;">
-                        @DocumentStatusLabel(selected.Status, selected.WorkflowType, selected.PktConfirmedAt, Dept, ViewerRole)
+                        @DocumentStatusLabel(selected.Status, selected.WorkflowType, selected.PktConfirmedAt, selected.PdvFinalVerifierId, PktEnabled, Dept, ViewerRole)
                     </span>
                 </div>
             </div>
@@ -679,6 +681,10 @@
                                     </div>
                                 }
                             </div>
+                            @if (WillAutoComplete(verifyIds))
+                            {
+                                <div class="small fw-semibold text-danger mt-2">@AutoCompleteWarning</div>
+                            }
                             <button class="btn btn-sm btn-primary mt-2 fw-semibold" @onclick="VerifyPkhItems" disabled="@(verifyIds.Count == 0 || isSubmitting)">
                                 <i class="fa-solid fa-check"></i> Xác nhận đã nhận từ @SourceName (@verifyIds.Count)
                             </button>
@@ -700,6 +706,10 @@
                                     </div>
                                 }
                             </div>
+                            @if (WillAutoComplete(verifyPqlnIds))
+                            {
+                                <div class="small fw-semibold text-danger mt-2">@AutoCompleteWarning</div>
+                            }
                             <button class="btn btn-sm btn-primary mt-2 fw-semibold" @onclick="VerifyPqlnItems" disabled="@(verifyPqlnIds.Count == 0 || isSubmitting)">
                                 <i class="fa-solid fa-check"></i> Xác nhận đã nhận từ PQLN (@verifyPqlnIds.Count)
                             </button>
@@ -819,7 +829,7 @@
                         <i class="fa-solid fa-triangle-exclamation me-1"></i> Lưu hồ sơ @selected.DocumentNumber tại @StorePlace?
                     </div>
                     <div class="small mb-2">
-                        Hồ sơ sẽ <b>Hoàn tất</b> và <b>không mở lại được</b>, cũng không chuyển sang PKT được nữa. Nếu hồ sơ cần lưu tại PKT, hãy bấm "Quay lại" và chọn chuyển PKT.
+                        Hồ sơ sẽ <b>Hoàn tất</b> và <b>không mở lại được</b>@(CanTransferToPkt ? ", cũng không chuyển sang PKT được nữa. Nếu hồ sơ cần lưu tại PKT, hãy bấm \"Quay lại\" và chọn chuyển PKT." : ".")
                     </div>
                     <div class="d-flex gap-2">
                         <button type="button" class="btn btn-sm btn-light border fw-semibold" disabled="@isSubmitting"
@@ -964,17 +974,17 @@
                 else if (CanPostEntry)
                 {
                     var unsupCount = selected.DebtItems.Count(x => !IsItemDone(x, selected.WorkflowType));
-                    var entryBtnLabel = unsupCount > 0 || IsDirectPdv ? "Xác nhận đi bút toán" : "Đi bút toán & hoàn tất";
+                    var entryBtnLabel = unsupCount > 0 || PktEnabled ? "Xác nhận đi bút toán" : "Đi bút toán & hoàn tất";
 
                     <input class="form-control" @bind="approvalNote" placeholder="Ghi chú đi bút toán..." />
                     <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="PostEntry">
                         <i class="fa-solid fa-check me-1"></i> @entryBtnLabel
                     </button>
                 }
-                else if (CanTransferToPkt)
+                else if (CanFinishAtPdv)
                 {
                     var transferLabel = St == "PktRejected" ? "Chuyển lại hồ sơ sang PKT →" : "Chuyển hồ sơ sang PKT →";
-                    <input class="form-control" @bind="approvalNote" placeholder="@(CanStoreAtPdv ? "Ghi chú lưu hồ sơ / bàn giao PKT..." : "Ghi chú bàn giao toàn bộ hồ sơ sang PKT...")" />
+                    <input class="form-control" @bind="approvalNote" placeholder="@(!CanTransferToPkt ? "Ghi chú lưu hồ sơ..." : CanStoreAtPdv ? "Ghi chú lưu hồ sơ / bàn giao PKT..." : "Ghi chú bàn giao toàn bộ hồ sơ sang PKT...")" />
                     @if (CanStoreAtPdv)
                     {
                         <button type="button" class="btn btn-outline-success rounded-3 px-3 flex-shrink-0 fw-semibold" style="height: 40px;"
@@ -982,9 +992,12 @@
                             <i class="fa-solid fa-box-archive me-1"></i> Lưu tại @StorePlace
                         </button>
                     }
-                    <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="TransferToPkt">
-                        <i class="fa-solid fa-paper-plane me-1"></i> @transferLabel
-                    </button>
+                    @if (CanTransferToPkt)
+                    {
+                        <button class="vcb-btn-primary px-4 flex-shrink-0" style="height: 40px;" disabled="@isSubmitting" @onclick="TransferToPkt">
+                            <i class="fa-solid fa-paper-plane me-1"></i> @transferLabel
+                        </button>
+                    }
                 }
                 else if (CanReceivePkt)
                 {
@@ -1207,6 +1220,14 @@
     string Dept => Session.CurrentUser?.DepartmentCode ?? "";
     string ViewerRole => Session.CurrentUser?.Role ?? "";
     bool CanViewPktSteps => CanSeePktWorkflow(Dept, ViewerRole, selected?.WorkflowType);
+    // Cài đặt "Chuyển hồ sơ sang PKT" lúc tải hồ sơ; khi tắt, đủ chứng từ là hồ sơ tự hoàn tất
+    bool PktEnabled => selected?.PktTransferEnabled == true;
+    // Thanh tiến trình chỉ có bước PKT khi đang bật, hoặc hồ sơ đã / đang qua bước đó
+    bool ShowPktStep => CanViewPktSteps
+        && (IsPktTransitionStatus(St) || (St == "Completed" ? selected?.PdvFinalVerifierId != null : PktEnabled));
+    // Bước cuối là lưu tại phòng, không phải bàn giao PKT: đã lưu xong, hoặc còn dở mà chuyển PKT đang tắt
+    bool EndsAtPdv => (St == "Completed" && selected?.PktConfirmedAt == null)
+        || (!PktEnabled && (St is "PdvPendingTransferPkt" or "PktRejected"));
     string OriginCode => selected?.OriginDepartmentCode ?? DeptPkh;
     bool IsSalesActor => IsSalesDept(Dept);
     string St => selected?.Status ?? "";
@@ -1228,14 +1249,18 @@
     bool IsPkhPqln => selected?.WorkflowType == WorkflowPkhPqln;
     bool R(string r) => Session.CurrentUser?.Role == r;
 
-    bool CanTransferToPkt => selected != null
+    // Bước cuối của bên tiếp nhận: chuyển PKT hoặc lưu tại phòng
+    bool CanFinishAtPdv => selected != null
         && !IsPkhPqln
         && IsPdvStageStaff
         && (St is "PdvPendingTransferPkt" or "PktRejected")
         && (selected.PdvFinalVerifierId ?? selected.PdvReceiverId) == Session.CurrentUser?.Id;
 
-    // Luồng PKH → PDV và nội bộ PGD: bên tiếp nhận được chọn lưu tại phòng thay vì chuyển PKT (kể cả sau khi PKT từ chối)
-    bool CanStoreAtPdv => CanTransferToPkt && IsDirectPdv;
+    bool CanTransferToPkt => CanFinishAtPdv && PktEnabled;
+
+    // Luồng PKH → PDV và nội bộ PGD: bên tiếp nhận được chọn lưu tại phòng thay vì chuyển PKT (kể cả sau khi PKT từ chối).
+    // Đã tắt chuyển PKT thì luồng nào còn dở ở bước này cũng lưu tại phòng để kết thúc.
+    bool CanStoreAtPdv => CanFinishAtPdv && (IsDirectPdv || !PktEnabled);
 
     bool CanReceivePkt => selected != null
         && !IsPkhPqln
@@ -1637,13 +1662,14 @@
             : "PQLN đã hoàn tất xử lý — Đang chờ cán bộ PDV tiếp nhận",
         "PdvReceived" => $"Đang được {d.PdvReceiverName ?? $"cán bộ {StageName}"} xử lý & đi bút toán",
         "PdvEntryPosted" => "Đã đi bút toán — Đang chờ Lãnh đạo PDV duyệt",
-        "PdvEntryApproved" when IsDirectPdv && CanViewPktSteps => $"{StageName} đã đi bút toán — Khi đủ chứng từ nợ, {StageName} chọn lưu tại {StorePlace} hoặc chuyển PKT",
+        "PdvEntryApproved" when IsDirectPdv && CanViewPktSteps && PktEnabled => $"{StageName} đã đi bút toán — Khi đủ chứng từ nợ, {StageName} chọn lưu tại {StorePlace} hoặc chuyển PKT",
         "PdvEntryApproved" => $"{StageName} đã đi bút toán — Hồ sơ sẽ tự động hoàn tất khi đủ chứng từ nợ",
+        "PdvPendingTransferPkt" when !PktEnabled => $"Đã đủ chứng từ — Chờ {d.PdvFinalVerifierName ?? d.PdvReceiverName ?? $"cán bộ {StageName}"} lưu tại {StorePlace}",
         "PdvPendingTransferPkt" when IsDirectPdv => $"Đã đủ chứng từ — Chờ {d.PdvFinalVerifierName ?? d.PdvReceiverName ?? $"cán bộ {StageName}"} chọn lưu tại {StorePlace} hoặc chuyển PKT",
         "PdvPendingTransferPkt" => $"Đã đủ chứng từ — Chờ {d.PdvFinalVerifierName ?? d.PdvReceiverName ?? "cán bộ PDV"} chuyển hồ sơ sang PKT",
         "PktPendingReceive" => "Đã chuyển hồ sơ sang PKT — Đang chờ cán bộ PKT tiếp nhận",
         "PktReceived" => $"Đang được {d.PktReceiverName ?? "cán bộ PKT"} kiểm tra & xác nhận bộ hồ sơ",
-        "PktRejected" => $"PKT từ chối nhận — Chờ {d.PdvFinalVerifierName ?? d.PdvReceiverName ?? $"cán bộ {StageName}"} {(IsDirectPdv ? "chọn lại nơi lưu" : "chuyển lại")}",
+        "PktRejected" => $"PKT từ chối nhận — Chờ {d.PdvFinalVerifierName ?? d.PdvReceiverName ?? $"cán bộ {StageName}"} {(!PktEnabled ? $"lưu tại {StorePlace}" : IsDirectPdv ? "chọn lại nơi lưu" : "chuyển lại")}",
         "Completed" => "Hồ sơ đã hoàn tất toàn bộ quy trình",
         _ => "Hồ sơ đang ở bước xử lý khác"
     };
@@ -2117,6 +2143,12 @@
         catch (Exception e) { actionError = e.Message; }
         finally { isSubmitting = false; }
     }
+
+    // Tắt chuyển PKT: xác nhận nốt các chứng từ đang chọn là hồ sơ tự hoàn tất, nên báo trước để tránh bấm nhầm.
+    const string AutoCompleteWarning = "Đây là các chứng từ cuối cùng: xác nhận xong, hồ sơ sẽ tự động Hoàn tất và không mở lại được.";
+    bool WillAutoComplete(ICollection<Guid> ids) => selected != null && !PktEnabled && !IsPkhPqln
+        && St == "PdvEntryApproved" && ids.Count > 0
+        && selected.DebtItems.All(x => ids.Contains(x.Id) || IsItemDone(x, selected.WorkflowType));
 
     void ToggleVerify(Guid id, bool check) { if (check) verifyIds.Add(id); else verifyIds.Remove(id); }
 

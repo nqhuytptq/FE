@@ -6,6 +6,7 @@
 @using static DebtManagement.BlazorApp.Models.DebtUiHelpers
 @inject BlazorSession Session
 @inject ISupReportService ReportService
+@inject ISystemSettingService SettingService
 @inject IJSRuntime JS
 
 <div class="mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -359,8 +360,9 @@ else
     SupPdvFullReportDto? pgdCounterReport;
 
     // Theo phòng của người xem: khối bán hàng và PQLN không thấy các bước PDV → PKT
+    bool pktEnabled;
     string DocStatusText(string status, string workflowType)
-        => StatusLabel(status, Session.CurrentUser?.DepartmentCode, Session.CurrentUser?.Role, workflowType);
+        => StatusLabel(status, pktEnabled, Session.CurrentUser?.DepartmentCode, Session.CurrentUser?.Role, workflowType);
 
     bool CanPreviewAllDepts => IsGlobalViewer(Session.CurrentUser?.Role, Session.CurrentUser?.DepartmentCode);
 
@@ -424,6 +426,7 @@ else
             if (!CanViewSupReport)
                 return;
 
+            pktEnabled = await SettingService.IsPktTransferEnabledAsync();
             if (IsSalesDept(ActiveReportDept))
             {
                 pgdCounterReport = IsPgdDept(ActiveReportDept)

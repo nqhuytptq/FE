@@ -11,7 +11,8 @@ public class KpiCalculationService(
     IKpiRepository kpiRepo,
     IWorkingCalendarService calendar,
     IUserRepository users,
-    IDepartmentRepository departments) : IKpiCalculationService
+    IDepartmentRepository departments,
+    ISystemSettingService settings) : IKpiCalculationService
 {
     private static readonly (string Code, string Name)[] TrackedDepartments =
     [
@@ -400,6 +401,7 @@ public class KpiCalculationService(
         await EnsureAdminAsync(adminUserId);
 
         var cfg = await kpiRepo.GetOrCreateConfigAsync();
+        var pktEnabledSince = (await settings.GetPktTransferSettingAsync()).EnabledSince;
         var holidayMap = await LoadHolidayMapAsync();
         var existingPeriod = await kpiRepo.GetPeriodAsync(year, month);
 
@@ -567,6 +569,7 @@ public class KpiCalculationService(
             // Luồng PKH -> PDV và nội bộ PGD: từ lần bổ sung cuối, bên tiếp nhận có cùng thời hạn để chuyển PKT hoặc chọn lưu tại PDV.
             if (WorkflowConstants.IsDirectFlow(wf))
                 pktStageStart = ResolveStageStart(t0Date, doc.DebtItems);
+            pktStageStart = ResolvePktStageStart(doc, pktStageStart, pktEnabledSince);
             if (pktStageStart.HasValue)
             {
                 var pktViolation = EvaluatePdvToPktTransfer(
@@ -679,6 +682,22 @@ public class KpiCalculationService(
         };
     }
 
+    /// <summary>
+    /// Ngày bắt đầu tính hạn PDV → PKT theo cài đặt chuyển PKT; null nếu không tính: đang tắt, hồ sơ vào bước PKT trước lần bật
+    /// gần nhất, hoặc đã hoàn tất mà không qua bước PKT. Không tính ngược về trước ngày bật.
+    /// </summary>
+    private static DateOnly? ResolvePktStageStart(DebtDocument doc, DateOnly? stageStart, DateTime? enabledSince)
+    {
+        if (!stageStart.HasValue || !enabledSince.HasValue) return null;
+
+        var enteredAt = GetFinalStepEnteredUtc(doc) ?? doc.PktTransferredAt;
+        if (enteredAt.HasValue ? enteredAt.Value < enabledSince.Value : doc.Status == DocumentStatus.Completed)
+            return null;
+
+        var enabledDate = ToVnDate(enabledSince.Value);
+        return stageStart.Value < enabledDate ? enabledDate : stageStart;
+    }
+
     private KpiViolationItem? EvaluatePdvToPktTransfer(
         Guid periodId,
         DebtDocument doc,
@@ -695,10 +714,6 @@ public class KpiCalculationService(
 
         var isDirectPdv = WorkflowConstants.IsDirectFlow(doc.WorkflowType);
         var isPgdInternal = WorkflowConstants.IsPgdInternal(doc.WorkflowType);
-        // Hồ sơ PKH -> PDV tự hoàn tất trước khi có bước chọn nơi lưu: không tính.
-        if (isDirectPdv && doc.Status == DocumentStatus.Completed && !HadStorageChoice(doc))
-            return null;
-
         var slaDueDate = calendar.AddWorkingDays(t0Date, cfg.SlaPdvToPktDays, holidayMap);
 
         // Nếu PKT đã từ chối nhận lại bộ hồ sơ (PktRejected), xem như chưa bàn giao xong cho đến khi PDV chuyển lại

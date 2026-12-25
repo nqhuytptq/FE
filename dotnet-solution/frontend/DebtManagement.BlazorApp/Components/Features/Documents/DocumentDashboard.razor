@@ -86,7 +86,7 @@
                     <option value="PGD_CD">PGD Cửa Đông</option>
                     <option value="PQLN">PQLN</option>
                     <option value="PDV">PDV</option>
-                    @if (CanSeePkt || Docs.Any(SeesPkt))
+                    @if (ShowPktFilter)
                     {
                         <option value="PKT">PKT</option>
                     }
@@ -476,8 +476,10 @@ else
 
     string? ViewerDept => Session.CurrentUser?.DepartmentCode;
     string? ViewerRole => Session.CurrentUser?.Role;
-    bool CanSeePkt => CanSeePktWorkflow(ViewerDept, ViewerRole);
     bool SeesPkt(DebtDocumentDto d) => CanSeePktWorkflow(ViewerDept, ViewerRole, d.WorkflowType);
+    // Khi tắt chuyển PKT, chỉ còn bộ lọc PKT nếu vẫn có hồ sơ nằm ở PKT để tra cứu
+    bool ShowPktFilter => filterDept == DeptPkt
+        || Docs.Any(d => SeesPkt(d) && (d.PktTransferEnabled || d.CurrentDepartmentCode == DeptPkt));
     bool CanSeeAllFlows => IsGlobalViewer(ViewerRole, ViewerDept);
 
     int ActiveDocsCount => Docs.Count(d => EffectiveStatusForViewer(d.Status, ViewerDept, ViewerRole, d.WorkflowType) != "Completed");
@@ -746,7 +748,7 @@ else
                                 <span class="vcb-status-pill @StatusPillClass(d.Status, ViewerDept, ViewerRole, d.WorkflowType)"
                                       style="@(isReturned ? "background:#fde8e8;color:#b91c1c;border-color:#f8b4b4;" : "")">
                                     <span class="dot" style="@(isReturned ? "background:#dc2626;" : "")"></span>
-                                    @DocumentStatusLabel(d.Status, d.WorkflowType, d.PktConfirmedAt, ViewerDept, ViewerRole)
+                                    @DocumentStatusLabel(d.Status, d.WorkflowType, d.PktConfirmedAt, d.PdvFinalVerifierId, d.PktTransferEnabled, ViewerDept, ViewerRole)
                                 </span>
                             </div>
                         </td>

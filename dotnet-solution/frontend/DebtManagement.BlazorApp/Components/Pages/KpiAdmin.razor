@@ -5,6 +5,7 @@
 @using DebtManagement.BlazorApp.Components.Layout
 @inject BlazorSession Session
 @inject IKpiCalculationService KpiService
+@inject ISystemSettingService SettingService
 @inject IWorkingCalendarService CalendarService
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -707,9 +708,9 @@ else
                                     <div class="p-2 px-3 rounded-3 border" style="background: #f8fbf9; border-color: #dcebe2 !important;">
                                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-2">
                                             <span class="fw-semibold text-success">
-                                                <b>Luồng Tiêu chuẩn (PKH → PQLN → PDV → PKT)</b>
+                                                <b>Luồng Tiêu chuẩn (PKH → PQLN → PDV@(pktEnabled ? " → PKT" : ""))</b>
                                             </span>
-                                            <span class="text-muted" style="font-size: 11px;">PKH: từ lúc PDV đi bút toán · PQLN: từ khi PKH trả đủ · PDV: từ khi cả hồ sơ trả đủ</span>
+                                            <span class="text-muted" style="font-size: 11px;">PKH: từ lúc PDV đi bút toán · PQLN: từ khi PKH trả đủ@(pktEnabled ? " · PDV: từ khi cả hồ sơ trả đủ" : "")</span>
                                         </div>
                                         <div class="row g-2">
                                             <div class="col-md-4">
@@ -726,13 +727,16 @@ else
                                                     <span class="input-group-text text-muted bg-white">ngày</span>
                                                 </div>
                                             </div>
-                                            <div class="col-md-4">
-                                                <label class="form-label text-secondary mb-1">SLA PDV → PKT</label>
-                                                <div class="input-group input-group-sm">
-                                                    <input type="number" min="1" class="form-control bg-white" @bind="cfgSlaPdvToPkt" />
-                                                    <span class="input-group-text text-muted bg-white">ngày</span>
+                                            @if (pktEnabled)
+                                            {
+                                                <div class="col-md-4">
+                                                    <label class="form-label text-secondary mb-1">SLA PDV → PKT</label>
+                                                    <div class="input-group input-group-sm">
+                                                        <input type="number" min="1" class="form-control bg-white" @bind="cfgSlaPdvToPkt" />
+                                                        <span class="input-group-text text-muted bg-white">ngày</span>
+                                                    </div>
                                                 </div>
-                                            </div>
+                                            }
                                         </div>
                                     </div>
                                 </div>
@@ -742,7 +746,7 @@ else
                                         <div class="fw-semibold text-success mb-1">
                                             <b>Luồng Chuyển thẳng (PKH → PDV) và Nội bộ PGD tại quầy</b>
                                         </div>
-                                        <div class="text-muted mb-2" style="font-size: 11px;">PKH: từ lúc PDV đi bút toán · PDV lưu hồ sơ / chuyển PKT: từ khi PKH trả đủ, dùng chung SLA PDV → PKT ở trên</div>
+                                        <div class="text-muted mb-2" style="font-size: 11px;">PKH: từ lúc PDV đi bút toán@(pktEnabled ? " · PDV lưu hồ sơ / chuyển PKT: từ khi PKH trả đủ, dùng chung SLA PDV → PKT ở trên" : "")</div>
                                         <label class="form-label text-secondary mb-1">SLA PKH → PDV</label>
                                         <div class="input-group input-group-sm">
                                             <input type="number" min="1" class="form-control bg-white" @bind="cfgSlaPkhToPdv" />
@@ -1315,6 +1319,7 @@ else
     int cfgSlaPkhToPdv = 9;
     int cfgSlaPqlnToPdv = 3;
     int cfgSlaPdvToPkt = 3;
+    bool pktEnabled; // Cài đặt hệ thống: có tính KPI PDV → PKT hay không
 
     List<WorkCalendarHolidayDto> holidays = new();
     DateOnly newHolidayDate = DateOnly.FromDateTime(NowVn);
@@ -1554,6 +1559,7 @@ else
     async Task LoadConfigAndHolidaysAsync()
     {
         configModel = await KpiService.GetConfigAsync();
+        pktEnabled = await SettingService.IsPktTransferEnabledAsync();
         cfgEffectiveFrom = configModel.EffectiveFrom;
         cfgMaxCountPenalty = configModel.MonthlyMaxCountPenalty;
         cfgDelayRate = configModel.DelayPenaltyRate;

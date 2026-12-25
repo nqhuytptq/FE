@@ -35,7 +35,7 @@ public static class DocumentPrintSlipBuilder
         var displayDeptName = (!canViewPktSteps && (IsPktTransitionStatus(st) || doc.CurrentDepartmentCode == DeptPkt))
             ? (isPgdInternal ? doc.OriginDepartmentName ?? originCode : "Phòng Dịch vụ khách hàng")
             : (doc.CurrentDepartmentName ?? "—");
-        var statusText = DocumentStatusLabel(st, doc.WorkflowType, doc.PktConfirmedAt, viewerDeptCode, viewerRole);
+        var statusText = DocumentStatusLabel(st, doc.WorkflowType, doc.PktConfirmedAt, doc.PdvFinalVerifierId, doc.PktTransferEnabled, viewerDeptCode, viewerRole);
 
         var pkhItems = doc.DebtItems
             .Where(x => IsSalesDept(x.SourceDepartmentCode ?? originCode))

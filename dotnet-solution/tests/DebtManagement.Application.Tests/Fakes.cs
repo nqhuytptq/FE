@@ -10,7 +10,16 @@ internal class FakeSettings:ISystemSettingService{
     public Task SetMultipleDebtItemsAllowedAsync(bool a,Guid b)=>null;
     public Task<bool> IsDebtItemRequiredOnCreateAsync()=>Task.FromResult(false);
     public Task<RequireDebtItemSettingInfo> GetRequireDebtItemSettingAsync()=>null;
-    public Task SetRequireDebtItemOnCreateAsync(bool a,Guid b)=>null;}
+    public Task SetRequireDebtItemOnCreateAsync(bool a,Guid b)=>null;
+    // Ngày bật chuyển PKT; null = đang tắt
+    public DateTime? PktSince = new(2026,10,1,0,0,0,DateTimeKind.Utc);
+    public Task<bool> IsPktTransferEnabledAsync()=>Task.FromResult(PktSince!=null);
+    public Task<PktTransferSettingInfo> GetPktTransferSettingAsync()=>Task.FromResult(new PktTransferSettingInfo(PktSince!=null,PktSince,PktSince,null));
+    public Task SetPktTransferEnabledAsync(bool a,Guid b){PktSince=a?DateTime.UtcNow:null;return Task.CompletedTask;}}
+internal class FakeSettingRepo:ISystemSettingRepository{
+    public Dictionary<string,SystemSetting> L=new();
+    public Task<SystemSetting> GetByKeyAsync(string k)=>Task.FromResult(L.GetValueOrDefault(k));
+    public Task UpsertAsync(SystemSetting s){L[s.Key]=s;return Task.CompletedTask;}}
 internal class FakeDepts:IDepartmentRepository{
     public List<Department> L=new();
     public Department Add(string c){var d=new Department{Code=c,Name=c};L.Add(d);return d;}

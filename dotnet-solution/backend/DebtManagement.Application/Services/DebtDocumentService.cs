@@ -30,6 +30,7 @@ public class DebtDocumentService(
         var pdv = await departments.GetByCodeAsync("PDV");
         var all = await docs.GetAllAsync(status, deptId, search);
         var visible = all.Where(d => CanView(user, dept, d)).ToList();
+        var pktEnabled = await settings.IsPktTransferEnabledAsync();
 
         return visible.Select(d =>
         {
@@ -66,7 +67,7 @@ public class DebtDocumentService(
                     .ToList()
                 : [];
 
-            return dto with { DebtItemPreviews = previews };
+            return dto with { DebtItemPreviews = previews, PktTransferEnabled = pktEnabled };
         }).ToList();
     }
 
@@ -184,7 +185,8 @@ public class DebtDocumentService(
             d.PktTransferredAt, ResolveUserName(d.PktTransferredById),
             d.PktConfirmedAt, ResolveUserName(d.PktConfirmedById),
             d.PktRejectReason, d.PktRejectedAt, d.PktRejectedByName,
-            d.PktReceiverId, ResolveUserName(d.PktReceiverId, d.PktReceiver?.Name), d.PktReceivedAt);
+            d.PktReceiverId, ResolveUserName(d.PktReceiverId, d.PktReceiver?.Name), d.PktReceivedAt,
+            await settings.IsPktTransferEnabledAsync());
     }
 
     private static string TargetName(string targetCode, string workflowType)

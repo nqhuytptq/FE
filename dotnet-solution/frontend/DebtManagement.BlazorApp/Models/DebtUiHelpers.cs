@@ -74,19 +74,24 @@ public static class DebtUiHelpers
     public static string DebtTargetLabel(string targetCode, string? workflowType)
         => IsPgdInternal(workflowType) ? CounterUnitName : targetCode;
 
-    /// <summary>Nhãn trạng thái hồ sơ; với luồng PKH → PDV và nội bộ PGD, phòng thấy bước PKT biết thêm hồ sơ lưu ở đâu.</summary>
+    /// <summary>
+    /// Nhãn trạng thái hồ sơ; với luồng PKH → PDV và nội bộ PGD, phòng thấy bước PKT biết thêm hồ sơ lưu ở đâu.
+    /// Chỉ hồ sơ đã qua bước chọn nơi lưu mới có người xác nhận cuối (finalVerifierId); hồ sơ tự hoàn tất chỉ ghi "Hoàn tất".
+    /// </summary>
     public static string DocumentStatusLabel(
-        string status, string? workflowType, DateTime? pktConfirmedAt, string? deptCode, string? role)
+        string status, string? workflowType, DateTime? pktConfirmedAt, Guid? finalVerifierId, bool pktEnabled, string? deptCode, string? role)
     {
-        if (IsDirectFlow(workflowType) && status == "Completed" && CanSeePktWorkflow(deptCode, role, workflowType))
+        if (IsDirectFlow(workflowType) && status == "Completed" && finalVerifierId.HasValue && CanSeePktWorkflow(deptCode, role, workflowType))
             return pktConfirmedAt.HasValue ? "Hoàn tất · Đã chuyển PKT"
                 : IsPgdInternal(workflowType) ? "Hoàn tất · Lưu tại PGD" : "Hoàn tất · Lưu tại PDV";
-        return StatusLabel(status, deptCode, role, workflowType);
+        return StatusLabel(status, pktEnabled, deptCode, role, workflowType);
     }
 
-    public static string StatusLabel(string status, string? deptCode = null, string? role = null, string? workflowType = null)
+    public static string StatusLabel(string status, bool pktEnabled, string? deptCode = null, string? role = null, string? workflowType = null)
     {
         var eff = EffectiveStatusForViewer(status, deptCode, role, workflowType);
+        if (!pktEnabled && eff == "PdvPendingTransferPkt")
+            return IsPgdInternal(workflowType) ? "Đủ CT · Chờ lưu tại PGD" : "Đủ CT · Chờ lưu tại PDV";
         if (IsDirectFlow(workflowType) && eff == "PdvPendingTransferPkt")
             return "Đủ CT · Chờ chọn nơi lưu";
         if (IsPgdInternal(workflowType) && eff == "PdvPendingReceive")
@@ -202,6 +207,8 @@ public static class DebtUiHelpers
             var finalVerifier = d.PdvFinalVerifierId ?? d.PdvReceiverId;
             if (finalVerifier == userId)
             {
+                if (!d.PktTransferEnabled && d.Status is "PdvPendingTransferPkt" or "PktRejected")
+                    return isCounter ? "Lưu tại PGD" : "Lưu tại PDV";
                 if (d.Status == "PdvPendingTransferPkt")
                     return IsDirectFlow(wf) ? "Chọn nơi lưu" : "Chuyển PKT";
                 if (d.Status == "PktRejected")

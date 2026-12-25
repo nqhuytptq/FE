@@ -19,6 +19,8 @@ var ql = users.Add("nvPQLN", "staff", pqln);
 var dv = users.Add("nvPDV", "staff", pdv);
 var admin = users.Add("admin", "admin", null);
 
+var settings = new FakeSettings(); // mặc định đang bật chuyển PKT; phần cuối kiểm tra khi tắt
+
 var failed = 0;
 void Check(string name, string expected, string actual)
 {
@@ -52,7 +54,7 @@ async Task<string> Kpi(string wf, DateTime? transfer, int month, params DebtItem
     };
     foreach (var i in items) doc.DebtItems.Add(i);
     var repo = new FakeKpi { L = new() { doc } };
-    var service = new KpiCalculationService(repo, new WorkingCalendarService(repo, users), users, depts);
+    var service = new KpiCalculationService(repo, new WorkingCalendarService(repo, users), users, depts, settings);
     var period = await service.CalculateOrRefreshPeriodAsync(2026, month, admin.Id);
     return string.Join(" | ", period.Violations
         .OrderBy(v => v.DebtItemId == null).ThenBy(v => v.ItemName, StringComparer.Ordinal)
@@ -103,7 +105,7 @@ async Task<string> Storage(DocumentStatus status, DateTime? transfer, DateTime? 
     if (hadChoice) doc.History.Add(new() { Action = CirculationAction.Completed, StatusAfter = DocumentStatus.PdvPendingTransferPkt, CreatedAt = Day(9) });
     if (stored != null) doc.History.Add(new() { Action = CirculationAction.Completed, StatusAfter = DocumentStatus.Completed, CreatedAt = stored.Value });
     var repo = new FakeKpi { L = new() { doc } };
-    var kpi = new KpiCalculationService(repo, new WorkingCalendarService(repo, users), users, depts);
+    var kpi = new KpiCalculationService(repo, new WorkingCalendarService(repo, users), users, depts, settings);
     var period = await kpi.CalculateOrRefreshPeriodAsync(2026, month, admin.Id);
     return string.Join(" | ", period.Violations.Select(v =>
         $"{v.FinalDepartmentCode} hạn {v.SlaDueDate:dd/MM} trễ {v.DelayWorkingDays} ({v.ItemName})"));
@@ -123,10 +125,9 @@ Check("PKH-PDV: đủ chứng từ trước bút toán -> tính từ ngày bút 
 
 // ---------- Chiều nợ: luồng tiêu chuẩn PKH chỉ nợ PQLN ----------
 var docs = new FakeDocs(depts, users);
-var settings = new FakeSettings();
 var audit = new DocumentAuditService(docs);
 var service = new DebtDocumentService(docs, depts, users, audit,
-    new DebtWorkflowService(docs, depts, users, audit),
+    new DebtWorkflowService(docs, depts, users, audit, settings),
     new DebtItemVerificationService(docs, depts, users, audit, settings), settings);
 
 async Task<Guid> Create(string wf) => (await service.CreateAsync(new CreateDebtDocumentRequest
@@ -303,7 +304,7 @@ async Task<KpiPeriodDetailDto> Score(int month, params DebtDocument[] list)
             SlaPkhToPqlnDays = 6, SlaPkhToPdvDays = 6, SlaPqlnToPdvDays = 3, SlaPdvToPktDays = 3
         }
     };
-    var kpi = new KpiCalculationService(repo, new WorkingCalendarService(repo, users), users, depts);
+    var kpi = new KpiCalculationService(repo, new WorkingCalendarService(repo, users), users, depts, settings);
     var period = await kpi.CalculateOrRefreshPeriodAsync(2026, month, admin.Id);
     Console.WriteLine($"\n  Kỳ {month}/2026");
     foreach (var v in period.Violations.OrderBy(v => v.DocumentNumber))
@@ -595,7 +596,7 @@ async Task<string> PgdKpi(DateTime supplemented, DateTime? stored, DateTime? tra
     doc.History.Add(new() { Action = DebtManagement.Domain.Entities.CirculationAction.Completed, StatusAfter = DocumentStatus.PdvPendingTransferPkt, CreatedAt = supplemented });
     if (stored != null) doc.History.Add(new() { Action = CirculationAction.Completed, StatusAfter = DocumentStatus.Completed, CreatedAt = stored.Value });
     var repo = new FakeKpi { L = new() { doc } };
-    var p = await new KpiCalculationService(repo, new WorkingCalendarService(repo, users), users, depts).CalculateOrRefreshPeriodAsync(2026, 11, admin.Id);
+    var p = await new KpiCalculationService(repo, new WorkingCalendarService(repo, users), users, depts, settings).CalculateOrRefreshPeriodAsync(2026, 11, admin.Id);
     return string.Join(" | ", p.Violations.OrderBy(v => v.DebtItemId == null).Select(v => $"{v.FinalDepartmentCode} trễ {v.DelayWorkingDays} {v.ItemName}"));
 }
 Check("KPI nội bộ: đúng hạn cả hai -> không trừ", "", await PgdKpi(Day(9), Day(12)));
@@ -705,6 +706,118 @@ Check("Tiến độ: hồ sơ nợ chưa có CIF và không nhập -> không chu
     $"{await Outcome(() => progress.SubmitPqlnWithProgressAsync(noCif, null, new CreateProgressRecordsRequest { Lines = [PLine("TD", 6)] }, ql.Id))} {docs.L[noCif].Status}");
 Check("Tiến độ kèm luồng PKH-PQLN", "OK Completed 3",
     $"{await Outcome(() => progress.SubmitPqlnWithProgressAsync(noCif, null, new CreateProgressRecordsRequest { CustomerCif = "555", Lines = [PLine("TD", 6)] }, ql.Id))} {docs.L[noCif].Status} {progressRepo.L.Count}");
+
+// ---------- Cài đặt "Chuyển hồ sơ sang PKT": tắt thì tự hoàn tất, bật lại không tính ngược ----------
+var settingRepo = new FakeSettingRepo();
+var realSettings = new SystemSettingService(settingRepo, users);
+Check("Cài đặt PKT: chưa lưu gì -> mặc định tắt", "False", $"{await realSettings.IsPktTransferEnabledAsync()}");
+Check("Cài đặt PKT: chỉ Admin đổi được", "chặn,chặn,OK", await All(
+    () => realSettings.SetPktTransferEnabledAsync(true, supDv.Id), () => realSettings.SetPktTransferEnabledAsync(true, kt.Id),
+    () => realSettings.SetPktTransferEnabledAsync(true, admin.Id)));
+var firstOn = (await realSettings.GetPktTransferSettingAsync()).EnabledSince;
+await realSettings.SetPktTransferEnabledAsync(true, admin.Id);
+Check("Cài đặt PKT: lưu lại không đổi ngày bật", "True True", $"{firstOn.HasValue} {firstOn == (await realSettings.GetPktTransferSettingAsync()).EnabledSince}");
+await realSettings.SetPktTransferEnabledAsync(false, admin.Id);
+Check("Cài đặt PKT: tắt -> không còn ngày bật, vẫn ghi người đổi", "False  admin",
+    $"{(await realSettings.GetPktTransferSettingAsync()) is var off && off.Enabled} {off.EnabledSince} {off.UpdatedByUserName}");
+
+async Task<Guid> StandardFull(bool pqlnOwes, bool payBeforeEntry = false)
+{
+    var id = await Create(Standard);
+    await service.PkhSupApproveAsync(id, null, sup.Id);
+    await service.PqlnTakeOwnershipAsync(id, ql.Id);
+    if (pqlnOwes) await service.AddDebtItemsAsync(id, new AddDebtItemsRequest(new() { new() { ItemName = "TB" } }, null), ql.Id);
+    await service.PqlnSubmitSupAsync(id, null, ql.Id);
+    await service.PdvTakeOwnershipAsync(id, dv.Id);
+    if (!payBeforeEntry) await service.PdvPostEntryAsync(id, null, dv.Id);
+    await Supplement(id, nv.Id, "A"); await Verify(id, ql.Id, "A");
+    if (pqlnOwes)
+    {
+        Check($"Tiêu chuẩn: PQLN còn nợ PDV -> chưa hoàn tất ({(settings.PktSince != null ? "bật" : "tắt")})", payBeforeEntry ? "PdvReceived" : "PdvEntryApproved", St(id));
+        await Supplement(id, ql.Id, "TB"); await Verify(id, dv.Id, "TB");
+    }
+    if (payBeforeEntry) await service.PdvPostEntryAsync(id, null, dv.Id);
+    return id;
+}
+async Task<Guid> PgdFull()
+{
+    var id = await CreateBy(pA, Pgd, "x");
+    await service.PkhSupApproveAsync(id, null, pSup.Id);
+    await service.PdvTakeOwnershipAsync(id, pC.Id);
+    await service.PdvPostEntryAsync(id, null, pC.Id);
+    await Supplement(id, pA.Id, "x"); await Verify(id, pC.Id, "x");
+    return id;
+}
+
+Check("BẬT: tiêu chuẩn chờ chuyển PKT", "PdvPendingTransferPkt PdvPendingTransferPkt", $"{St(await StandardFull(true))} {St(await StandardFull(true, true))}");
+
+// Hồ sơ dở ở từng bước PKT lúc tắt
+Guid w1 = await StandardFull(true), w2 = await StandardFull(true), w3 = await StandardFull(true), w4 = await DirectFull(), w5 = await PgdFull();
+await service.PdvTransferToPktAsync(w2, null, dv.Id);
+await service.PdvTransferToPktAsync(w3, null, dv.Id);
+await service.PktTakeOwnershipAsync(w3, kt.Id);
+var doneOn = await DirectFull();
+await service.PdvStoreAtPdvAsync(doneOn, null, dv.Id);
+
+settings.PktSince = null;
+Check("TẮT: tiêu chuẩn tự hoàn tất khi PDV xác nhận chứng từ cuối", "Completed", St(await StandardFull(true)));
+var pqlnLast = await StandardFull(false);
+Check("TẮT: PQLN không nợ PDV -> PQLN xác nhận cuối là hoàn tất", "Completed True", $"{St(pqlnLast)} {docs.L[pqlnLast].CompletedByUserId == ql.Id}");
+Check("TẮT: đủ chứng từ trước bút toán -> đi bút toán là hoàn tất", "Completed Completed", $"{St(await StandardFull(true, true))} {St(await DirectFull(true))}");
+var offDirect = await DirectFull();
+Check("TẮT: PKH-PDV tự hoàn tất, không qua bước PKT", "Completed False True", $"{St(offDirect)} {docs.L[offDirect].PdvFinalVerifierId.HasValue} {docs.L[offDirect].CompletedAt.HasValue}");
+var offPgd = await PgdFull();
+Check("TẮT: nội bộ PGD tự hoàn tất, lịch sử không nhắc PDV/PKT", "Completed 0", $"{St(offPgd)} {docs.L[offPgd].History.Count(h => (h.Notes ?? "").Contains("PDV") || (h.Notes ?? "").Contains("PKT"))}");
+Check("TẮT: hồ sơ đã hoàn tất không thao tác được nữa", "chặn,chặn", await All(
+    () => service.PdvStoreAtPdvAsync(offDirect, null, dv.Id), () => service.PdvTransferToPktAsync(offDirect, null, dv.Id)));
+Check("TẮT: chặn chuyển PKT ở cả ba luồng", "chặn,chặn,chặn", await All(
+    () => service.PdvTransferToPktAsync(w1, null, dv.Id), () => service.PdvTransferToPktAsync(w4, null, dv.Id), () => service.PdvTransferToPktAsync(w5, null, pC.Id)));
+Check("TẮT: hồ sơ dở vẫn lưu tại phòng được, đúng người giữ", "chặn,OK,OK,OK CompletedCompletedCompleted", await All(
+    () => service.PdvStoreAtPdvAsync(w1, null, dv2.Id), () => service.PdvStoreAtPdvAsync(w1, null, dv.Id),
+    () => service.PdvStoreAtPdvAsync(w4, null, dv.Id), () => service.PdvStoreAtPdvAsync(w5, null, pC.Id)) + $" {St(w1)}{St(w4)}{St(w5)}");
+Check("TẮT: PKT xử lý nốt hồ sơ đang giữ", "OK,OK,OK Completed", await All(
+    () => service.PktTakeOwnershipAsync(w2, kt.Id), () => service.PktConfirmReceiveAsync(w2, null, kt.Id),
+    () => service.PktRejectReceiveAsync(w3, "thiếu", kt.Id)) + $" {St(w2)}");
+Check("TẮT: PKT từ chối -> PDV không chuyển lại, chỉ lưu tại PDV", "chặn,OK Completed", await All(
+    () => service.PdvTransferToPktAsync(w3, null, dv.Id), () => service.PdvStoreAtPdvAsync(w3, null, dv.Id)) + $" {St(w3)}");
+var pqOff = await Create(PkhPqln);
+await service.PkhSupApproveAsync(pqOff, null, sup.Id);
+await service.PqlnTakeOwnershipAsync(pqOff, ql.Id);
+await service.PqlnSubmitSupAsync(pqOff, null, ql.Id);
+await Supplement(pqOff, nv.Id, "A"); await Verify(pqOff, ql.Id, "A");
+Check("TẮT: PKH-PQLN không đổi, vẫn không lưu tại PDV được", "Completed chặn", $"{St(pqOff)} {await Blocked(() => service.PdvStoreAtPdvAsync(pqOff, null, dv.Id))}");
+Check("TẮT: danh sách và chi tiết báo đang tắt", "False False",
+    $"{(await service.GetAllAsync(null, null, null, dv.Id)).Any(x => x.PktTransferEnabled)} {(await service.GetByIdAsync(offDirect, dv.Id)).PktTransferEnabled}");
+
+// Hồ sơ còn nợ lúc tắt, bật lại trước khi xác nhận chứng từ cuối -> theo cài đặt lúc xác nhận
+var across = await Create(Direct);
+await service.PkhSupApproveAsync(across, null, sup.Id);
+await service.PdvTakeOwnershipAsync(across, dv.Id);
+await service.PdvPostEntryAsync(across, null, dv.Id);
+await Supplement(across, nv.Id, "A");
+settings.PktSince = Day(20);
+await Verify(across, dv.Id, "A");
+Check("BẬT lại: hồ sơ xác nhận sau khi bật thì chờ PDV chọn; hồ sơ đã hoàn tất giữ nguyên", "PdvPendingTransferPkt Completed", $"{St(across)} {St(offDirect)}");
+Check("BẬT lại: tiêu chuẩn lại phải chuyển PKT, không lưu tại PDV", "chặn,OK", await All(
+    () => service.PdvStoreAtPdvAsync(docs.L.First(x => x.Value.Status == DocumentStatus.PdvPendingTransferPkt && x.Value.WorkflowType == Standard).Key, null, dv.Id),
+    () => service.PdvTransferToPktAsync(docs.L.First(x => x.Value.Status == DocumentStatus.PdvPendingTransferPkt && x.Value.WorkflowType == Standard).Key, null, dv.Id)));
+
+// KPI theo cài đặt
+settings.PktSince = null;
+Check("KPI TẮT: PKH và PQLN giữ nguyên, bỏ lỗi PDV -> PKT", "ct3:KHDN:02/11-10/11:2 | tb:PQLN:12/11-17/11:2",
+    await Kpi(Standard, Day(25), 11, Item("ct1", khdn, pqln, Day(4)), Item("ct3", khdn, pqln, Day(12)), Item("tb", pqln, pdv, Day(19))));
+Check("KPI TẮT: không tính chậm chọn nơi lưu / chuyển PKT", "||", string.Join("|",
+    await Storage(DocumentStatus.PdvPendingTransferPkt, null, null), await Storage(DocumentStatus.Completed, Day(13), null), await Storage(DocumentStatus.Completed, null, Day(16))));
+Check("KPI TẮT: nội bộ PGD chỉ còn lỗi bổ sung trễ", "PGD_CD trễ 3 a (Nợ Tác nghiệp)", await PgdKpi(Day(18), Day(24)));
+settings.PktSince = Day(10);
+Check("KPI BẬT ngày 10: hồ sơ vào bước PKT ngày 9 -> không tính", "", await Storage(DocumentStatus.PdvPendingTransferPkt, null, null));
+settings.PktSince = Day(9).AddHours(-2);
+Check("KPI BẬT trước khi vào bước PKT -> tính như cũ", $"PDV hạn 12/11 trễ 12 {Choice}", await Storage(DocumentStatus.PdvPendingTransferPkt, null, null));
+settings.PktSince = Day(20);
+Check("KPI BẬT ngày 20: chưa xác nhận, đủ chứng từ từ 18 -> hạn tính từ ngày bật", "a:KHDN:02/11-13/11:3 | b:KHDN:02/11-13/11:11 | PKT:PDV:20/11-25/11:3",
+    await Kpi(Direct, null, 11, Item("a", khdn, pdv, Day(18)), Item("b", khdn, pdv, Day(4), verified: false)));
+Check("KPI BẬT: hồ sơ tiêu chuẩn tự hoàn tất lúc tắt -> không tính", "0 lỗi PDV",
+    $"{(await Score(11, Doc("TD", Standard, Day(2), null, Item("ct", khdn, pqln, Day(4)), Item("m", pqln, pdv, Day(6))))).Violations.Count(v => v.FinalDepartmentCode == "PDV")} lỗi PDV");
 
 Console.WriteLine(failed == 0 ? "\nTất cả đều đạt." : $"\n{failed} kiểm tra KHÔNG đạt.");
 return failed == 0 ? 0 : 1;

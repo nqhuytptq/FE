@@ -91,7 +91,9 @@ public record DebtDocumentDto(
     Guid? PktReceiverId = null,
     string? PktReceiverName = null,
     DateTime? PktReceivedAt = null,
-    IReadOnlyList<DebtItemPreviewDto>? DebtItemPreviews = null);
+    IReadOnlyList<DebtItemPreviewDto>? DebtItemPreviews = null,
+    // Cài đặt hệ thống lúc tải: có bước chuyển hồ sơ sang PKT hay không
+    bool PktTransferEnabled = false);
 
 public record DebtItemPreviewDto(
     string Name,
@@ -167,7 +169,8 @@ public record DebtDocumentDetailDto(
     string? PktRejectedByName = null,
     Guid? PktReceiverId = null,
     string? PktReceiverName = null,
-    DateTime? PktReceivedAt = null);
+    DateTime? PktReceivedAt = null,
+    bool PktTransferEnabled = false);
 public record CirculationHistoryDto(
     Guid Id, Guid? FromDepartmentId, string? FromDepartmentName,
     Guid? ToDepartmentId, string? ToDepartmentName,

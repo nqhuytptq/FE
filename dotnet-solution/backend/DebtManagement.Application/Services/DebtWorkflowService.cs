@@ -9,7 +9,8 @@ public class DebtWorkflowService(
     IDebtDocumentRepository docs,
     IDepartmentRepository departments,
     IUserRepository users,
-    IDocumentAuditService audit) : IDebtWorkflowService
+    IDocumentAuditService audit,
+    ISystemSettingService settings) : IDebtWorkflowService
 {
     // Bên tiếp nhận ở chặng PDV: nhân viên PDV, hoặc cán bộ tác nghiệp của đúng PGD ở luồng nội bộ.
     private static Department RequirePdvStageStaff(AppUser user, Department? dept, DebtDocument d, string action)
@@ -258,7 +259,7 @@ public class DebtWorkflowService(
         var allItemsCompleted = d.DebtItems.All(x => IsItemCompleted(x, d.WorkflowType, pkh?.Id, pqln?.Id, pdv?.Id));
         if (allItemsCompleted)
         {
-            if (HasPdvFinalStep(d.WorkflowType))
+            if (HasPdvFinalStep(d.WorkflowType) && await settings.IsPktTransferEnabledAsync())
             {
                 var nextStep = WorkflowConstants.IsDirectFlow(d.WorkflowType)
                     ? $"Chờ cán bộ {PdvStageName(d)} chọn nơi lưu hồ sơ"
@@ -318,11 +319,12 @@ public class DebtWorkflowService(
         d.SupPdvEntryApproverId = u;
 
         var allDone = d.DebtItems.All(x => IsItemCompleted(x, d.WorkflowType, pkh?.Id, pqln?.Id, pdv?.Id));
-        var isDirectPdv = NormalizeWorkflowType(d.WorkflowType) == WorkflowDirectPdv;
+        var waitsForStorageChoice = NormalizeWorkflowType(d.WorkflowType) == WorkflowDirectPdv
+            && await settings.IsPktTransferEnabledAsync();
         d.Status = !allDone ? DocumentStatus.PdvEntryApproved
-            : isDirectPdv ? DocumentStatus.PdvPendingTransferPkt
+            : waitsForStorageChoice ? DocumentStatus.PdvPendingTransferPkt
             : DocumentStatus.Completed;
-        if (allDone && isDirectPdv)
+        if (allDone && waitsForStorageChoice)
         {
             d.PdvFinalVerifierId = d.PdvReceiverId;
             d.CompletedAt ??= now;
@@ -582,6 +584,8 @@ public class DebtWorkflowService(
         dept = RequirePdvStageStaff(user, dept, d, "chuyển hồ sơ sang PKT");
         if (!HasPdvFinalStep(d.WorkflowType))
             throw new InvalidOperationException("Hồ sơ luồng PKH → PQLN không thực hiện bước bàn giao PKT.");
+        if (!await settings.IsPktTransferEnabledAsync())
+            throw new InvalidOperationException($"Hệ thống đang tắt chức năng chuyển hồ sơ sang PKT. Vui lòng tải lại hồ sơ và lưu tại {dept.Code}.");
 
         if (d.Status is not (DocumentStatus.PdvPendingTransferPkt or DocumentStatus.PktRejected))
             throw new InvalidOperationException("Hồ sơ không ở trạng thái chờ chuyển sang PKT.");
@@ -613,14 +617,18 @@ public class DebtWorkflowService(
                 : $"NV {PdvStageName(d)} ({user.Name}) chuyển toàn bộ hồ sơ sang PKT{extraNote}");
     }
 
-    /// <summary>Luồng PKH → PDV và nội bộ PGD: bên tiếp nhận giữ bộ hồ sơ tại phòng, hồ sơ hoàn tất và không mở lại được.</summary>
+    /// <summary>
+    /// Bên tiếp nhận giữ bộ hồ sơ tại phòng, hồ sơ hoàn tất và không mở lại được. Dùng cho luồng PKH → PDV và nội bộ PGD;
+    /// luồng tiêu chuẩn chỉ được lưu khi đã tắt chuyển PKT, để kết thúc các hồ sơ còn dở ở bước này.
+    /// </summary>
     public async Task PdvStoreAtPdvAsync(Guid id, string? n, Guid u)
     {
         var (user, dept) = await GetActorAsync(users, departments, u);
         var d = await docs.GetDetailByIdAsync(id) ?? throw new InvalidOperationException("Hồ sơ không tồn tại.");
         dept = RequirePdvStageStaff(user, dept, d, "chọn nơi lưu hồ sơ");
-        if (!WorkflowConstants.IsDirectFlow(d.WorkflowType))
-            throw new InvalidOperationException("Chỉ hồ sơ luồng PKH → PDV hoặc nội bộ PGD mới được lưu tại phòng.");
+        if (!HasPdvFinalStep(d.WorkflowType)
+            || (!WorkflowConstants.IsDirectFlow(d.WorkflowType) && await settings.IsPktTransferEnabledAsync()))
+            throw new InvalidOperationException("Hồ sơ luồng này không được lưu tại phòng.");
 
         if (d.Status is not (DocumentStatus.PdvPendingTransferPkt or DocumentStatus.PktRejected))
             throw new InvalidOperationException("Hồ sơ không ở bước chọn nơi lưu.");
