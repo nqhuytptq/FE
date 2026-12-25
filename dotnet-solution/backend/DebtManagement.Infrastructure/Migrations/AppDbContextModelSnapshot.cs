@@ -929,6 +929,152 @@ namespace DebtManagement.Infrastructure.Migrations
                     b.ToTable("kpi_violation_items", (string)null);
                 });
 
+            modelBuilder.Entity("DebtManagement.Domain.Entities.ProgressRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CloseReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)")
+                        .HasColumnName("close_reason");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("closed_at");
+
+                    b.Property<string>("ClosedByName")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("closed_by_name");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreatedByName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("created_by_name");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("CustomerCif")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("customer_cif");
+
+                    b.Property<string>("CustomerName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
+                        .HasColumnName("customer_name");
+
+                    b.Property<DateOnly>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("RecordName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
+                        .HasColumnName("record_name");
+
+                    b.Property<string>("SourceDepartmentCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("source_department_code");
+
+                    b.Property<Guid?>("SourceDocumentId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("source_document_id");
+
+                    b.Property<string>("SourceDocumentNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("source_document_number");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("status");
+
+                    b.Property<int>("TermMonths")
+                        .HasColumnType("int")
+                        .HasColumnName("term_months");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceDocumentId");
+
+                    b.HasIndex("Status", "DueDate");
+
+                    b.ToTable("progress_records", (string)null);
+                });
+
+            modelBuilder.Entity("DebtManagement.Domain.Entities.ProgressRecordLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)")
+                        .HasColumnName("action");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(4000)
+                        .HasColumnType("varchar(4000)")
+                        .HasColumnName("detail");
+
+                    b.Property<string>("PerformedByName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("performed_by_name");
+
+                    b.Property<Guid>("PerformedByUserId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("performed_by_user_id");
+
+                    b.Property<Guid>("ProgressRecordId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("progress_record_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProgressRecordId");
+
+                    b.ToTable("progress_record_logs", (string)null);
+                });
+
             modelBuilder.Entity("DebtManagement.Domain.Entities.WorkCalendarHoliday", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1127,6 +1273,17 @@ namespace DebtManagement.Infrastructure.Migrations
                     b.Navigation("KpiPeriod");
                 });
 
+            modelBuilder.Entity("DebtManagement.Domain.Entities.ProgressRecordLog", b =>
+                {
+                    b.HasOne("DebtManagement.Domain.Entities.ProgressRecord", "ProgressRecord")
+                        .WithMany("Logs")
+                        .HasForeignKey("ProgressRecordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ProgressRecord");
+                });
+
             modelBuilder.Entity("DebtManagement.Domain.Entities.DebtDocument", b =>
                 {
                     b.Navigation("DebtItems");
@@ -1144,6 +1301,11 @@ namespace DebtManagement.Infrastructure.Migrations
             modelBuilder.Entity("DebtManagement.Domain.Entities.KpiPeriod", b =>
                 {
                     b.Navigation("Violations");
+                });
+
+            modelBuilder.Entity("DebtManagement.Domain.Entities.ProgressRecord", b =>
+                {
+                    b.Navigation("Logs");
                 });
 #pragma warning restore 612, 618
         }

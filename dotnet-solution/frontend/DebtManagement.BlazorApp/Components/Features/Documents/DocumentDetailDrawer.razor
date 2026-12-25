@@ -6,6 +6,7 @@
 @inject IDebtDocumentService DocService
 @inject ISystemSettingService SettingService
 @inject IUserService UserService
+@inject IProgressRecordService ProgressService
 @inject IJSRuntime JS
 
 @if (selected != null)
@@ -884,6 +885,41 @@
                     </div>
                 </div>
             }
+            @if (CanSubmitPqln)
+            {
+                <div class="px-4 py-2 border-top">
+                    <div class="form-check mb-0">
+                        <input class="form-check-input" type="checkbox" id="hasProgress" checked="@hasProgress" @onchange="ToggleProgress" />
+                        <label class="form-check-label small fw-semibold" for="hasProgress">Có hồ sơ tiến độ</label>
+                        <span class="small text-muted ms-1">— tạo cùng lúc khi hoàn tất PQLN</span>
+                    </div>
+                    @if (hasProgress)
+                    {
+                        <div class="mt-2" style="max-height: 38vh; overflow-y: auto;">
+                            @if (existingProgress.Count > 0)
+                            {
+                                <div class="alert alert-warning py-2 small mb-2">
+                                    Hồ sơ này đã có hồ sơ tiến độ, chỉ thêm nếu là hồ sơ khác:
+                                    <b>@string.Join(", ", existingProgress.Select(x => $"{x.RecordName} (hạn {x.DueDate:dd/MM/yyyy})"))</b>
+                                </div>
+                            }
+                            <div class="d-flex flex-wrap align-items-center gap-2 small mb-2">
+                                <span>Khách hàng: <b>@selected.CustomerName</b></span>
+                                @if (string.IsNullOrWhiteSpace(selected.CustomerCif))
+                                {
+                                    <input class="form-control form-control-sm" style="max-width: 220px;" maxlength="50" @bind="progressCif"
+                                           placeholder="Hồ sơ chưa có CIF, nhập tại đây *" />
+                                }
+                                else
+                                {
+                                    <span>CIF: <b>@selected.CustomerCif</b></span>
+                                }
+                            </div>
+                            <DebtManagement.BlazorApp.Components.Features.Progress.ProgressLinesEditor Lines="progressLines" />
+                        </div>
+                    }
+                </div>
+            }
             <div class="vcb-drawer-footer">
                 @if (CanResubmitPkh)
                 {
@@ -1534,6 +1570,9 @@
             isEditingDocInfo = false;
             showDeleteConfirmPanel = false;
             showMissingNoticePanel = false;
+            hasProgress = false;
+            progressCif = "";
+            progressLines.Clear();
             borrowConfirmItemId = null;
             CancelEditItem();
             CancelReturnPanel();
@@ -1548,6 +1587,22 @@
 
         if (DocumentId.HasValue && Session.CurrentUser != null)
             selected = await DocService.GetByIdAsync(DocumentId.Value, Session.CurrentUser.Id);
+        existingProgress = CanSubmitPqln
+            ? await ProgressService.GetByDocumentAsync(selected!.Id, Session.CurrentUser!.Id)
+            : [];
+    }
+
+    // Hồ sơ tiến độ tạo kèm khi PQLN hoàn tất xử lý
+    bool hasProgress;
+    string progressCif = "";
+    List<ProgressRecordLine> progressLines = [];
+    IReadOnlyList<ProgressRecordDto> existingProgress = [];
+
+    void ToggleProgress(ChangeEventArgs e)
+    {
+        hasProgress = e.Value is true;
+        if (hasProgress && progressLines.Count == 0)
+            progressLines.Add(DebtManagement.BlazorApp.Components.Features.Progress.ProgressLinesEditor.NewLine());
     }
 
     async Task CloseAsync()
@@ -2171,7 +2226,19 @@
         var fallback = IsPkhPqln
             ? "Hoàn tất xử lý hồ sơ tại PQLN"
             : "Hoàn tất xử lý PQLN và chuyển hồ sơ sang PDV";
-        await DocService.PqlnSubmitSupAsync(selected!.Id, NoteOr(fallback), Session.CurrentUser!.Id);
+        if (hasProgress)
+        {
+            await ProgressService.SubmitPqlnWithProgressAsync(selected!.Id, NoteOr(fallback),
+                new CreateProgressRecordsRequest { CustomerCif = progressCif, Lines = progressLines }, Session.CurrentUser!.Id);
+            hasProgress = false;
+            progressCif = "";
+            progressLines.Clear();
+            Session.NotifyChanged();
+        }
+        else
+        {
+            await DocService.PqlnSubmitSupAsync(selected!.Id, NoteOr(fallback), Session.CurrentUser!.Id);
+        }
         showMissingNoticePanel = false;
         approvalNote = "";
     });

@@ -1,0 +1,42 @@
+@page "/progress"
+@using DebtManagement.Shared.Constants
+@using DebtManagement.BlazorApp.Components.Features.Auth
+@using DebtManagement.BlazorApp.Components.Features.Progress
+@using DebtManagement.BlazorApp.Components.Layout
+@inject BlazorSession Session
+@inject NavigationManager Nav
+
+<PageTitle>VCB Debt Management — Hồ sơ tiến độ</PageTitle>
+
+@if (!Session.IsInitialized)
+{
+    <div class="d-flex justify-content-center align-items-center" style="min-height: 70vh;">
+        <span class="spinner-border text-success"></span>
+    </div>
+}
+else if (!Session.IsAuthenticated)
+{
+    <LoginView OnLoginSuccess="StateHasChanged" />
+}
+else if (!ProgressConstants.CanView(Session.CurrentUser?.Role, Session.CurrentUser?.DepartmentCode))
+{
+    <div class="alert alert-danger">Bạn không có quyền xem Hồ sơ tiến độ.</div>
+}
+else
+{
+    <TopBar PageTitleText="Hồ sơ tiến độ"
+            IsDocumentDashboard="false"
+            OnLogout="LogoutAsync" />
+
+    <ProgressRecordView />
+}
+
+@code {
+    protected override async Task OnInitializedAsync() => await Session.InitializeAsync();
+
+    async Task LogoutAsync()
+    {
+        await Session.LogoutAsync();
+        Nav.NavigateTo("/", replace: true);
+    }
+}

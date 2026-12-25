@@ -14,6 +14,9 @@ public sealed class BlazorSession(IAuthService authService, IUserService userSer
     public bool IsAuthenticated => CurrentUser != null;
     public event Action? OnChange;
 
+    /// <summary>Báo cho menu cập nhật lại số hồ sơ tiến độ cần chú ý.</summary>
+    public void NotifyChanged() => OnChange?.Invoke();
+
     public async Task InitializeAsync()
     {
         if (IsInitialized)

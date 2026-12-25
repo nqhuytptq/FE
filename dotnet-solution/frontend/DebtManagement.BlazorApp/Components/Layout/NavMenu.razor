@@ -1,6 +1,8 @@
 ﻿@using static DebtManagement.Shared.Constants.WorkflowConstants
 @implements IDisposable
 @inject BlazorSession Session
+@inject NavigationManager Nav
+@inject IServiceScopeFactory ScopeFactory
 
 <aside class="vcb-sidebar @(IsCollapsed ? "collapsed" : "")">
     <div class="vcb-brand">
@@ -26,6 +28,20 @@
                 <span class="vcb-nav-text">Hồ sơ văn bản nợ</span>
             }
         </NavLink>
+        @if (CanViewProgress)
+        {
+            <NavLink class="vcb-nav-item" href="progress" title="@ProgressTitle">
+                <span class="vcb-nav-icon"><i class="fa-solid fa-list-check"></i></span>
+                @if (!IsCollapsed)
+                {
+                    <span class="vcb-nav-text">Hồ sơ tiến độ</span>
+                    @if (progressAttentionCount > 0)
+                    {
+                        <span class="badge rounded-pill bg-danger" style="font-size: 11px;">@progressAttentionCount</span>
+                    }
+                }
+            </NavLink>
+        }
 
         @if (CanViewSupReport)
         {
@@ -131,18 +147,52 @@
         || (string.Equals(CurrentRole, RoleManager, StringComparison.OrdinalIgnoreCase)
             && (IsSalesDept(CurrentDept) || CurrentDept is DeptPqln or DeptPdv));
 
-    protected override void OnInitialized()
+    private int progressAttentionCount;
+
+    private bool CanViewProgress =>
+        DebtManagement.Shared.Constants.ProgressConstants.CanView(CurrentRole, CurrentDept);
+
+    private string ProgressTitle => progressAttentionCount == 0
+        ? "Hồ sơ tiến độ"
+        : $"Hồ sơ tiến độ: {progressAttentionCount} hồ sơ sắp đến hạn hoặc quá hạn";
+
+    protected override async Task OnInitializedAsync()
     {
         Session.OnChange += HandleSessionChanged;
+        Nav.LocationChanged += HandleLocationChanged;
+        await LoadProgressCountAsync();
     }
 
-    private void HandleSessionChanged()
+    private void HandleSessionChanged() => _ = InvokeAsync(LoadProgressCountAsync);
+
+    private void HandleLocationChanged(object? sender, LocationChangedEventArgs e) => HandleSessionChanged();
+
+    // Dùng scope riêng vì DbContext của phiên có thể đang được trang khác sử dụng.
+    private async Task LoadProgressCountAsync()
     {
-        _ = InvokeAsync(StateHasChanged);
+        try
+        {
+            if (Session.CurrentUser is { } user && CanViewProgress)
+            {
+                using var scope = ScopeFactory.CreateScope();
+                progressAttentionCount = await scope.ServiceProvider
+                    .GetRequiredService<IProgressRecordService>().CountNeedingAttentionAsync(user.Id);
+            }
+            else
+            {
+                progressAttentionCount = 0;
+            }
+        }
+        catch
+        {
+            progressAttentionCount = 0; // số nhắc trên menu không được làm hỏng trang
+        }
+        StateHasChanged();
     }
 
     public void Dispose()
     {
         Session.OnChange -= HandleSessionChanged;
+        Nav.LocationChanged -= HandleLocationChanged;
     }
 }

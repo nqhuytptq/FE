@@ -1,0 +1,45 @@
+@using DebtManagement.Shared.Constants
+@* Các dòng hồ sơ tiến độ cần tạo: dùng chung cho tạo thủ công và bước PQLN hoàn tất hồ sơ nợ. *@
+
+@foreach (var line in Lines)
+{
+    <div class="d-flex flex-wrap align-items-end gap-2 mb-2" @key="line">
+        <div style="flex: 2 1 220px;">
+            <label class="form-label small text-muted mb-1">Tên hồ sơ tiến độ <span class="text-danger">*</span></label>
+            <input class="form-control form-control-sm" maxlength="255" @bind="line.RecordName" placeholder="Nhập tên hồ sơ tiến độ..." />
+        </div>
+        <div style="flex: 0 0 145px;">
+            <label class="form-label small text-muted mb-1">Tính từ ngày</label>
+            <input type="date" class="form-control form-control-sm" @bind="line.StartDate" />
+        </div>
+        <div style="flex: 0 0 130px;">
+            <label class="form-label small text-muted mb-1">Thời hạn <span class="text-danger">*</span></label>
+            <select class="form-select form-select-sm" @bind="line.TermMonths">
+                <option value="0">Chọn...</option>
+                @foreach (var m in ProgressConstants.TermOptions)
+                {
+                    <option value="@m">@m tháng</option>
+                }
+            </select>
+        </div>
+        <div style="flex: 0 0 95px;">
+            <label class="form-label small text-muted mb-1">Đến hạn</label>
+            <div class="fw-semibold small" style="line-height: 31px;">@DueText(line.StartDate, line.TermMonths)</div>
+        </div>
+        <div style="flex: 2 1 180px;">
+            <label class="form-label small text-muted mb-1">Ghi chú</label>
+            <input class="form-control form-control-sm" maxlength="1000" @bind="line.Notes" placeholder="Có thể để trống" />
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-danger" disabled="@(Lines.Count == 1)" @onclick="() => Lines.Remove(line)">Xóa</button>
+    </div>
+}
+<button type="button" class="btn btn-sm btn-outline-success" @onclick="() => Lines.Add(NewLine())">+ Thêm hồ sơ tiến độ</button>
+
+@code {
+    [Parameter, EditorRequired] public List<ProgressRecordLine> Lines { get; set; } = [];
+
+    public static ProgressRecordLine NewLine() => new() { StartDate = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7)) };
+
+    public static string DueText(DateOnly start, int months)
+        => months > 0 && start.Year is >= 2000 and <= 2100 ? start.AddMonths(months).ToString("dd/MM/yyyy") : "—";
+}

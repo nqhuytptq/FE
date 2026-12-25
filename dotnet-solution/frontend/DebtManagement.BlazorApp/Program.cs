@@ -19,6 +19,7 @@ builder.Services.AddScoped<IDebtDocumentRepository, DebtDocumentRepository>();
 builder.Services.AddScoped<IDepartmentRepository, DepartmentRepository>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IKpiRepository, KpiRepository>();
+builder.Services.AddScoped<IProgressRecordRepository, ProgressRecordRepository>();
 
 builder.Services.AddScoped<IDebtDocumentService, DebtDocumentService>();
 builder.Services.AddScoped<ISupReportService, SupReportService>();
@@ -29,6 +30,7 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IWorkingCalendarService, WorkingCalendarService>();
 builder.Services.AddScoped<IKpiCalculationService, KpiCalculationService>();
+builder.Services.AddScoped<IProgressRecordService, ProgressRecordService>();
 
 builder.Services.AddScoped<ProtectedLocalStorage>();
 builder.Services.AddScoped<BlazorSession>();

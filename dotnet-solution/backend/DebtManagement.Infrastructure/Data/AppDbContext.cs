@@ -18,6 +18,8 @@ public class AppDbContext : DbContext
     public DbSet<KpiPeriod> KpiPeriods => Set<KpiPeriod>();
     public DbSet<KpiViolationItem> KpiViolationItems => Set<KpiViolationItem>();
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
+    public DbSet<ProgressRecord> ProgressRecords => Set<ProgressRecord>();
+    public DbSet<ProgressRecordLog> ProgressRecordLogs => Set<ProgressRecordLog>();
     protected override void OnModelCreating(ModelBuilder mb)
     {
         mb.Entity<Department>(e =>
@@ -288,6 +290,47 @@ public class AppDbContext : DbContext
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.Property(x => x.UpdatedByUserName).HasColumnName("updated_by_user_name").HasMaxLength(150);
         });
+
+        mb.Entity<ProgressRecord>(e =>
+        {
+            e.ToTable("progress_records");
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.CustomerName).HasColumnName("customer_name").HasMaxLength(255);
+            e.Property(x => x.CustomerCif).HasColumnName("customer_cif").HasMaxLength(50);
+            e.Property(x => x.RecordName).HasColumnName("record_name").HasMaxLength(255);
+            e.Property(x => x.StartDate).HasColumnName("start_date");
+            e.Property(x => x.TermMonths).HasColumnName("term_months");
+            e.Property(x => x.DueDate).HasColumnName("due_date");
+            e.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(1000);
+            e.Property(x => x.Status).HasColumnName("status").HasMaxLength(20);
+            e.Property(x => x.SourceDocumentId).HasColumnName("source_document_id");
+            e.Property(x => x.SourceDocumentNumber).HasColumnName("source_document_number").HasMaxLength(50);
+            e.Property(x => x.SourceDepartmentCode).HasColumnName("source_department_code").HasMaxLength(20);
+            e.Property(x => x.CreatedByUserId).HasColumnName("created_by_user_id");
+            e.Property(x => x.CreatedByName).HasColumnName("created_by_name").HasMaxLength(100);
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.Property(x => x.ClosedAt).HasColumnName("closed_at");
+            e.Property(x => x.ClosedByName).HasColumnName("closed_by_name").HasMaxLength(100);
+            e.Property(x => x.CloseReason).HasColumnName("close_reason").HasMaxLength(1000);
+            e.HasIndex(x => new { x.Status, x.DueDate });
+            e.HasIndex(x => x.SourceDocumentId);
+        });
+
+        mb.Entity<ProgressRecordLog>(e =>
+        {
+            e.ToTable("progress_record_logs");
+            e.Property(x => x.Id).HasColumnName("id");
+            e.Property(x => x.ProgressRecordId).HasColumnName("progress_record_id");
+            e.Property(x => x.Action).HasColumnName("action").HasMaxLength(50);
+            e.Property(x => x.Detail).HasColumnName("detail").HasMaxLength(4000);
+            e.Property(x => x.PerformedByUserId).HasColumnName("performed_by_user_id");
+            e.Property(x => x.PerformedByName).HasColumnName("performed_by_name").HasMaxLength(100);
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.HasOne(x => x.ProgressRecord).WithMany(r => r.Logs)
+             .HasForeignKey(x => x.ProgressRecordId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         ConfigureSeedData(mb);
     }
 

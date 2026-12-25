@@ -612,5 +612,99 @@ var g4 = await CreateBy(pB, Pgd, "x");
 Check("Cảnh báo khi đổi vai trò mà còn hồ sơ tự tạo", "True", $"{(await userService.GetChangeWarningAsync(pB.Id, new UpdateUserRequest("B", cd.Id, Counter, true, null)))?.Contains(docs.L[g4].DocumentNumber)}");
 Check("Không cảnh báo khi không đổi vai trò", "True", $"{await userService.GetChangeWarningAsync(pB.Id, new UpdateUserRequest("B", cd.Id, "staff", true, null)) == null}");
 
+// ---------- Hồ sơ tiến độ: chỉ nhân viên PQLN tạo, PQLN / PKH / PGD xem toàn bộ ----------
+var progressRepo = new FakeProgress();
+var progress = new ProgressRecordService(progressRepo, docs, service, depts, users);
+var qlSup = users.Add("supPQLN", "manager", pqln);
+var ktUser = users.Add("nvPKT", "staff", depts.L.Find(d => d.Code == "PKT"));
+var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+ProgressRecordLine PLine(string name, int months, DateOnly? start = null) => new() { RecordName = name, TermMonths = months, StartDate = start ?? today };
+CreateProgressRecordsRequest NewProgress(params ProgressRecordLine[] lines) => new() { CustomerCif = " 123 ", CustomerName = " Công ty A ", Lines = lines.ToList() };
+async Task<string> Outcome(Func<Task> action)
+{
+    try { await action(); return "OK"; }
+    catch (UnauthorizedAccessException) { return "không có quyền"; }
+    catch (InvalidOperationException e) { return e.Message; }
+}
+async Task<string> Outcomes(IEnumerable<AppUser> who, Func<AppUser, Task> action)
+{
+    var results = new List<string>();
+    foreach (var w in who) results.Add($"{w.Name}:{(await Outcome(() => action(w)) == "OK" ? "được" : "chặn")}");
+    return string.Join(" ", results);
+}
+
+Check("Tiến độ: ai được tạo", "nvPQLN:được supPQLN:chặn nvKHDN:chặn supKHDN:chặn nvPDV:chặn nvPKT:chặn admin:chặn",
+    await Outcomes([ql, qlSup, nv, sup, dv, ktUser, admin], w => progress.CreateAsync(NewProgress(PLine("TD1", 3)), w.Id)));
+Check("Tiến độ: ai được xem", $"nvPQLN:được supPQLN:được nvKHDN:được supKHDN:được {pA.Name}:được admin:được nvPDV:chặn nvPKT:chặn {pC.Name}:chặn",
+    await Outcomes([ql, qlSup, nv, sup, pA, admin, dv, ktUser, pC], w => progress.GetAllAsync(w.Id)));
+Check("Tiến độ: PKH xem được toàn bộ, đã bỏ khoảng trắng thừa", "123|Công ty A|TD1",
+    string.Join(";", (await progress.GetAllAsync(nv.Id)).Select(x => $"{x.CustomerCif}|{x.CustomerName}|{x.RecordName}")));
+Check("Tiến độ: tác nghiệp PGD, PDV không có số nhắc và không lỗi", "0,0",
+    $"{await progress.CountNeedingAttentionAsync(pC.Id)},{await progress.CountNeedingAttentionAsync(dv.Id)}");
+
+progressRepo.L.Clear();
+await progress.CreateAsync(NewProgress(PLine("cuối tháng", 1, new(2027, 1, 31)), PLine("nhuận", 1, new(2028, 1, 31)), PLine("36", 36, new(2027, 1, 15))), ql.Id);
+Check("Tiến độ: hạn theo ngày lịch", "28/02/2027,29/02/2028,15/01/2030", string.Join(",", progressRepo.L.Select(x => $"{x.DueDate:dd/MM/yyyy}")));
+Check("Tiến độ: thiếu tên / thời hạn / CIF / ngày sai -> không tạo dòng nào",
+    "Vui lòng nhập Tên hồ sơ tiến độ.|Vui lòng chọn thời hạn cho \"b\".|Vui lòng nhập Mã CIF.|Ngày bắt đầu của \"c\" không hợp lệ.|Vui lòng nhập ít nhất 1 hồ sơ tiến độ.|3",
+    string.Join("|",
+        await Outcome(() => progress.CreateAsync(NewProgress(PLine("a", 1), PLine(" ", 1)), ql.Id)),
+        await Outcome(() => progress.CreateAsync(NewProgress(PLine("b", 0)), ql.Id)),
+        await Outcome(() => progress.CreateAsync(new CreateProgressRecordsRequest { CustomerName = "A", Lines = [PLine("a", 1)] }, ql.Id)),
+        await Outcome(() => progress.CreateAsync(NewProgress(PLine("c", 1, default(DateOnly))), ql.Id)),
+        await Outcome(() => progress.CreateAsync(NewProgress(), ql.Id)),
+        progressRepo.L.Count));
+
+progressRepo.L.Clear();
+await progress.CreateAsync(NewProgress(
+    PLine("quá hạn", 1, today.AddMonths(-1).AddDays(-5)), PLine("còn lâu", 12), PLine("sắp", 1, today.AddDays(-10))), ql.Id);
+Check("Tiến độ: tình trạng và thứ tự theo hạn", "quá hạn:overdue sắp:due_soon còn lâu:on_track",
+    string.Join(" ", (await progress.GetAllAsync(ql.Id)).Select(x => $"{x.RecordName}:{x.State}")));
+Check("Tiến độ: số nhắc gồm sắp đến hạn và quá hạn", "2", $"{await progress.CountNeedingAttentionAsync(nv.Id)}");
+Check("Tiến độ: mốc sắp đến hạn đúng 30 ngày, đến hạn hôm nay chưa là quá hạn", "due_soon,on_track,due_soon,overdue",
+    string.Join(",", new[] { 30, 31, 0, -1 }.Select(n => DebtManagement.Shared.Constants.ProgressConstants.StateOf("active", today.AddDays(n), today))));
+
+var rec = progressRepo.L.First(x => x.RecordName == "còn lâu");
+UpdateProgressRecordRequest PEdit(int months, string reason, string notes = null, DateTime? seen = null) => new()
+{
+    CustomerCif = "123", CustomerName = "Công ty A", RecordName = "còn lâu", StartDate = rec.StartDate,
+    TermMonths = months, Reason = reason, Notes = notes, ExpectedUpdatedAt = seen ?? rec.UpdatedAt
+};
+var opened = rec.UpdatedAt;
+Check("Tiến độ: đổi hạn phải có lý do, sửa ghi chú thì không", "Vui lòng nhập lý do thay đổi hạn.|OK",
+    await Outcome(() => progress.UpdateAsync(rec.Id, PEdit(18, " "), ql.Id)) + "|" + await Outcome(() => progress.UpdateAsync(rec.Id, PEdit(12, null, "n"), ql.Id)));
+Check("Tiến độ: màn hình cũ không ghi đè bản mới", "True",
+    $"{(await Outcome(() => progress.UpdateAsync(rec.Id, PEdit(18, "x", seen: opened.AddSeconds(-1)), ql.Id))).Contains("vừa được người khác cập nhật")}");
+await progress.UpdateAsync(rec.Id, PEdit(18, "KH xin thêm", "n"), ql.Id);
+Check("Tiến độ: gia hạn ghi lại hạn cũ và lý do", $"Gia hạn|{today.AddMonths(12):dd/MM/yyyy}|KH xin thêm|{today.AddMonths(18):dd/MM/yyyy}",
+    $"{rec.Logs.Last().Action}|{rec.Logs.Last().Detail.Split('\'')[1]}|{rec.Logs.Last().Detail.Split("Lý do: ")[1]}|{rec.DueDate:dd/MM/yyyy}");
+Check("Tiến độ: hủy phải có lý do; đã đóng thì không sửa được", "Vui lòng nhập lý do hủy.|OK|chặn|chặn",
+    await Outcome(() => progress.CancelAsync(rec.Id, "", ql.Id)) + "|" + await Outcome(() => progress.CompleteAsync(rec.Id, null, ql.Id))
+    + "|" + (await Outcome(() => progress.CancelAsync(rec.Id, "x", ql.Id)) == "OK" ? "được" : "chặn")
+    + "|" + (await Outcome(() => progress.UpdateAsync(rec.Id, PEdit(1, "x"), ql.Id)) == "OK" ? "được" : "chặn"));
+Check("Tiến độ: PKH không gia hạn / hoàn tất / hủy được", "không có quyền", await Outcome(() => progress.CompleteAsync(progressRepo.L[0].Id, null, nv.Id)));
+
+// Tạo kèm khi PQLN hoàn tất xử lý hồ sơ nợ
+async Task<Guid> PAtPqln(string wf, string cif)
+{
+    var id = (await service.CreateAsync(new CreateDebtDocumentRequest { CustomerName = "KH gốc", CustomerCif = cif, WorkflowType = wf }, nv.Id)).Id;
+    await service.PkhSupApproveAsync(id, null, sup.Id);
+    await service.PqlnTakeOwnershipAsync(id, ql.Id);
+    return id;
+}
+progressRepo.L.Clear();
+var withProgress = await PAtPqln(Standard, "999");
+await progress.SubmitPqlnWithProgressAsync(withProgress, null, NewProgress(PLine("TD", 6), PLine("TD2", 1)), ql.Id);
+Check("Tiến độ kèm hồ sơ chuẩn: hồ sơ sang PDV, KH lấy theo hồ sơ nợ",
+    $"PdvPendingReceive 999|KH gốc|TD|KHDN|{docs.L[withProgress].DocumentNumber} 999|KH gốc|TD2|KHDN|{docs.L[withProgress].DocumentNumber}",
+    $"{docs.L[withProgress].Status} {string.Join(" ", progressRepo.L.Select(x => $"{x.CustomerCif}|{x.CustomerName}|{x.RecordName}|{x.SourceDepartmentCode}|{x.SourceDocumentNumber}"))}");
+Check("Tiến độ: chuyển lần nữa khi hồ sơ không còn ở PQLN -> không tạo thêm", "chặn 2",
+    $"{(await Outcome(() => progress.SubmitPqlnWithProgressAsync(withProgress, null, NewProgress(PLine("TD", 6)), ql.Id)) == "OK" ? "được" : "chặn")} {progressRepo.L.Count}");
+var noCif = await PAtPqln(PkhPqln, null);
+Check("Tiến độ: hồ sơ nợ chưa có CIF và không nhập -> không chuyển", "Vui lòng nhập Mã CIF. PqlnReceived",
+    $"{await Outcome(() => progress.SubmitPqlnWithProgressAsync(noCif, null, new CreateProgressRecordsRequest { Lines = [PLine("TD", 6)] }, ql.Id))} {docs.L[noCif].Status}");
+Check("Tiến độ kèm luồng PKH-PQLN", "OK Completed 3",
+    $"{await Outcome(() => progress.SubmitPqlnWithProgressAsync(noCif, null, new CreateProgressRecordsRequest { CustomerCif = "555", Lines = [PLine("TD", 6)] }, ql.Id))} {docs.L[noCif].Status} {progressRepo.L.Count}");
+
 Console.WriteLine(failed == 0 ? "\nTất cả đều đạt." : $"\n{failed} kiểm tra KHÔNG đạt.");
 return failed == 0 ? 0 : 1;

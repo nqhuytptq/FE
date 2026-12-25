@@ -78,3 +78,13 @@ public Task<KpiPeriod> GetPeriodAsync(int y,int m)=>Task.FromResult<KpiPeriod>(n
     public Task<KpiViolationItem> GetViolationItemAsync(Guid i)=>null;
     public Task UpdateViolationItemAsync(KpiViolationItem i)=>null;
     public Task UpdatePeriodAsync(KpiPeriod p)=>null;}
+internal class FakeProgress:IProgressRecordRepository{
+    public List<ProgressRecord> L=new();
+    public Task<IReadOnlyList<ProgressRecord>> GetAllAsync()=>Task.FromResult<IReadOnlyList<ProgressRecord>>(L.ToList());
+    public Task<IReadOnlyList<ProgressRecord>> GetByDocumentAsync(Guid i)=>Task.FromResult<IReadOnlyList<ProgressRecord>>(L.Where(x=>x.SourceDocumentId==i).ToList());
+    public Task<int> CountActiveDueByAsync(DateOnly d)=>Task.FromResult(L.Count(x=>x.Status=="active"&&x.DueDate<=d));
+    public Task<ProgressRecord> GetForUpdateAsync(Guid i)=>Task.FromResult(L.Find(x=>x.Id==i));
+    public Task<IReadOnlyList<ProgressRecordLog>> GetLogsAsync(Guid i)=>Task.FromResult<IReadOnlyList<ProgressRecordLog>>(L.Find(x=>x.Id==i).Logs.ToList());
+    public Task<string> FindCustomerNameAsync(string c)=>Task.FromResult(L.Find(x=>x.CustomerCif==c)?.CustomerName);
+    public Task AddAsync(IEnumerable<ProgressRecord> r){L.AddRange(r);return Task.CompletedTask;}
+    public Task SaveAsync(ProgressRecord r,ProgressRecordLog l){r.Logs.Add(l);return Task.CompletedTask;}}

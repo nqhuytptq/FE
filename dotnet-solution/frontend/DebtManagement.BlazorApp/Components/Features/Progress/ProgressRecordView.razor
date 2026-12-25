@@ -1,0 +1,458 @@
+@using DebtManagement.Shared.Constants
+@using DebtManagement.BlazorApp.Models
+@using static DebtManagement.Shared.Constants.ProgressConstants
+@using static DebtManagement.BlazorApp.Models.DebtUiHelpers
+@inject BlazorSession Session
+@inject IProgressRecordService ProgressService
+@inject IJSRuntime JS
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h4 class="fw-bold mb-1">Hồ sơ tiến độ</h4>
+        <p class="text-muted small mb-0">PQLN tạo và cập nhật; các phòng khách hàng và PGD cùng theo dõi.</p>
+    </div>
+    @if (CanManageRecords && !showCreate)
+    {
+        <button type="button" class="vcb-btn-primary px-4" style="height: 38px;" @onclick="OpenCreate">
+            <i class="fa-solid fa-plus me-1"></i> Tạo hồ sơ tiến độ
+        </button>
+    }
+</div>
+
+@if (message != null)
+{
+    <div class="alert alert-success py-2 small rounded-3">@message</div>
+}
+@if (error != null)
+{
+    <div class="alert alert-danger py-2 small rounded-3">@error</div>
+}
+
+@if (showCreate && CanManageRecords)
+{
+    <div class="vcb-surface p-4 mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h6 class="fw-bold mb-0">Tạo hồ sơ tiến độ</h6>
+            <button type="button" class="btn btn-sm btn-light" @onclick="() => showCreate = false">✕</button>
+        </div>
+        @if (createError != null)
+        {
+            <div class="alert alert-danger py-2 small">@createError</div>
+        }
+        <div class="row g-3 mb-3">
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1">Mã CIF <span class="text-danger">*</span></label>
+                <input class="form-control" maxlength="50" @bind="newCif" @bind:after="FillCustomerNameAsync" placeholder="Nhập mã CIF..." />
+            </div>
+            <div class="col-md-8">
+                <label class="form-label small fw-semibold mb-1">Tên khách hàng <span class="text-danger">*</span></label>
+                <input class="form-control" maxlength="255" @bind="newName" placeholder="Tự điền nếu CIF đã có trong hệ thống" />
+            </div>
+        </div>
+        <ProgressLinesEditor Lines="newLines" />
+        <div class="mt-3 d-flex gap-2">
+            <button type="button" class="vcb-btn-primary px-4" style="height: 38px;" disabled="@busy" @onclick="CreateAsync">Lưu</button>
+            <button type="button" class="btn btn-light border" @onclick="() => showCreate = false">Hủy</button>
+        </div>
+    </div>
+}
+
+<div class="vcb-surface mb-3">
+    <div class="p-3 px-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div class="vcb-tabs">
+                @foreach (var (key, label) in Tabs)
+                {
+                    <button type="button" class="vcb-tab-btn @(tab == key ? "active" : "")" @onclick="() => SelectTab(key)">
+                        <span>@label</span>
+                        <span class="badge rounded-pill @(key == StateOverdue && CountOf(key) > 0 ? "bg-danger" : "bg-secondary-subtle text-dark")"
+                              style="font-size: 11px;">@CountOf(key)</span>
+                    </button>
+                }
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="vcb-input-wrap" style="width: 260px;">
+                    <span class="vcb-input-icon" style="font-size: 13px;"><i class="fa-solid fa-magnifying-glass"></i></span>
+                    <input class="vcb-input" style="height: 35px; font-size: 13px;"
+                           @bind="searchText" @bind:event="oninput" @bind:after="() => page = 1"
+                           placeholder="Tìm CIF, khách hàng, tên hồ sơ..." />
+                </div>
+                <button type="button" class="btn btn-sm bg-white border rounded-3 px-2" style="height: 35px;" title="Làm mới dữ liệu" @onclick="ReloadAsync">↻</button>
+                <button type="button" class="btn btn-sm bg-white border rounded-3 px-3 fw-medium" style="height: 35px; white-space: nowrap;"
+                        title="Xuất danh sách của tab và từ khóa đang xem" disabled="@(busy || Filtered.Count == 0)" @onclick="ExportAsync">
+                    <i class="fa-solid fa-file-excel text-success me-1"></i> Xuất Excel
+                </button>
+            </div>
+        </div>
+    </div>
+
+    @if (records == null)
+    {
+        <div class="p-5 text-center"><span class="spinner-border text-success"></span></div>
+    }
+    else if (Filtered.Count == 0)
+    {
+        <div class="p-5 text-center text-muted small">Không có hồ sơ tiến độ nào phù hợp.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table vcb-table mb-0">
+                <thead>
+                    <tr>
+                        <th>KHÁCH HÀNG</th>
+                        <th>HỒ SƠ TIẾN ĐỘ</th>
+                        <th>THỜI HẠN</th>
+                        <th>TÌNH TRẠNG</th>
+                        <th class="text-nowrap">NGƯỜI TẠO</th>
+                        <th class="text-end">THAO TÁC</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in Filtered.Skip((CurrentPage - 1) * PageSize).Take(PageSize))
+                    {
+                        <tr @key="r.Id">
+                            <td>
+                                <div class="fw-bold">@r.CustomerName</div>
+                                <div class="text-muted small">CIF: @r.CustomerCif</div>
+                            </td>
+                            <td style="max-width: 340px;">
+                                <div class="fw-bold text-break">@r.RecordName</div>
+                                @if (r.Notes != null)
+                                {
+                                    <div class="text-muted small text-break">@r.Notes</div>
+                                }
+                                @if (r.SourceDocumentNumber != null)
+                                {
+                                    <div class="text-muted small">Từ hồ sơ @r.SourceDocumentNumber (@r.SourceDepartmentCode)</div>
+                                }
+                            </td>
+                            <td style="white-space: nowrap;">
+                                <div class="fw-bold">@r.DueDate.ToString("dd/MM/yyyy")</div>
+                                <div class="text-muted small">@r.TermMonths tháng từ @r.StartDate.ToString("dd/MM/yyyy")</div>
+                            </td>
+                            <td>
+                                <div class="fw-bold small text-nowrap @StateClass(r.State)">@StateLabel(r.State)</div>
+                                <div class="text-muted small text-nowrap">@StateDetail(r)</div>
+                                @if (r.CloseReason != null)
+                                {
+                                    <div class="text-muted small text-break" style="max-width: 240px;">@r.CloseReason</div>
+                                }
+                            </td>
+                            <td>
+                                <div class="small">@r.CreatedByName</div>
+                                <div class="text-muted small">@FormatVnDate(r.CreatedAt)</div>
+                            </td>
+                            <td class="text-end" style="white-space: nowrap;">
+                                @if (CanManageRecords && r.Status == StatusActive)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-success" @onclick="() => OpenEdit(r)">Sửa / gia hạn</button>
+                                    <button type="button" class="btn btn-sm btn-success" @onclick='() => OpenDialog("complete", r)'>Hoàn tất</button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger" @onclick='() => OpenDialog("cancel", r)'>Hủy</button>
+                                }
+                                <button type="button" class="btn btn-sm btn-light border" @onclick="() => OpenHistoryAsync(r)">Lịch sử</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (PageCount > 1)
+        {
+            <div class="d-flex justify-content-end align-items-center gap-2 p-3">
+                <button type="button" class="btn btn-sm btn-light border" disabled="@(CurrentPage == 1)" @onclick="() => page = CurrentPage - 1">‹ Trước</button>
+                <span class="small text-muted">Trang @CurrentPage / @PageCount</span>
+                <button type="button" class="btn btn-sm btn-light border" disabled="@(CurrentPage == PageCount)" @onclick="() => page = CurrentPage + 1">Sau ›</button>
+            </div>
+        }
+    }
+</div>
+
+@if (dialog != null && target != null)
+{
+    <div class="vcb-um-modal-backdrop">
+        <div class="vcb-um-modal" style="max-width: 560px; max-height: 90vh; overflow-y: auto;">
+            <button type="button" class="vcb-um-modal-close" @onclick="CloseDialog"><i class="fa-solid fa-xmark"></i></button>
+            <h5 class="fw-bold mb-1" style="font-size: 19px;">@DialogTitle</h5>
+            <p class="text-muted mb-3" style="font-size: 13.5px;">@target.RecordName — @target.CustomerName (hạn @target.DueDate.ToString("dd/MM/yyyy"))</p>
+
+            @if (dialogError != null)
+            {
+                <div class="alert alert-danger py-2 small rounded-3">@dialogError</div>
+            }
+
+            @if (dialog == "edit")
+            {
+                <div class="row g-2">
+                    <div class="col-4">
+                        <label class="form-label small fw-semibold mb-1">Mã CIF</label>
+                        <input class="form-control form-control-sm" maxlength="50" @bind="edit.CustomerCif" />
+                    </div>
+                    <div class="col-8">
+                        <label class="form-label small fw-semibold mb-1">Tên khách hàng</label>
+                        <input class="form-control form-control-sm" maxlength="255" @bind="edit.CustomerName" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Tên hồ sơ tiến độ</label>
+                        <input class="form-control form-control-sm" maxlength="255" @bind="edit.RecordName" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-semibold mb-1">Tính từ ngày</label>
+                        <input type="date" class="form-control form-control-sm" @bind="edit.StartDate" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-semibold mb-1">Thời hạn</label>
+                        <select class="form-select form-select-sm" @bind="edit.TermMonths">
+                            @foreach (var m in TermOptions)
+                            {
+                                <option value="@m">@m tháng</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-semibold mb-1">Đến hạn</label>
+                        <div class="fw-semibold small" style="line-height: 31px;">@ProgressLinesEditor.DueText(edit.StartDate, edit.TermMonths)</div>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Ghi chú</label>
+                        <input class="form-control form-control-sm" maxlength="1000" @bind="edit.Notes" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold mb-1">Lý do <span class="text-muted fw-normal">(bắt buộc khi đổi hạn)</span></label>
+                        <input class="form-control form-control-sm" maxlength="1000" @bind="edit.Reason" />
+                    </div>
+                </div>
+            }
+            else if (dialog == "history")
+            {
+                @if (logs == null)
+                {
+                    <span class="spinner-border spinner-border-sm text-success"></span>
+                }
+                else
+                {
+                    @foreach (var log in logs)
+                    {
+                        <div class="border-bottom py-2">
+                            <div class="small"><b>@log.Action</b> — @log.PerformedByName <span class="text-muted">· @FormatFullVnTime(log.CreatedAt)</span></div>
+                            @if (log.Detail != null)
+                            {
+                                <div class="small text-muted text-break">@log.Detail</div>
+                            }
+                        </div>
+                    }
+                }
+            }
+            else
+            {
+                <p class="small mb-2">Sau khi @(dialog == "cancel" ? "hủy" : "hoàn tất"), hồ sơ tiến độ này <b>không sửa hay mở lại được</b>.</p>
+                <label class="form-label small fw-semibold mb-1">@(dialog == "cancel" ? "Lý do hủy" : "Ghi chú (có thể để trống)")</label>
+                <input class="form-control form-control-sm" maxlength="1000" @bind="closeNote" />
+            }
+
+            <div class="d-flex justify-content-end gap-2 mt-4">
+                <button type="button" class="btn btn-sm btn-light border" @onclick="CloseDialog">Đóng</button>
+                @if (dialog != "history")
+                {
+                    <button type="button" class="btn btn-sm @(dialog == "cancel" ? "btn-danger" : "btn-success")" disabled="@busy" @onclick="ConfirmDialogAsync">
+                        @(dialog == "edit" ? "Lưu" : dialog == "cancel" ? "Xác nhận hủy" : "Xác nhận hoàn tất")
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    const string TabActive = "active";
+    const int PageSize = 20;
+
+    static readonly (string Key, string Label)[] Tabs =
+    [
+        (TabActive, "Đang theo dõi"),
+        (StateDueSoon, $"Sắp đến hạn ({DueSoonDays} ngày)"),
+        (StateOverdue, "Quá hạn"),
+        (StateCompleted, "Hoàn tất"),
+        (StateCancelled, "Đã hủy"),
+        ("", "Tất cả")
+    ];
+
+    IReadOnlyList<ProgressRecordDto>? records;
+    string tab = TabActive;
+    string searchText = "";
+    int page = 1;
+    bool busy;
+    string? message, error;
+
+    bool showCreate;
+    string newCif = "", newName = "";
+    string? createError;
+    List<ProgressRecordLine> newLines = [];
+
+    string? dialog, dialogError;
+    ProgressRecordDto? target;
+    UpdateProgressRecordRequest edit = new();
+    string closeNote = "";
+    IReadOnlyList<ProgressRecordLogDto>? logs;
+
+    Guid UserId => Session.CurrentUser?.Id ?? Guid.Empty;
+    bool CanManageRecords => CanManage(Session.CurrentUser?.Role, Session.CurrentUser?.DepartmentCode);
+
+    // "Đang theo dõi" gồm cả sắp đến hạn và quá hạn
+    static bool InTab(ProgressRecordDto r, string key) => key == "" || (key == TabActive ? r.Status == StatusActive : r.State == key);
+    int CountOf(string key) => records?.Count(r => InTab(r, key)) ?? 0;
+
+    List<ProgressRecordDto> Filtered => (records ?? []).Where(r => InTab(r, tab) && MatchesSearch(r)).ToList();
+    int PageCount => Math.Max(1, (Filtered.Count + PageSize - 1) / PageSize);
+    int CurrentPage => Math.Clamp(page, 1, PageCount);
+
+    bool MatchesSearch(ProgressRecordDto r)
+    {
+        var q = searchText.Trim();
+        return q.Length == 0
+            || new[] { r.CustomerCif, r.CustomerName, r.RecordName, r.Notes, r.SourceDocumentNumber }
+                .Any(x => x?.Contains(q, StringComparison.CurrentCultureIgnoreCase) == true);
+    }
+
+    string DialogTitle => dialog switch
+    {
+        "edit" => "Sửa / gia hạn hồ sơ tiến độ",
+        "cancel" => "Hủy hồ sơ tiến độ",
+        "history" => "Lịch sử hồ sơ tiến độ",
+        _ => "Hoàn tất hồ sơ tiến độ"
+    };
+
+    static string StateClass(string state) => state switch
+    {
+        StateOverdue => "text-danger",
+        StateDueSoon => "text-warning-emphasis",
+        StateCompleted => "text-success",
+        StateCancelled => "text-muted",
+        _ => ""
+    };
+
+    static string FormatVnDate(DateTime utc) => utc.AddHours(7).ToString("dd/MM/yyyy");
+
+    static string StateDetail(ProgressRecordDto r)
+        => r.ClosedAt != null ? $"{FormatVnDate(r.ClosedAt.Value)} · {r.ClosedByName}"
+            : r.DaysLeft < 0 ? $"Quá {-r.DaysLeft} ngày"
+            : r.DaysLeft == 0 ? "Đến hạn hôm nay"
+            : $"Còn {r.DaysLeft} ngày";
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    async Task ReloadAsync()
+    {
+        try
+        {
+            await Session.RefreshAsync();
+            if (Session.IsAuthenticated) records = await ProgressService.GetAllAsync(UserId);
+            error = null;
+        }
+        catch (Exception e) { error = e.Message; records ??= []; }
+    }
+
+    void SelectTab(string key)
+    {
+        tab = key;
+        page = 1;
+    }
+
+    void OpenCreate()
+    {
+        newCif = newName = "";
+        newLines = [ProgressLinesEditor.NewLine()];
+        createError = message = null;
+        showCreate = true;
+    }
+
+    async Task FillCustomerNameAsync()
+    {
+        try { newName = await ProgressService.FindCustomerNameAsync(newCif, UserId) ?? newName; }
+        catch (Exception e) { createError = e.Message; }
+    }
+
+    // Chạy một thao tác ghi: báo lỗi tại chỗ, thành công thì tải lại danh sách và số trên menu.
+    async Task SaveAsync(Func<Task> action, string success, Action<string?> setError, Action onSuccess)
+    {
+        if (busy) return;
+        busy = true;
+        message = null;
+        setError(null);
+        try
+        {
+            await action();
+            onSuccess();
+            message = success;
+            await ReloadAsync();
+            Session.NotifyChanged();
+        }
+        catch (Exception e) { setError(e.Message); }
+        finally { busy = false; }
+    }
+
+    Task CreateAsync() => SaveAsync(
+        () => ProgressService.CreateAsync(new CreateProgressRecordsRequest { CustomerCif = newCif, CustomerName = newName, Lines = newLines }, UserId),
+        $"Đã tạo {newLines.Count} hồ sơ tiến độ.", e => createError = e, () => showCreate = false);
+
+    void OpenDialog(string kind, ProgressRecordDto r)
+    {
+        (dialog, target) = (kind, r);
+        dialogError = null;
+        closeNote = "";
+    }
+
+    void OpenEdit(ProgressRecordDto r)
+    {
+        edit = new UpdateProgressRecordRequest
+        {
+            CustomerName = r.CustomerName, CustomerCif = r.CustomerCif, RecordName = r.RecordName,
+            StartDate = r.StartDate, TermMonths = r.TermMonths, Notes = r.Notes, ExpectedUpdatedAt = r.UpdatedAt
+        };
+        OpenDialog("edit", r);
+    }
+
+    async Task OpenHistoryAsync(ProgressRecordDto r)
+    {
+        logs = null;
+        OpenDialog("history", r);
+        try { logs = await ProgressService.GetLogsAsync(r.Id, UserId); }
+        catch (Exception e) { dialogError = e.Message; logs = []; }
+    }
+
+    void CloseDialog()
+    {
+        dialog = null;
+        target = null;
+    }
+
+    Task ConfirmDialogAsync()
+    {
+        var id = target!.Id;
+        Func<Task> action = dialog switch
+        {
+            "edit" => () => ProgressService.UpdateAsync(id, edit, UserId),
+            "cancel" => () => ProgressService.CancelAsync(id, closeNote, UserId),
+            _ => () => ProgressService.CompleteAsync(id, closeNote, UserId)
+        };
+        var success = dialog switch { "edit" => "Đã cập nhật hồ sơ tiến độ.", "cancel" => "Đã hủy hồ sơ tiến độ.", _ => "Đã hoàn tất hồ sơ tiến độ." };
+        return SaveAsync(action, success, e => dialogError = e, CloseDialog);
+    }
+
+    async Task ExportAsync()
+    {
+        try
+        {
+            error = null;
+            var vnNow = DateTime.UtcNow.AddHours(7);
+            var me = Session.CurrentUser!;
+            var scope = $"Xuất lúc {vnNow:dd/MM/yyyy HH:mm} | Người xuất: {me.Name} ({me.DepartmentCode ?? "—"}) | {Filtered.Count} hồ sơ | "
+                + $"Nhóm: {Tabs.First(t => t.Key == tab).Label}" + (searchText.Trim().Length == 0 ? "" : $" | Từ khóa: {searchText.Trim()}");
+            using var stream = new MemoryStream(ProgressListExporter.Build(Filtered, scope));
+            using var streamRef = new DotNetStreamReference(stream);
+            await JS.InvokeVoidAsync("vcbDownloadFromStream", $"Ho_so_tien_do_{vnNow:yyyyMMdd_HHmm}.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", streamRef);
+        }
+        catch (Exception e) { error = "Không xuất được Excel: " + e.Message; }
+    }
+}
